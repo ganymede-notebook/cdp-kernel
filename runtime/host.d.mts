@@ -7,8 +7,8 @@ export const HOST_TARGET: "ganymede.host.v1";
 export type HostErrorCode = "unavailable" | "denied" | "cancelled" | "timeout" | "failed" | "disconnected";
 
 /**
- * A failed host call. Branch on `code` (or `name === "HostError"`): the
- * class isn't a global, so `instanceof` isn't available in a cell.
+ * A failed host call. Branch on `code`. In a cell the class is
+ * `jupyter.HostError` (also `ganymede.HostError`), for `instanceof`.
  *
  * A failed host call: `unavailable` (no such method), `denied` (not
  * granted to this notebook), `cancelled` (its signal aborted), `timeout`,

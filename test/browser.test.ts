@@ -90,13 +90,14 @@ globalThis.execute = (code) => request("shell", "execute_request", { code, silen
 globalThis.ready = true;
 </script>`;
 
-const PRELOAD = `export default function ({ host, jupyter }) {
+const PRELOAD = `export default function ({ host, ganymede, jupyter }) {
   globalThis.device = {
     echo: (value) => host.request("echo", value),
     fail: () => host.request("fail", null),
     wait: (signal) => host.request("wait", null, { signal }),
     events: [],
     hasJupyter: typeof jupyter.display === "function",
+    hasGanymede: ganymede === jupyter && ganymede === globalThis.ganymede,
   };
   host.onEvent((event, value) => globalThis.device.events.push([event, value]));
 }`;
@@ -222,6 +223,7 @@ test("cells run in a browser Worker, with types stripped and state kept", { skip
   assert.equal(result(await execute("jupyter.params.counter")), "'2nd Ave'");
   // jupyter.version and jupyter.runtime (#531).
   assert.equal(result(await execute("jupyter.version")), `'${VERSION}'`);
+  assert.equal(result(await execute("ganymede === jupyter")), "true");
   assert.equal(result(await execute("JSON.stringify(jupyter.runtime)")), `'{"name":"browser","version":""}'`);
   assert.equal(result(await execute("Object.isFrozen(jupyter.runtime)")), "true");
   assert.match(String(of(r, "execute_reply")[0].execution_count), /^2$/);
@@ -263,6 +265,7 @@ test("cells run in a browser Worker, with types stripped and state kept", { skip
   const vars = (inspected.body as { variables: Record<string, unknown>[] }).variables;
   assert.ok(vars.some((v) => v.name === "x" && v.value === "2"), JSON.stringify(vars));
   assert.ok(!vars.some((v) => v.name === "device"), "preload global excluded from inspectVariables");
+  assert.ok(!vars.some((v) => v.name === "ganymede" || v.name === "jupyter"), "kernel globals excluded from inspectVariables");
   const bagVar = vars.find((v) => v.name === "bag");
   assert.ok(bagVar && Number(bagVar.variablesReference) > 0);
   const bagPage = of(
@@ -355,6 +358,20 @@ test("interrupting a waiting cell keeps the Worker's state", { skip }, async (t)
   assert.equal(result(await execute("kept")), "'yes'");
 });
 
+test("a cell's own ganymede runs and is listed, and jupyter keeps working (#619)", { skip }, async (t) => {
+  const { execute, request } = await open(t);
+  const listed = async () => {
+    const reply = of(await request("control", "debug_request", { type: "request", seq: 1, command: "inspectVariables", arguments: {} }), "debug_reply")[0];
+    return (reply.body as { variables: Record<string, unknown>[] }).variables.find((v) => v.name === "ganymede")?.value;
+  };
+  assert.equal(result(await execute("new ganymede.HostError('denied', 'no') instanceof jupyter.HostError")), "true");
+  assert.equal(await listed(), undefined);
+  await execute("const ganymede = 5;");
+  assert.equal(result(await execute("ganymede")), "5");
+  assert.equal(result(await execute("typeof jupyter.display")), "'function'");
+  assert.equal(await listed(), "5");
+});
+
 test("an interrupt aborts jupyter.signal, so a cell awaiting a comm reply ends (#418)", { skip }, async (t) => {
   const { execute, request } = await open(t);
   await execute("var log = [], first = jupyter.signal");
@@ -388,6 +405,7 @@ test("preload modules reach the host page, before the first cell and after a res
 
   // The broken module before it didn't stop it.
   assert.equal(result(await execute("device.hasJupyter")), "true");
+  assert.equal(result(await execute("device.hasGanymede")), "true");
   assert.equal(result(await execute("(await device.echo({ n: 1, bytes: new Uint8Array([7]) })).echoed.bytes[0]")), "7");
 
   let r = await execute("await device.fail().catch((e) => `${e.name} ${e.message} ${e.code}`)");

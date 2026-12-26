@@ -194,6 +194,9 @@ def checks(runtime, workdir, offline):
         assert version == package["version"], version
         # "node-deno" and the project variants run on the first name's target.
         assert rt["name"] == runtime.split("-")[0], rt
+        # `ganymede` is the same object under its other name (#619).
+        _, out = s.run("ganymede === jupyter")
+        assert strip_ansi(result_of(out)["text/plain"]) == "true", out
         assert frozen is True
         if rt["name"] in ("node", "deno", "bun"):
             assert rt["version"] != "", rt
@@ -949,7 +952,7 @@ def checks(runtime, workdir, offline):
         assert s.kc.get_shell_msg(timeout=TIMEOUT)["content"]["status"] == "complete"
 
     def deno_namespace(s):
-        _, out = s.run("typeof Deno !== 'undefined' && Deno.jupyter === jupyter")
+        _, out = s.run("typeof Deno !== 'undefined' && Deno.jupyter === jupyter && Deno.jupyter === ganymede")
         assert strip_ansi(result_of(out)["text/plain"]) == "true", out
         # Completion and Shift-Tab reach the real namespace (#132).
         s.kc.complete("Deno.readT", 10)

@@ -168,6 +168,7 @@ test("inspector lists user globals, slices collections, and formats rich bundles
   const byName = new Map(vars.map((v) => [String(v.name), v]));
   assert.ok(!byName.has("Bun"), "runtime global hidden");
   assert.ok(!byName.has("jupyter"), "kernel global hidden");
+  assert.ok(!byName.has("ganymede"), "kernel global hidden");
   assert.equal(byName.get("score")?.value, "7");
   assert.equal(byName.get("lazy")?.type, "getter");
 

@@ -50,7 +50,7 @@ export interface BrowserTargetOptions {
   /**
    * Modules the Worker imports before the first cell, each time it starts,
    * resolved against `base`. A module's default export, if a function, is
-   * called with `{ host, jupyter }` (#384).
+   * called with `{ host, ganymede, jupyter }` (#384).
    */
   preload?: string[];
   /**

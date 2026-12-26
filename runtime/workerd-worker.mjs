@@ -185,6 +185,7 @@ function install(env) {
   };
   Object.defineProperty(globalThis, "__cdpk", { enumerable: false });
   globalThis.jupyter = jupyter.namespace;
+  globalThis.ganymede = jupyter.namespace;
   globalThis.prompt = jupyter.prompt;
   globalThis.confirm = jupyter.confirm;
   // A cell has no fetch(request, env), so the Worker's bindings (#26) are a

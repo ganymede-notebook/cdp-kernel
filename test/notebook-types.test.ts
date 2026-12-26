@@ -209,6 +209,17 @@ test("diagnostics: a global the target has without types isn't an error", () => 
   assert.deepEqual(errors(service(), "Deno.env.get('HOME');")?.map((e) => e.code), [2304]);
 });
 
+test("ganymede is typed as jupyter is, and a cell can take the name (#619)", () => {
+  const types = service();
+  const members = names(types, "ganymede.");
+  for (const name of ["display", "md", "HostError"]) assert.ok(members.includes(name), members.join());
+  assert.ok(names(types, "ganym").includes("ganymede"));
+  assert.deepEqual(errors(types, "ganymede.md`x`;"), []);
+  assert.deepEqual(errors(types, "ganymede.noSuchThing;")?.map((e) => e.code), [2339]);
+  assert.deepEqual(errors(types, "const ganymede = 1;\nganymede.toFixed();\njupyter.md`x`;"), []);
+  assert.deepEqual(errors(types, "import * as ganymede from 'npm:is-odd@3';\nganymede.anything;\njupyter.md`x`;"), []);
+});
+
 test("diagnostics: a check over its budget gives null", () => {
   const types = service();
   const big = Array.from({ length: 3000 }, (_, i) => `const v${i}: number = [1, 2, 3].map((x) => x * ${i}).reduce((a, b) => a + b, 0);`).join("\n");

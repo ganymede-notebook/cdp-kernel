@@ -1,7 +1,8 @@
 # Editor types
 
-The kernel adds a few names to every notebook: `jupyter` (the
-[display API](jupyter-api.md)), `prompt` and `confirm`, and with the
+The kernel adds a few names to every notebook: `ganymede` and `jupyter`
+(two names for the [display API](jupyter-api.md), typed as
+`GanymedeNamespace`), `prompt` and `confirm`, and with the
 `cdp-node-deno` kernel a `Deno` object. They exist only while the kernel
 runs your code. TypeScript has never heard of them, so an editor that
 type-checks your code marks them as errors:

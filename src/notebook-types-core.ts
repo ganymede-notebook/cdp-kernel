@@ -814,16 +814,18 @@ function extensionOf(ts: typeof TS, path: string): TS.Extension | undefined {
 /**
  * Declarations for the names the kernel adds to every target, as in
  * src/globals.ts. `display` is runtime/display.mjs's path; its sibling
- * display.d.mts types `jupyter`. Without it (a kernel run from JSR, whose
- * runtime files aren't local), `jupyter` is untyped. `untyped` names
- * globals the target has without types, declared `any` so they aren't
- * errors (#514).
+ * display.d.mts types `ganymede` and `jupyter`, one object under two names.
+ * Without it (a kernel run from JSR, whose runtime files aren't local), both
+ * are untyped. `untyped` names globals the target has without types,
+ * declared `any` so they aren't errors (#514).
  */
 export function kernelGlobals(display: string | null, untyped: string[] = []): string {
-  const jupyter = display === null ? "any" : `import(${JSON.stringify(display)}).JupyterNamespace`;
+  const namespace = display === null ? "any" : `import(${JSON.stringify(display)}).GanymedeNamespace`;
   return `declare global {${untyped.map((name) => `\n  var ${name}: any;`).join("")}
   /** The notebook display API: display, md/html/svg/tex templates, image, format, broadcast. */
-  var jupyter: ${jupyter};
+  var ganymede: ${namespace};
+  /** The same object as ganymede, under its older name. */
+  var jupyter: ${namespace};
   /** Asks the frontend for a line of input. Null when the frontend didn't allow input for this cell. */
   function prompt(message?: string, defaultValue?: string, options?: { password?: boolean }): string | null;
   /** Asks a yes/no question over the Jupyter stdin channel. */

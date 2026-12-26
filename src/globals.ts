@@ -1,6 +1,6 @@
 /**
- * Ambient types for notebook cells run by cdp-kernel: the `jupyter` display
- * namespace and the stdin-backed `prompt`/`confirm`.
+ * Ambient types for notebook cells run by cdp-kernel: the `ganymede` display
+ * namespace, also named `jupyter`, and the stdin-backed `prompt`/`confirm`.
  *
  * Load it once per project, for example with
  * `/// <reference types="@tlockney/cdp-kernel/globals" />`. It ships in the
@@ -15,9 +15,9 @@
 
 // The shapes come from the runtime module's own declarations, so the
 // globals can't drift from what the kernel installs.
-import type { Displayable, DisplayOptions, JupyterNamespace, MediaBundle } from "../runtime/display.mjs";
+import type { Displayable, DisplayOptions, GanymedeNamespace, JupyterNamespace, MediaBundle } from "../runtime/display.mjs";
 
-export type { Displayable, DisplayOptions, JupyterNamespace, MediaBundle };
+export type { Displayable, DisplayOptions, GanymedeNamespace, JupyterNamespace, MediaBundle };
 
 /** Options for the notebook's `prompt()`. */
 export interface PromptOptions {
@@ -31,7 +31,10 @@ declare global {
    * `image`, `format`, `broadcast`. The same object as `Deno.jupyter` in
    * `deno jupyter`.
    */
-  var jupyter: JupyterNamespace;
+  var ganymede: GanymedeNamespace;
+
+  /** The same object as `ganymede`, under its older name. */
+  var jupyter: GanymedeNamespace;
 
   /**
    * Ask for a line of input in the notebook: the frontend shows an input

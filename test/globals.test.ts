@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJupyter } from "../runtime/display.mjs";
-import type { JupyterNamespace } from "../src/globals.ts";
+import type { GanymedeNamespace, JupyterNamespace } from "../src/globals.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const fixtures = join(root, "test", "fixtures", "globals");
@@ -52,7 +52,8 @@ test("declared jupyter namespace matches the runtime namespace", () => {
     sql: true,
     chart: true,
     host: true,
-  } satisfies Record<keyof JupyterNamespace, true>;
+    HostError: true,
+  } satisfies Record<keyof GanymedeNamespace, true> & Record<keyof JupyterNamespace, true>;
   const runtime = createJupyter({
     inspect: String,
     base64: () => "",
@@ -85,6 +86,7 @@ test("the packed npm package exposes the globals to a consumer", (t) => {
     [
       '/// <reference types="@tlockney/cdp-kernel/globals" />',
       "await jupyter.display(jupyter.md`from the package`);",
+      "await ganymede.display(ganymede.md`from the package`);",
       'const answer: string | null = prompt("q", "", { password: true });',
       "export { answer };",
       "",

@@ -48,6 +48,13 @@ const RUNTIME_SCRIPT = /^(ext|node):/;
 
 /** Bindings the kernel itself installs, hidden from the variable views. */
 const KERNEL_GLOBALS = new Set(["__cdpk", "__cdpk_send", "jupyter", "prompt", "confirm"]);
+/**
+ * Whether the global `ganymede` is still the kernel's (#619). Only then is it
+ * hidden: a cell may declare its own, or a function have a parameter of that
+ * name, and those show. Reads descriptors, so no getter runs.
+ */
+const GANYMEDE_IS_KERNELS =
+  'Object.getOwnPropertyDescriptor(globalThis, "ganymede")?.value === Object.getOwnPropertyDescriptor(globalThis, "jupyter")?.value';
 
 const SCOPE_NAMES: { [type: string]: string } = {
   local: "Locals",
@@ -715,16 +722,32 @@ export class Debugger {
     }
   }
 
+  /**
+   * Whether a cell replaced the global `ganymede`. Called on the global
+   * object, since a global evaluation can't finish while paused.
+   */
+  async #ganymedeIsCells(channel: DebugChannel, objectId: string | undefined): Promise<boolean> {
+    const res = await channel.send("Runtime.callFunctionOn", {
+      functionDeclaration: `function () { return ${GANYMEDE_IS_KERNELS}; }`,
+      objectId,
+      returnByValue: true,
+      throwOnSideEffect: true,
+      silent: true,
+    });
+    return (res.result as RemoteObject | undefined)?.value === false;
+  }
+
   async #variablesFromScope(entry: RefEntry, args: CdpParams): Promise<CdpParams> {
     const channel = this.#channel;
     if (!channel) return { variables: [] };
     if (args.filter === "indexed") return { variables: [], total: 0, totalMatched: 0 };
     const res = await channel.send("Runtime.getProperties", { objectId: entry.objectId, ownProperties: true });
     const props = Array.isArray(res.result) ? res.result as { name: string; value?: RemoteObject; enumerable?: boolean }[] : [];
+    const ownGanymede = entry.globals === true && props.some((p) => p.name === "ganymede") && await this.#ganymedeIsCells(channel, entry.objectId);
     const filtered = props
       .filter((p) => p.value !== undefined)
       // The global object's own properties are mostly the runtime's builtins.
-      .filter((p) => !entry.globals || (p.enumerable && !channel.baselineGlobals.has(p.name)))
+      .filter((p) => !entry.globals || (p.name === "ganymede" ? ownGanymede : p.enumerable && !channel.baselineGlobals.has(p.name)))
       .filter((p) => !KERNEL_GLOBALS.has(p.name) && !p.name.startsWith("__cdpk"));
     const total = filtered.length;
     const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
@@ -783,7 +806,7 @@ export class Debugger {
     const lexical = await this.#unlessPaused(channel.send("Runtime.globalLexicalScopeNames", { executionContextId: channel.contextId }));
     const keys = await this.#unlessPaused(this.#withoutPausing(() =>
       channel.send("Runtime.evaluate", {
-        expression: "Object.keys(globalThis)",
+        expression: `Object.keys(globalThis).filter((n) => n !== "ganymede" || !(${GANYMEDE_IS_KERNELS}))`,
         contextId: channel.contextId,
         returnByValue: true,
         throwOnSideEffect: true,
@@ -792,7 +815,7 @@ export class Debugger {
     ));
     if (lexical === null || keys === null) return [];
     const added = Array.isArray((keys.result as RemoteObject | undefined)?.value)
-      ? ((keys.result as RemoteObject).value as string[]).filter((n) => !channel.baselineGlobals.has(n))
+      ? ((keys.result as RemoteObject).value as string[]).filter((n) => n === "ganymede" || !channel.baselineGlobals.has(n))
       : [];
     const names = [...new Set([...(Array.isArray(lexical.names) ? lexical.names.map(String) : []), ...added])]
       .filter((n) => !KERNEL_GLOBALS.has(n) && !n.startsWith("__cdpk"));

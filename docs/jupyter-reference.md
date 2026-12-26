@@ -62,6 +62,7 @@ reference](widgets-reference.md).
 | [`jupyter.params`](#jupyter-params) | The parameters of this run: a frozen object, empty unless whoever started the kernel passed some, such as `ganymede execute -p counter="2nd Ave"`. |
 | [`jupyter.result(name, value)`](#jupyter-result-name-value) | Publish a value under a name, as an output that a run's caller reads by name instead of parsing outputs: `ganymede execute --results`, or another notebook. |
 | [`jupyter.host(options?)`](#jupyter-host-options) | The Ganymede server running this kernel, through its host API: read, search and (when granted) run other notebooks under its root. |
+| [`jupyter.HostError`](#jupyter-hosterror) | The class of the errors that calls on `jupyter.host()`'s result reject with, for `instanceof`. |
 | [`host.has(method)`](#host-has-method) | Whether this notebook may call `method`. |
 | [`host.call(method, params?, options?)`](#host-call-method-params-options) | Call a method by name. |
 | [`host.notebooks.list(params?, options?)`](#host-notebooks-list-params-options) | The notebooks this notebook may read, and the folders, in a folder. |
@@ -82,8 +83,8 @@ reference](widgets-reference.md).
 
 ## `jupyter`
 
-The `jupyter` global: how values appear in the notebook. The same object
-as `Deno.jupyter` in `deno jupyter`.
+The `jupyter` global, also named `ganymede`: how values appear in the
+notebook. The same object as `Deno.jupyter` in `deno jupyter`.
 
 ### `jupyter.display(obj, options?)`
 
@@ -647,8 +648,7 @@ server opens a comm to the kernel when it starts; this resolves to
 Each call returns a promise and takes `{ signal }`, by default
 `jupyter.signal`, so an interrupt cancels it. A failed call rejects
 with a `HostError` whose `code` says why: `denied` for a notebook or
-method this notebook isn't granted. Branch on `code`: `HostError`
-isn't a global, so `instanceof` isn't available.
+method this notebook isn't granted.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -663,6 +663,27 @@ const host = await jupyter.host();
 if (host) {
   const { hits } = await host.notebooks.search({ query: "weekday drop", dir: "journal" });
   hits.map((h) => `${h.path}: ${h.excerpt}`);
+}
+```
+
+Guide: [The `jupyter` namespace](jupyter-api.md#other-notebooks-jupyter-host)
+
+### `jupyter.HostError`
+
+```ts
+readonly HostError: typeof HostError;
+```
+
+The class of the errors that calls on `jupyter.host()`'s result reject
+with, for `instanceof`. Its `code` says why a call failed.
+
+```ts
+const host = await jupyter.host();
+try {
+  await host?.notebooks.read({ path: "journal/a.ipynb" });
+} catch (err) {
+  if (!(err instanceof jupyter.HostError)) throw err;
+  console.log(err.code); // "denied" when the grant doesn't reach it
 }
 ```
 

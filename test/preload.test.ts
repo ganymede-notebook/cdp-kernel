@@ -20,9 +20,10 @@ const hasDeno = spawnSync("deno", ["--version"]).status === 0;
 // what it saw when it ran.
 const FIRST = `
 globalThis.preloadOrder = [...(globalThis.preloadOrder ?? []), "first"];
-export default function ({ jupyter }) {
+export default function ({ ganymede, jupyter }) {
   globalThis.preloadSaw = {
     argIsGlobal: jupyter === globalThis.jupyter,
+    ganymedeIsSame: ganymede === jupyter && ganymede === globalThis.ganymede,
     hasDisplay: typeof jupyter.display === "function",
     hasComm: typeof jupyter.comm?.open === "function",
   };
@@ -69,7 +70,7 @@ async function check(t: TestContext, runtime: CdpRuntime) {
   // Every module ran once, in order, before the first cell; the broken one
   // was skipped, and the start stopped waiting for the hanging one.
   assert.deepEqual(await run(`JSON.stringify(globalThis.preloadOrder)`), ["first", "second"]);
-  assert.deepEqual(await run(`JSON.stringify(globalThis.preloadSaw)`), { argIsGlobal: true, hasDisplay: true, hasComm: true });
+  assert.deepEqual(await run(`JSON.stringify(globalThis.preloadSaw)`), { argIsGlobal: true, ganymedeIsSame: true, hasDisplay: true, hasComm: true });
   await run(`"0"`);
   assert.deepEqual(await run(`JSON.stringify(globalThis.preloadOrder)`), ["first", "second"]);
   // The global it installed is built only when a cell reads it.

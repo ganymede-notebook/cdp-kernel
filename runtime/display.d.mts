@@ -102,10 +102,10 @@ export interface TexTemplate {
 }
 
 /**
- * The `jupyter` global: how values appear in the notebook. The same object
- * as `Deno.jupyter` in `deno jupyter`.
+ * The `jupyter` global, also named `ganymede`: how values appear in the
+ * notebook. The same object as `Deno.jupyter` in `deno jupyter`.
  */
-export interface JupyterNamespace {
+export interface GanymedeNamespace {
   /**
    * Show a value now, in the middle of a cell, or replace one shown
    * earlier. The value can be anything a cell could end with: a template
@@ -558,8 +558,7 @@ export interface JupyterNamespace {
    * Each call returns a promise and takes `{ signal }`, by default
    * `jupyter.signal`, so an interrupt cancels it. A failed call rejects
    * with a `HostError` whose `code` says why: `denied` for a notebook or
-   * method this notebook isn't granted. Branch on `code`: `HostError`
-   * isn't a global, so `instanceof` isn't available.
+   * method this notebook isn't granted.
    *
    * @param options `timeout`: how long to wait for a server, in ms.
    * @throws {HostError} `cancelled` when an interrupt ends the wait.
@@ -574,10 +573,30 @@ export interface JupyterNamespace {
    * @see jupyter-api.md#other-notebooks-jupyter-host
    */
   host(options?: HostOptions): Promise<Host | null>;
+  /**
+   * The class of the errors that calls on `jupyter.host()`'s result reject
+   * with, for `instanceof`. Its `code` says why a call failed.
+   *
+   * @example
+   * ```ts
+   * const host = await jupyter.host();
+   * try {
+   *   await host?.notebooks.read({ path: "journal/a.ipynb" });
+   * } catch (err) {
+   *   if (!(err instanceof jupyter.HostError)) throw err;
+   *   console.log(err.code); // "denied" when the grant doesn't reach it
+   * }
+   * ```
+   * @see jupyter-api.md#other-notebooks-jupyter-host
+   */
+  readonly HostError: typeof HostError;
 }
 
+/** The older name of {@link GanymedeNamespace}. */
+export type JupyterNamespace = GanymedeNamespace;
+
 export interface Jupyter {
-  namespace: JupyterNamespace;
+  namespace: GanymedeNamespace;
   broadcastResult(executionCount: number, result: unknown): Promise<void>;
   /** format without awaiting; a $display method's promise is returned as is. */
   formatNow(obj: unknown): unknown;

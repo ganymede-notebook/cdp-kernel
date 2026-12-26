@@ -19,7 +19,7 @@
 // chart.mjs.
 
 import { createComms } from "./comm.mjs";
-import { createHost } from "./host.mjs";
+import { createHost, HostError } from "./host.mjs";
 import { createWidgetFactory } from "./widget.mjs";
 import { createControls } from "./controls.mjs";
 import { createSql } from "./sql.mjs";
@@ -597,6 +597,7 @@ export function createJupyter(host) {
       $display,
       comm: comms.api,
       host: hostApi.host,
+      HostError,
       widget,
       controls: createControls(widget, display),
     },

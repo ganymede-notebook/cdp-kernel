@@ -442,6 +442,7 @@ test("inspector lists user globals, slices collections, and formats rich bundles
   const byName = new Map(vars.map((v) => [String(v.name), v]));
   assert.ok(!byName.has("env"), "workerd baseline env hidden");
   assert.ok(!byName.has("jupyter"), "kernel global hidden");
+  assert.ok(!byName.has("ganymede"), "kernel global hidden");
   assert.equal(byName.get("answer")?.value, "42");
   assert.equal(byName.get("moons")?.collectionKind, "map");
   assert.equal(byName.get("lazyProp")?.type, "getter");
