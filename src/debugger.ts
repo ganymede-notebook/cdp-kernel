@@ -439,7 +439,7 @@ export class Debugger {
       // Deno's lazy node:process setup throws and catches one there, which
       // blackboxing doesn't always skip, and it held the cell (#380). The
       // cell still sees an error that reaches it.
-      void this.#channel?.send("Debugger.resume").catch(() => {});
+      this.#channel?.send("Debugger.resume").catch(() => {});
       return;
     }
     this.#frames = Array.isArray(params.callFrames) ? params.callFrames.filter(isCallFrame) : [];
@@ -480,7 +480,7 @@ export class Debugger {
     for (const [ref, entry] of this.#refs) {
       if (entry.objectGroup === objectGroup) this.#refs.delete(ref);
     }
-    void this.#channel?.send("Runtime.releaseObjectGroup", { objectGroup }).catch(() => {});
+    this.#channel?.send("Runtime.releaseObjectGroup", { objectGroup }).catch(() => {});
   }
 
   #trackEvalGroup(objectGroup: string): void {
@@ -606,7 +606,7 @@ export class Debugger {
     if (summary.expandable && value.objectId) {
       variablesReference = this.#ref(value.objectId, kind, { objectGroup, evaluateName });
     } else if (value.objectId && objectGroup) {
-      void this.#channel?.send("Runtime.releaseObject", { objectId: value.objectId }).catch(() => {});
+      this.#channel?.send("Runtime.releaseObject", { objectId: value.objectId }).catch(() => {});
     }
     return {
       name,

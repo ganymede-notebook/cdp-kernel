@@ -62,7 +62,7 @@
   },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && node scripts/build-browser.mjs dist/browser",
-    "check": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json && npm run lint",
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",
     "docs:notebooks": "node docs/.vitepress/run-notebooks.ts",
@@ -77,7 +77,8 @@
     "e2e": "uv run --with nbclient --with nbformat --with jupyter_client python test/e2e.py",
     "bench": "uv run --with jupyter_client python test/bench.py",
     "soak": "uv run --with jupyter_client python test/soak.py",
-    "test:lab": "uv run --with jupyterlab --with anywidget --with playwright --with nbformat python test/lab_widgets.py"
+    "test:lab": "uv run --with jupyterlab --with anywidget --with playwright --with nbformat python test/lab_widgets.py",
+    "lint": "eslint . --max-warnings 0"
   },
   "dependencies": {
     "acorn": "^8.15.0",
@@ -85,9 +86,12 @@
     "esbuild": "^0.28.2"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@types/node": "^26.6.6",
+    "eslint": "10.16.0",
     "medium-zoom": "^1.1.0",
     "typescript": "^6.0.3",
+    "typescript-eslint": "8.74.0",
     "vitepress": "^1.6.4",
     "workerd": "1.20261015.1",
     "wrangler": "4.151.0"
