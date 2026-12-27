@@ -27,9 +27,12 @@ const noSilentCatch = {
 
 // ESLint's directives, and what it reads as their reason.
 const DISABLE = /^eslint-disable(?:(?:-next)?-line)?(?:\s|$)/;
+// `/* eslint <rule>: off */`, which only a block comment can be.
+const CONFIGURE = /^eslint(?:\s|$)/;
 const REASON = /\s-{2,}\s[^]*[\p{L}\p{N}]/u;
 
-// `eslint-disable`, `-line` or `-next-line` with no ` -- why`. A bare one can
+// `eslint-disable`, `-line`, `-next-line`, or an `eslint <rule>: ...` block
+// comment, with no ` -- why`. A bare one can
 // silence this report too: scripts/check-disables.mjs runs the rule again with
 // inline comments ignored.
 const disableNeedsReason = {
@@ -43,7 +46,8 @@ const disableNeedsReason = {
       Program() {
         for (const comment of context.sourceCode.getAllComments()) {
           const text = comment.value.trim();
-          if (DISABLE.test(text) && !REASON.test(text)) context.report({ loc: comment.loc, messageId: "bare" });
+          const directive = DISABLE.test(text) || (comment.type === "Block" && CONFIGURE.test(text));
+          if (directive && !REASON.test(text)) context.report({ loc: comment.loc, messageId: "bare" });
         }
       },
     };

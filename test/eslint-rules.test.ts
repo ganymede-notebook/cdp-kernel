@@ -22,6 +22,8 @@ tester.run("no-file-write", rules.rules["no-file-write"], {
     `import fs from "node:fs"; fs.readFileSync("a");`,
     `import { writeFileSync } from "./mine.mjs"; writeFileSync();`,
     `const fs = await import("node:fs"); fs.readFileSync("a");`,
+    `import("node:fs").then(handler);`,
+    `import("node:fs").catch((e) => { e.writeFileSync; });`,
     `const writer = { writeFile() {} }; writer.writeFile();`,
   ],
   invalid: [
@@ -70,6 +72,8 @@ tester.run("disable-needs-reason", rules.rules["disable-needs-reason"], {
     `/* eslint-disable no-empty -- generated */`,
     `/* eslint-disable no-empty --\n   generated */`,
     `// see eslint-disable in the docs`,
+    `/* eslint no-empty: off -- generated */`,
+    `// eslint no-empty: off`,
     `/* eslint-enable */`,
   ],
   invalid: [
@@ -79,6 +83,8 @@ tester.run("disable-needs-reason", rules.rules["disable-needs-reason"], {
     { code: `x(); // eslint-disable-line no-empty`, errors: bare(1) },
     { code: `x(); /* eslint-disable-line no-empty */`, errors: bare(1) },
     { code: `/* eslint-disable no-empty */`, errors: bare(1) },
+    { code: `/* eslint no-empty: off */`, errors: bare(1) },
+    { code: `/* eslint\n   no-empty: "off" */`, errors: bare(1) },
     { code: `// eslint-disable-next-line no-empty -- ---\nx();`, errors: bare(1) },
   ],
 });
@@ -99,6 +105,7 @@ test("check-disables: a bare directive can't silence its own report", (t) => {
     `// eslint-disable-line`,
     `/* eslint-disable-line */`,
     `/* eslint-disable local/disable-needs-reason */`,
+    `/* eslint local/disable-needs-reason: off */`,
     `/* eslint local/disable-needs-reason: off */\n/* eslint-disable */`,
   ]) {
     const r = check(t, code);
