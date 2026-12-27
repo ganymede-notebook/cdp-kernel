@@ -85,6 +85,22 @@ test("a rename counts under both paths", (t) => {
   assert.match(out.out, /src\/a\.ts -> lib\/a\.ts/);
 });
 
+test("a renamed file asks, comments only or not", (t) => {
+  const before = { "src/c.ts": "// Only a comment.\n" };
+  const r = check(repo(t, before, { "src/c.ts": null, "src/d.ts": "// Only a comment.\n" }));
+  assert.equal(r.status, 1);
+  assert.match(r.out, /src\/c\.ts -> src\/d\.ts/);
+});
+
+// As a glob, "src/[a].ts" would take src/a.ts's diff too.
+test("a path with brackets is read literally", (t) => {
+  const before = { "src/[a].ts": "// x\n", "src/a.ts": "export const a = 1;\n" };
+  const r = check(repo(t, before, { "src/[a].ts": "// y\n", "src/a.ts": "export const a = 2;\n" }));
+  assert.equal(r.status, 1);
+  assert.match(r.out, /src\/a\.ts/);
+  assert.doesNotMatch(r.out, /\[a\]/);
+});
+
 test("changes elsewhere need no test", (t) => {
   assert.equal(check(repo(t, BASE, { "README.md": "x\n", "docs/a.md": "y\n" })).status, 0);
 });
@@ -110,5 +126,7 @@ test("Dependabot and release pull requests are exempt", (t) => {
   const dir = repo(t, BASE, CHANGE);
   assert.equal(check(dir, { AUTHOR: "dependabot[bot]" }).status, 0);
   assert.equal(check(dir, { TITLE: "Release 1.2.3" }).status, 0);
+  assert.equal(check(dir, { TITLE: "Release v0.21" }).status, 0);
   assert.equal(check(dir, { TITLE: "Fix the Release notes" }).status, 1);
+  assert.equal(check(dir, { TITLE: "Release cell results the inspector holds" }).status, 1);
 });

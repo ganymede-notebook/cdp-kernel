@@ -41,6 +41,34 @@ test("a workflow-level write permission fails, however it's spelled", (t) => {
   }
 });
 
+test("permissions that go on past their line fail", (t) => {
+  for (const permissions of [
+    "permissions: {contents: read,\n  pages: read}\n",
+    "permissions: {\n}\n",
+    "permissions: *shared\n",
+  ]) {
+    const r = check(t, job("- run: echo", permissions));
+    assert.equal(r.status, 1, permissions);
+    assert.match(r.out, /can't read these permissions/);
+  }
+  assert.equal(check(t, job("- run: echo", "permissions: read-all\n")).status, 0);
+});
+
+test("a uses: with its value on another line fails", (t) => {
+  for (const step of [`- uses:\n          actions/checkout@v7`, "- name: n\n        uses: # pinned below\n          a/b@v1"]) {
+    const r = check(t, job(step));
+    assert.equal(r.status, 1, step);
+    assert.match(r.out, /on the line of its uses:/);
+  }
+});
+
+test("a docker image pinned by digest passes, and comments are ignored", (t) => {
+  for (const step of [`- uses: docker://alpine@sha256:${"a".repeat(64)}`, "- run: echo # uses: a/b@v1"]) {
+    assert.deepEqual(check(t, job(step)), { status: 0, out: "" }, step);
+  }
+  assert.equal(check(t, job("- run: echo", "permissions:\n  contents: read # not write\n")).status, 0);
+});
+
 test("a workflow with no permissions fails, job-level ones or not", (t) => {
   const r = check(t, job("- run: echo", ""));
   assert.equal(r.status, 1);

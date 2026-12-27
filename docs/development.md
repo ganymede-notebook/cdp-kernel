@@ -55,8 +55,9 @@ CLI: an installed npm bin, or `deno run -A src/main.ts` to test a Deno host.
 (`eslint.config.js`). Its rules are for bugs the kernel has had, not style:
 a promise is awaited or handled (`void` doesn't count), a `catch` isn't
 empty without a comment saying why, and `src/` and `runtime/` don't use
-`JSON.parse`, `writeFileSync` or a synchronous child process without a
-reason. Where one is right, give the reason in an
+`JSON.parse`, `writeFile`, `writeFileSync` or a synchronous child process
+without a reason. The rules written here are in `eslint-rules.mjs`;
+`runtime/*.mjs` gets its types from `tsconfig.lint.json`. Where one is right, give the reason in an
 `// eslint-disable-next-line <rule> -- why` comment.
 
 `eslint-suppressions.json` counts what broke these rules when they were
@@ -67,6 +68,15 @@ and so does a count higher than what is left, so after fixing one run
 A PR that changes a code line in `src/`, `runtime/` or `scripts/` changes
 something under `test/` too, or says `No test: <reason>` on a line of its
 description.
+
+CI also checks the workflow files and what is tracked. Run the same checks
+locally with:
+
+```sh
+node scripts/check-workflows.mjs  # permissions per job, actions pinned to commits
+node scripts/check-tracked.mjs    # no build leftover or cache is tracked
+actionlint                        # if installed; CI pins its version in ci.yml
+```
 
 ### Latest runtime releases
 

@@ -1,7 +1,15 @@
 {
   "runtime/bootstrap.mjs": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    },
     "no-restricted-properties": {
       "count": 3
+    }
+  },
+  "runtime/browser-worker.mjs": {
+    "@typescript-eslint/prefer-promise-reject-errors": {
+      "count": 2
     }
   },
   "runtime/bun-channel.mjs": {
@@ -14,9 +22,19 @@
       "count": 1
     }
   },
+  "runtime/comm.mjs": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
   "runtime/controls.mjs": {
     "no-restricted-properties": {
       "count": 1
+    }
+  },
+  "runtime/deno-compat.mjs": {
+    "local/no-file-write": {
+      "count": 5
     }
   },
   "runtime/display.mjs": {
@@ -29,12 +47,17 @@
       "count": 2
     }
   },
+  "runtime/host.mjs": {
+    "@typescript-eslint/prefer-promise-reject-errors": {
+      "count": 1
+    }
+  },
   "runtime/node-hooks.mjs": {
-    "@typescript-eslint/no-restricted-imports": {
-      "count": 1
+    "local/no-file-write": {
+      "count": 4
     },
-    "no-restricted-imports": {
-      "count": 1
+    "local/no-sync-child-process": {
+      "count": 3
     },
     "no-restricted-properties": {
       "count": 2
@@ -52,6 +75,11 @@
   },
   "runtime/variables.mjs": {
     "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "runtime/widget.mjs": {
+    "@typescript-eslint/no-floating-promises": {
       "count": 1
     }
   },
@@ -92,7 +120,7 @@
     }
   },
   "src/children.ts": {
-    "@typescript-eslint/no-restricted-imports": {
+    "local/no-sync-child-process": {
       "count": 1
     }
   },
@@ -102,11 +130,11 @@
     }
   },
   "src/debugger.ts": {
+    "local/no-file-write": {
+      "count": 1
+    },
     "local/no-silent-catch": {
       "count": 10
-    },
-    "no-restricted-imports": {
-      "count": 1
     },
     "no-restricted-properties": {
       "count": 3
@@ -118,10 +146,10 @@
     }
   },
   "src/deno-types.ts": {
-    "@typescript-eslint/no-restricted-imports": {
+    "local/no-file-write": {
       "count": 1
     },
-    "no-restricted-imports": {
+    "local/no-sync-child-process": {
       "count": 1
     },
     "no-restricted-properties": {
@@ -158,7 +186,7 @@
     }
   },
   "src/main.ts": {
-    "no-restricted-imports": {
+    "local/no-file-write": {
       "count": 1
     },
     "no-restricted-properties": {
@@ -166,7 +194,7 @@
     }
   },
   "src/package.ts": {
-    "no-restricted-imports": {
+    "local/no-file-write": {
       "count": 1
     }
   },
@@ -193,7 +221,7 @@
       "count": 2
     },
     "local/no-silent-catch": {
-      "count": 4
+      "count": 5
     },
     "no-restricted-properties": {
       "count": 2
@@ -215,14 +243,14 @@
     }
   },
   "src/workerd-target.ts": {
-    "@typescript-eslint/no-restricted-imports": {
-      "count": 1
+    "local/no-file-write": {
+      "count": 3
     },
     "local/no-silent-catch": {
       "count": 2
     },
-    "no-restricted-imports": {
-      "count": 1
+    "local/no-sync-child-process": {
+      "count": 2
     },
     "no-restricted-properties": {
       "count": 4

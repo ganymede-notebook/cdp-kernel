@@ -33,12 +33,19 @@ function problems(text) {
     if (top) {
       permissions = true;
       inPermissions = top[1] === "";
+      // A value that goes on to the next lines, or an alias, isn't followed.
+      if (!/^(|\{.*\}|(["']?)(read|write)-all\2)$/.test(top[1])) {
+        found.push(`${number}: can't read these permissions; write them as a block, one scope per line`);
+      }
     } else if (indent === 0) {
       inPermissions = false;
     }
     const granted = top ? top[1] : inPermissions ? line : "";
     if (/\bwrite(-all)?\b/.test(granted)) {
       found.push(`${number}: a workflow-level permission grants write; grant it on the one job that needs it, so no other job's step can use it`);
+    }
+    if (/(?:^\s*(?:-\s+)?|[{,]\s*)["']?uses["']?\s*:$/.test(line)) {
+      found.push(`${number}: put the action on the line of its uses:, so its pin can be checked`);
     }
     const uses = /(?:^\s*(?:-\s+)?|[{,]\s*)["']?uses["']?\s*:\s*["']?([^\s"',}]+)/.exec(line);
     if (uses && !uses[1].startsWith("./") && !/(@[0-9a-f]{40}|^docker:\/\/.+@sha256:[0-9a-f]{64})$/.test(uses[1])) {

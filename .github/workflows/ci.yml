@@ -61,16 +61,10 @@ jobs:
           "$RUNNER_TEMP/actionlint" -color
       - name: Write permissions per job, actions pinned to commits
         run: node scripts/check-workflows.mjs
-      # A tracked file that .gitignore covers is a build leftover committed by
-      # accident (#141, #406).
-      - name: No ignored file is tracked
-        run: |
-          tracked=$(git ls-files -ci --exclude-standard)
-          if [ -n "$tracked" ]; then
-            echo "::error::These files are tracked but ignored. git rm --cached them, or change .gitignore."
-            echo "$tracked"
-            exit 1
-          fi
+      # Build leftovers and caches committed by accident (#141, #406). Those
+      # two weren't ignored at the time, so it refuses by name too.
+      - name: No build leftover or cache is tracked
+        run: node scripts/check-tracked.mjs
 
   # Several behaviours the kernel relies on were found by probing rather
   # than documented (#15): interrupt over a second CDP session, Node

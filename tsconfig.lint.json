@@ -1,0 +1,7 @@
+{
+  // Type information for linting runtime/*.mjs (eslint.config.js). tsc
+  // doesn't check these files.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "allowJs": true, "checkJs": false },
+  "include": ["runtime/**/*.mjs"]
+}

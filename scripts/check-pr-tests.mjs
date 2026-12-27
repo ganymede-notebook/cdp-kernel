@@ -6,6 +6,8 @@ import { execFileSync } from "node:child_process";
 
 const CODE = /^(src|runtime|scripts)\//;
 const TEST = /^test\//;
+// A release's title, not any title that starts with the word.
+const RELEASE = /^Release v?\d+\.\d+/;
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 
@@ -54,7 +56,7 @@ function reasonGiven(body) {
 }
 
 function main({ BODY = "", TITLE = "", AUTHOR = "" }) {
-  if (AUTHOR === "dependabot[bot]" || TITLE.startsWith("Release ")) {
+  if (AUTHOR === "dependabot[bot]" || RELEASE.test(TITLE)) {
     console.log("Exempt: a Dependabot or release pull request.");
     return 0;
   }
