@@ -22,7 +22,7 @@ kernel from a checkout, the test suites and the docs site. In short:
 
 ```sh
 npm ci
-npm run check   # type check
+npm run check   # type check and lint
 npm test        # unit tests
 npm run e2e     # conformance suite on every target (needs uv and the target runtimes)
 ```
@@ -43,7 +43,10 @@ have. Windows isn't supported yet.
   try by hand.
 - **Add tests.** A fix comes with a test that fails without it: a unit
   test in `test/*.test.ts`, or a check in `test/e2e.py` when the behaviour
-  is only visible through Jupyter.
+  is only visible through Jupyter. CI fails a PR that changes a code line
+  in `src/`, `runtime/` or `scripts/` and nothing under `test/`, unless its
+  description has a line `No test: <reason>` (Dependabot's and release PRs
+  are exempt).
 - **Update the changelog and docs.** A change users can notice gets a line
   under "Unreleased" in [CHANGELOG.md](CHANGELOG.md), with its issue
   linked, and the docs page that describes the behaviour is updated in the

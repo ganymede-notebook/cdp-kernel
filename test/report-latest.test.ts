@@ -54,8 +54,9 @@ function report(t: TestContext, result: string, issues: Issue[]): string[][] {
 }
 
 // The fake gh filters with jq, which not every dev container has.
-const jqTest = (name: string, fn: (t: TestContext) => void) =>
+const jqTest = (name: string, fn: (t: TestContext) => void) => {
   test(name, { skip: spawnSync("jq", ["--version"]).error ? "needs jq" : false }, fn);
+};
 
 const verbs = (calls: string[][]) => calls.map((c) => c.slice(0, 2).join(" "));
 

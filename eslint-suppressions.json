@@ -1,0 +1,363 @@
+{
+  "runtime/bootstrap.mjs": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    },
+    "no-restricted-properties": {
+      "count": 3
+    }
+  },
+  "runtime/browser-worker.mjs": {
+    "@typescript-eslint/prefer-promise-reject-errors": {
+      "count": 2
+    }
+  },
+  "runtime/bun-channel.mjs": {
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "runtime/chart.mjs": {
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "runtime/comm.mjs": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "runtime/controls.mjs": {
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "runtime/deno-compat.mjs": {
+    "local/no-file-write": {
+      "count": 5
+    }
+  },
+  "runtime/display.mjs": {
+    "no-restricted-properties": {
+      "count": 2
+    }
+  },
+  "runtime/evaluator.mjs": {
+    "no-restricted-properties": {
+      "count": 2
+    }
+  },
+  "runtime/host.mjs": {
+    "@typescript-eslint/prefer-promise-reject-errors": {
+      "count": 1
+    }
+  },
+  "runtime/node-hooks.mjs": {
+    "local/no-file-write": {
+      "count": 4
+    },
+    "local/no-sync-child-process": {
+      "count": 3
+    },
+    "no-restricted-properties": {
+      "count": 2
+    }
+  },
+  "runtime/node-modules-resolve.mjs": {
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "runtime/sql.mjs": {
+    "local/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "runtime/variables.mjs": {
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "runtime/widget.mjs": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "runtime/workerd-worker.mjs": {
+    "no-restricted-properties": {
+      "count": 2
+    }
+  },
+  "src/browser/language-worker.ts": {
+    "local/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/browser/package-types.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "src/browser/target.ts": {
+    "local/no-silent-catch": {
+      "count": 1
+    },
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "src/bun-target.ts": {
+    "local/no-silent-catch": {
+      "count": 1
+    },
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "src/cdp.ts": {
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "src/children.ts": {
+    "local/no-sync-child-process": {
+      "count": 1
+    }
+  },
+  "src/crash-reports.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "src/debugger.ts": {
+    "local/no-file-write": {
+      "count": 1
+    },
+    "local/no-silent-catch": {
+      "count": 10
+    },
+    "no-restricted-properties": {
+      "count": 3
+    }
+  },
+  "src/deno-config.ts": {
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "src/deno-types.ts": {
+    "local/no-file-write": {
+      "count": 1
+    },
+    "local/no-sync-child-process": {
+      "count": 1
+    },
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "src/kernel-core.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    },
+    "local/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/kernel.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 3
+    },
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "src/language-service-worker.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    },
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "src/language-service.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "src/main.ts": {
+    "local/no-file-write": {
+      "count": 1
+    },
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "src/package.ts": {
+    "local/no-file-write": {
+      "count": 1
+    }
+  },
+  "src/stable-install.ts": {
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "src/strip-esbuild.ts": {
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "src/target-api.ts": {
+    "local/no-silent-catch": {
+      "count": 1
+    },
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "src/target.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    },
+    "local/no-silent-catch": {
+      "count": 5
+    },
+    "no-restricted-properties": {
+      "count": 2
+    }
+  },
+  "src/typescript-package.ts": {
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "src/usage.ts": {
+    "@typescript-eslint/prefer-promise-reject-errors": {
+      "count": 1
+    }
+  },
+  "src/wire.ts": {
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "src/workerd-target.ts": {
+    "local/no-file-write": {
+      "count": 3
+    },
+    "local/no-silent-catch": {
+      "count": 2
+    },
+    "local/no-sync-child-process": {
+      "count": 2
+    },
+    "no-restricted-properties": {
+      "count": 4
+    }
+  },
+  "src/workers-project.ts": {
+    "local/no-silent-catch": {
+      "count": 2
+    },
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
+  "src/zmtp.ts": {
+    "local/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "test/channels-ready.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "test/controls.test.ts": {
+    "@typescript-eslint/only-throw-error": {
+      "count": 1
+    }
+  },
+  "test/crash-reports.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "test/diagnostics-comm.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "test/display.test.ts": {
+    "@typescript-eslint/only-throw-error": {
+      "count": 1
+    }
+  },
+  "test/interrupt-queued.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "test/interrupt-result.test.ts": {
+    "local/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "test/kernel-start.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "test/language-comm.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "test/late-output.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "test/state-reset.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "test/subshell.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "test/target-comm.test.ts": {
+    "@typescript-eslint/await-thenable": {
+      "count": 1
+    },
+    "local/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "test/typescript-package.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "test/usage.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "test/worker-variable-inspector.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    },
+    "@typescript-eslint/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "test/workerd-target.test.ts": {
+    "local/no-silent-catch": {
+      "count": 1
+    }
+  }
+}
