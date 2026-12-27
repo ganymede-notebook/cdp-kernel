@@ -10,7 +10,7 @@ Closes #
 <!-- The reviewer checks these against the diff. Strike out what doesn't
 apply and say why. -->
 
-- [ ] Tests: new behaviour and fixes have a test that fails without the change (name them)
+- [ ] Tests: new behaviour and fixes have a test that fails without the change (name them). A code change with no test needs a line of its own saying why, starting `No test:`
 - [ ] By hand: anything CI doesn't run (e2e or validation scripts, an app on a device), with the result
 - [ ] Docs updated; user-visible changes have a CHANGELOG.md line under "Unreleased"
 - [ ] New dependencies, advisory ignores, or license exceptions: none, or listed here with the reason
