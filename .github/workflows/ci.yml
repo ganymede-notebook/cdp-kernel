@@ -35,6 +35,43 @@ jobs:
           # A push's base: main before the push (the script fetches it).
           BASE_SHA: ${{ github.event.before }}
 
+  # The workflow files and what is tracked (#620). Seconds, so it runs on
+  # every change. actionlint is a pinned release binary, checked against its
+  # published sha256, not a third-party action.
+  workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/actionlint.tar.gz" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+      - name: actionlint (with shellcheck)
+        run: |
+          # actionlint skips shell checks silently when shellcheck is missing.
+          shellcheck --version
+          "$RUNNER_TEMP/actionlint" -color
+      - name: Write permissions per job, actions pinned to commits
+        run: node scripts/check-workflows.mjs
+      # A tracked file that .gitignore covers is a build leftover committed by
+      # accident (#141, #406).
+      - name: No ignored file is tracked
+        run: |
+          tracked=$(git ls-files -ci --exclude-standard)
+          if [ -n "$tracked" ]; then
+            echo "::error::These files are tracked but ignored. git rm --cached them, or change .gitignore."
+            echo "$tracked"
+            exit 1
+          fi
+
   # Several behaviours the kernel relies on were found by probing rather
   # than documented (#15): interrupt over a second CDP session, Node
   # rejecting import() in inspector code, module.registerHooks, Deno's
