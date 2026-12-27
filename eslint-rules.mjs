@@ -25,12 +25,44 @@ const noSilentCatch = {
   },
 };
 
+// ESLint's directives, and what it reads as their reason.
+const DISABLE = /^eslint-disable(?:(?:-next)?-line)?(?:\s|$)/;
+const REASON = /\s-{2,}\s[^]*[\p{L}\p{N}]/u;
+
+// `eslint-disable`, `-line` or `-next-line` with no ` -- why`. A bare one can
+// silence this report too: scripts/check-disables.mjs runs the rule again with
+// inline comments ignored.
+const disableNeedsReason = {
+  meta: {
+    type: "problem",
+    schema: [],
+    messages: { bare: "Add ` -- why` to the directive: a suppression nobody explained can't be checked later (#620)." },
+  },
+  create(context) {
+    return {
+      Program() {
+        for (const comment of context.sourceCode.getAllComments()) {
+          const text = comment.value.trim();
+          if (DISABLE.test(text) && !REASON.test(text)) context.report({ loc: comment.loc, messageId: "bare" });
+        }
+      },
+    };
+  },
+};
+
+// Wrappers that only change the type: `(fs as any)`, `fs!`.
+const TYPE_ONLY = ["TSAsExpression", "TSNonNullExpression", "TSSatisfiesExpression", "TSTypeAssertion"];
+
 const nameOf = (key, computed) => (key.type === "Literal" ? key.value : computed ? undefined : key.name);
 
 /**
  * A rule that reports each use of some functions of a module, a call or
- * passing one on, however the module was imported. The import alone isn't
- * reported: suppressions count uses, so a new one in the same file fails.
+ * passing one on. It follows static imports, `await import()` and a function
+ * written in `import().then()`, then member access (also through `promises`
+ * and `default`), destructuring and `as` or `!` on the module. It reports
+ * `export { name } from` the module too, but not `export *`, `require` or a
+ * module object passed elsewhere. The import alone isn't reported:
+ * suppressions count uses, so a new one in the same file fails.
  */
 function restrictedUses({ modules, names, message }) {
   return {
@@ -44,7 +76,7 @@ function restrictedUses({ modules, names, message }) {
 
       /** `node` evaluates to the restricted function itself. */
       function isFunction(node) {
-        if (node.parent.type.startsWith("TS")) return; // `typeof spawnSync`
+        if (node.parent.type === "TSTypeQuery") return; // `typeof spawnSync`
         context.report({ node, messageId: "use" });
       }
 
@@ -76,6 +108,8 @@ function restrictedUses({ modules, names, message }) {
           else if (name === "promises" || name === "default") isModule(parent);
         } else if (parent.type === "VariableDeclarator" && parent.init === node) {
           bindsModule(parent.id, parent);
+        } else if (TYPE_ONLY.includes(parent.type)) {
+          isModule(parent);
         }
       }
 
@@ -84,6 +118,7 @@ function restrictedUses({ modules, names, message }) {
           if (!modules.includes(node.source.value) || node.importKind === "type") return;
           for (const specifier of node.specifiers) {
             const name = specifier.type === "ImportSpecifier" ? nameOf(specifier.imported, false) : "default";
+            if (specifier.importKind === "type") continue;
             for (const variable of declared(specifier)) {
               if (names.includes(name)) uses(variable).forEach(isFunction);
               else if (name === "default" || name === "promises") uses(variable).forEach(isModule);
@@ -92,7 +127,21 @@ function restrictedUses({ modules, names, message }) {
         },
         ImportExpression(node) {
           if (!modules.includes(node.source.value)) return;
-          if (node.parent.type === "AwaitExpression") isModule(node.parent);
+          const { parent } = node;
+          if (parent.type === "AwaitExpression") {
+            isModule(parent);
+          } else if (parent.type === "MemberExpression" && nameOf(parent.property, parent.computed) === "then") {
+            const callback = parent.parent.type === "CallExpression" && parent.parent.callee === parent && parent.parent.arguments[0];
+            if (callback && callback.params?.length > 0) bindsModule(callback.params[0], callback);
+          }
+        },
+        ExportNamedDeclaration(node) {
+          if (!modules.includes(node.source?.value) || node.exportKind === "type") return;
+          for (const specifier of node.specifiers) {
+            if (specifier.exportKind !== "type" && names.includes(nameOf(specifier.local, false))) {
+              context.report({ node: specifier, messageId: "use" });
+            }
+          }
         },
       };
     },
@@ -101,6 +150,7 @@ function restrictedUses({ modules, names, message }) {
 
 export default {
   rules: {
+    "disable-needs-reason": disableNeedsReason,
     "no-silent-catch": noSilentCatch,
     "no-file-write": restrictedUses({
       modules: ["node:fs", "fs", "node:fs/promises", "fs/promises"],

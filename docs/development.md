@@ -57,8 +57,11 @@ a promise is awaited or handled (`void` doesn't count), a `catch` isn't
 empty without a comment saying why, and `src/` and `runtime/` don't use
 `JSON.parse`, `writeFile`, `writeFileSync` or a synchronous child process
 without a reason. The rules written here are in `eslint-rules.mjs`;
-`runtime/*.mjs` gets its types from `tsconfig.lint.json`. Where one is right, give the reason in an
-`// eslint-disable-next-line <rule> -- why` comment.
+`runtime/*.mjs` gets its types from `tsconfig.lint.json`. Where one is right,
+give the reason in an `// eslint-disable-next-line <rule> -- why` comment.
+Every `eslint-disable` comment needs that ` -- why`:
+`scripts/check-disables.mjs` checks it with inline comments ignored, so a
+directive can't silence the check.
 
 `eslint-suppressions.json` counts what broke these rules when they were
 added, per file and rule. The counts only go down: one more violation fails,

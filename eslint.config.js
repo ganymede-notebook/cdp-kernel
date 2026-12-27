@@ -38,6 +38,7 @@ export default tseslint.config(
       "no-useless-assignment": "off",
       "preserve-caught-error": "off",
       "no-empty": ["error", { allowEmptyCatch: false }],
+      "local/disable-needs-reason": "error",
       "local/no-silent-catch": "error",
     },
   },
