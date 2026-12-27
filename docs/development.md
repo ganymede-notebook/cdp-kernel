@@ -29,7 +29,7 @@ starts JupyterLab on the forwarded port 8888.
 ## Tests
 
 ```sh
-npm run check  # tsc --strict over src/ and test/
+npm run check  # tsc --strict over src/ and test/, then ESLint
 npm test       # unit tests (node:test)
 npm run e2e    # conformance suite via jupyter_client/libzmq, on every target variant
 npm run test:lab   # an anywidget counter in real JupyterLab, headless Chromium (node, deno, bun, workerd)
@@ -48,6 +48,25 @@ completion, and `update_display_data`. Set `CDPK_E2E_OFFLINE=1` to skip the
 registry-dependent checks; typed completion then uses the checkout's
 TypeScript, linked into a temporary npm cache (`CDPK_CACHE_DIR`). Set `CDPK_E2E_CLI` to run it through a different
 CLI: an installed npm bin, or `deno run -A src/main.ts` to test a Deno host.
+
+### Lint and pull request checks
+
+`npm run lint`, part of `npm run check`, runs ESLint with type information
+(`eslint.config.js`). Its rules are for bugs the kernel has had, not style:
+a promise is awaited or handled (`void` doesn't count), a `catch` isn't
+empty without a comment saying why, and `src/` and `runtime/` don't use
+`JSON.parse`, `writeFileSync` or a synchronous child process without a
+reason. Where one is right, give the reason in an
+`// eslint-disable-next-line <rule> -- why` comment.
+
+`eslint-suppressions.json` counts what broke these rules when they were
+added, per file and rule. The counts only go down: one more violation fails,
+and so does a count higher than what is left, so after fixing one run
+`npx eslint . --prune-suppressions` and commit the file.
+
+A PR that changes a code line in `src/`, `runtime/` or `scripts/` changes
+something under `test/` too, or says `No test: <reason>` on a line of its
+description.
 
 ### Latest runtime releases
 
