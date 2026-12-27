@@ -325,9 +325,11 @@ export class KernelCore {
       this.#loop("stdin", (m) => this.#handleStdin(m))]);
   }
 
-  /** What SIGINT does: interrupt the cell, or the prompt it waits on. */
+  /** What SIGINT does: interrupt the cell, or the prompt it waits on. Never rejects. */
   interrupt(): Promise<void> {
-    return this.#interrupt(true);
+    // The signal handler has no one to tell: an unhandled rejection there
+    // would end the kernel (#620).
+    return this.#interrupt(true).catch((err) => this.#log(`interrupt failed: ${err}`));
   }
 
   /** The process is exiting: a target that exits now isn't reported. */
