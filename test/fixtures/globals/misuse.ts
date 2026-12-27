@@ -8,6 +8,8 @@ await jupyter.display();
 await jupyter.display("x", { displayId: "wrong-case" });
 // @ts-expect-error not part of the namespace
 jupyter.render("x");
+// @ts-expect-error not part of the namespace under either name
+ganymede.render("x");
 // @ts-expect-error image takes a path or bytes
 jupyter.image(42);
 // @ts-expect-error the kernel replaces jupyter.signal, not cells

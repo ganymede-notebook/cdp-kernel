@@ -87,8 +87,9 @@ optional:
 - **`preload`**: module URLs the Worker imports before the first cell,
   each time it starts (so again after a restart), resolved against
   `base`. A module whose default export is a function has it called with
-  `{ host, jupyter }`. A module that fails to load is reported on stderr
-  and the kernel runs without it.
+  `{ host, ganymede, jupyter }` (`ganymede` and `jupyter` are the same
+  object). A module that fails to load is reported on stderr and the
+  kernel runs without it.
 - **`host`**: answers the Worker's requests. In a preload module,
   `host.request(method, params, { signal, transfer })` resolves with what
   the handler returns, or rejects with an `Error` carrying the thrown

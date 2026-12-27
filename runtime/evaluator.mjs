@@ -84,11 +84,17 @@ export function createHandler(shim, evaluate = (code) => (0, eval)(code), option
     return snapshot;
   }
 
+  /** Whether the global `ganymede` is still the kernel's, not a cell's own (#619). */
+  function ganymedeIsKernels() {
+    const own = Object.getOwnPropertyDescriptor(scope, "ganymede");
+    return own?.value === Object.getOwnPropertyDescriptor(scope, "jupyter")?.value;
+  }
+
   function inspectVariables() {
     const snapshot = newSnapshot();
     const variables = [];
     for (const name of Object.keys(scope)) {
-      if (baseline.has(name) || KERNEL_GLOBALS.has(name) || name.startsWith("__cdpk")) continue;
+      if (name === "ganymede" ? ganymedeIsKernels() : baseline.has(name) || KERNEL_GLOBALS.has(name) || name.startsWith("__cdpk")) continue;
       let desc;
       try {
         desc = Object.getOwnPropertyDescriptor(scope, name);

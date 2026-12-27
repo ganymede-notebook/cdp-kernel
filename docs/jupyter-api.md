@@ -10,6 +10,11 @@ plain text. It is a port of `Deno.jupyter`, the API that Deno's built-in
 kernel (`deno jupyter`) gives notebooks, so notebooks and examples written
 for Deno work here, and what you learn here applies there.
 
+`ganymede` is another name for the same object: `ganymede.md` and
+`jupyter.md` are one function. A cell that declares its own `ganymede` hides
+or replaces the kernel's, and `jupyter` keeps working. cdp-kernel 0.20.1 and
+earlier have only `jupyter`. This page writes `jupyter`.
+
 This page assumes no experience with Deno. The output shown is what the
 examples produced on the `cdp-node` kernel when the docs were built.
 Differences on other runtimes are noted where they exist, and summarized
@@ -52,6 +57,7 @@ at the end.
 | --- | --- |
 | [`jupyter.params`, `jupyter.result(name, value)`](#parameters-and-named-results) | A run's parameters, and values published by name for whoever ran the notebook. cdp-kernel addition, not in `deno jupyter`. |
 | [`jupyter.host(options?)`](#other-notebooks-jupyter-host) | Read, search and run other notebooks through the Ganymede server running this kernel. cdp-kernel addition, not in `deno jupyter`. |
+| [`jupyter.HostError`](#other-notebooks-jupyter-host) | The class a failed host call rejects with, for `instanceof`. cdp-kernel addition, not in `deno jupyter`. |
 
 **The kernel**
 
@@ -1034,8 +1040,9 @@ if (host) {
   `[host]` table; a notebook always reads itself. `host.methods` lists
   the methods this notebook may call, and `host.has(method)` checks one.
   A call outside what is allowed rejects with a `HostError` whose `code`
-  is `denied`. Branch on `err.code`: `HostError` isn't a global, so
-  `instanceof` isn't available in a cell.
+  is `denied`. `err instanceof jupyter.HostError` tells such an error from
+  others; branch on `err.code`. cdp-kernel 0.20.1 and earlier have no
+  `jupyter.HostError`: check `err.name === "HostError"` there.
 - Every call takes `{ signal }`, by default `jupyter.signal`, so an
   interrupt cancels it (`code` `cancelled`). Other codes are
   `unavailable` (no such method on this server), `failed`, `timeout` and

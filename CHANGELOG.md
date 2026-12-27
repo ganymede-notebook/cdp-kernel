@@ -9,6 +9,11 @@ Issue and pull request numbers refer to
 - A SIGINT no longer ends the kernel when the runtime can't be
   interrupted, such as after its debugger connection closed; the failure
   is logged ([#620](https://github.com/tlockney/cdp-kernel/issues/620)).
+- Cells and preload modules can use `ganymede`, another name for the
+  `jupyter` object, and `ganymede.HostError` is the class a failed host call
+  rejects with, so `instanceof` works. The type is `GanymedeNamespace`;
+  `JupyterNamespace` stays as an alias
+  ([#619](https://github.com/tlockney/cdp-kernel/issues/619)).
 - `jupyter.chart` summaries name a `Plot.hexagon` mark "hexagon", not
   "dot", and give a binned Vega-Lite field's range, not its count of distinct
   values ([#602](https://github.com/tlockney/cdp-kernel/issues/602)).

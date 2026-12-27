@@ -111,7 +111,7 @@ examples. Widgets and comms are in the [widgets
 reference](widgets-reference.md).`,
     notebook: "public/notebooks/jupyter-reference.ipynb",
     sections: [
-      { iface: "JupyterNamespace", file: DISPLAY, prefix: "jupyter.", heading: "jupyter" },
+      { iface: "GanymedeNamespace", file: DISPLAY, prefix: "jupyter.", heading: "jupyter" },
       {
         iface: "Sql",
         file: SQL,
@@ -159,7 +159,7 @@ reference](widgets-reference.md).`,
       },
       { title: "Data", members: ["jupyter.table", "jupyter.sql", "jupyter.chart"] },
       { title: "Asking and interrupting", members: ["prompt", "confirm", "jupyter.signal", "jupyter.comm", "jupyter.widget", "jupyter.controls"] },
-      { title: "Notebooks as programs", members: ["jupyter.params", "jupyter.result", "jupyter.host", "host"] },
+      { title: "Notebooks as programs", members: ["jupyter.params", "jupyter.result", "jupyter.host", "jupyter.HostError", "host"] },
       { title: "The kernel", members: ["jupyter.version", "jupyter.runtime"] },
     ],
   },

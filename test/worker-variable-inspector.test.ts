@@ -88,6 +88,7 @@ class EvaluatorWorker implements WorkerLike {
             },
           };
           this.context.jupyter = jupyter.namespace;
+          this.context.ganymede = jupyter.namespace;
           this.#handle = createHandler(shim, (code) => runInContext(code, this.context), {
             scope: this.context,
           });
@@ -243,6 +244,7 @@ test("KernelCore inspects user globals, pages/filters/sorts children, and format
   const byName = new Map(vars.map((v) => [String(v.name), v]));
   assert.ok(!byName.has("devicePreload"), "preload global excluded from user variables");
   assert.ok(!byName.has("jupyter"), "kernel global excluded");
+  assert.ok(!byName.has("ganymede"), "kernel global excluded");
   assert.equal(byName.get("score")?.value, "99");
   assert.equal(byName.get("rows")?.collectionKind, "array");
   assert.equal(byName.get("rows")?.indexedVariables, 3);

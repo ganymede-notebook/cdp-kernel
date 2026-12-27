@@ -142,9 +142,11 @@ test("props resolves the path through the shim when it can, so getters don't run
 });
 
 test("inspectVariables lists user globals, excludes baseline/kernel globals, and never invokes getters or Proxy traps (#559)", async () => {
+  const namespace = { version: "0" };
   const scope: Record<string, unknown> = {
     baselineGlobal: 1,
-    jupyter: { version: "0" },
+    ganymede: namespace,
+    jupyter: namespace,
     prompt: () => null,
     confirm: () => false,
     __cdpk: {},
@@ -192,6 +194,7 @@ test("inspectVariables lists user globals, excludes baseline/kernel globals, and
   const listed = (await handle({ op: "inspectVariables" })).variables as Record<string, unknown>[];
   const byName = new Map(listed.map((v) => [String(v.name), v]));
   assert.ok(!byName.has("baselineGlobal"));
+  assert.ok(!byName.has("ganymede"));
   assert.ok(!byName.has("jupyter"));
   assert.ok(!byName.has("prompt"));
   assert.ok(!byName.has("__cdpk"));
@@ -276,6 +279,28 @@ test("inspectVariables lists user globals, excludes baseline/kernel globals, and
   assert.equal(evilCalled, 0);
 });
 
+test("inspectVariables lists a cell's own ganymede, and never runs its getter (#619)", async () => {
+  const namespace = { version: "0" };
+  const scope: Record<string, unknown> = { ganymede: namespace, jupyter: namespace };
+  const shim: EvaluatorShim = {
+    broadcastResult() {},
+    describeError: () => "{}",
+    commDispatch: () => Promise.resolve(false),
+    barrier: () => 0,
+    inspectPath: () => null,
+    richBundle: () => "{}",
+  };
+  const handle = createHandler(shim, () => undefined, { scope });
+  const listed = async () => ((await handle({ op: "inspectVariables" })).variables as Record<string, unknown>[]).map((v) => [v.name, v.value]);
+  assert.deepEqual(await listed(), []);
+  scope.ganymede = 5;
+  assert.deepEqual(await listed(), [["ganymede", "5"]]);
+  let ran = 0;
+  Object.defineProperty(scope, "ganymede", { enumerable: true, configurable: true, get: () => ++ran });
+  assert.deepEqual(await listed(), [["ganymede", "(...)"]]);
+  assert.equal(ran, 0);
+});
+
 test("evaluator filters post-baseline kernel/__cdpk* globals, forwards filter/evaluateName/truncated, and parses all inspect paths (#559)", async () => {
   const scope: Record<string, unknown> = {};
   const shim: EvaluatorShim = {
@@ -289,6 +314,7 @@ test("evaluator filters post-baseline kernel/__cdpk* globals, forwards filter/ev
   // Baseline is empty; kernel globals and __cdpk_* are added AFTER createHandler.
   const handle = createHandler(shim, () => undefined, { scope });
   scope.jupyter = {};
+  scope.ganymede = scope.jupyter;
   scope.prompt = () => null;
   scope.confirm = () => false;
   scope.__cdpk_m0 = { temp: 1 };
@@ -327,6 +353,7 @@ test("evaluator filters post-baseline kernel/__cdpk* globals, forwards filter/ev
 
   const listed = (await handle({ op: "inspectVariables" })).variables as Record<string, unknown>[];
   const byName = new Map(listed.map((v) => [String(v.name), v]));
+  assert.ok(!byName.has("ganymede"), "post-baseline ganymede filtered");
   assert.ok(!byName.has("jupyter"), "post-baseline KERNEL_GLOBALS filtered");
   assert.ok(!byName.has("prompt"), "post-baseline prompt filtered");
   assert.ok(!byName.has("confirm"), "post-baseline confirm filtered");

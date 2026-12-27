@@ -188,9 +188,44 @@ for (const runtime of ["node", "deno"] as const) {
     const globals = (await request("inspectVariables")).variables as DapMessage[];
     const names = globals.map((v) => v.name);
     assert.ok(["a", "b", "c"].every((n) => names.includes(n)), names.join());
-    assert.ok(!names.some((n) => ["jupyter", "__cdpk", "prompt", "setTimeout", "console"].includes(String(n))), names.join());
+    assert.ok(!names.some((n) => ["ganymede", "jupyter", "__cdpk", "prompt", "setTimeout", "console"].includes(String(n))), names.join());
     assert.equal(globals.find((v) => v.name === "c")?.value, "4");
   });
+
+  // The kernel's `ganymede` is hidden; a notebook's own isn't (#619). `var`
+  // and an assignment replace the global, whose name the baseline has.
+  for (const declaration of ["const ganymede = 5", "var ganymede = 5", "ganymede = 5"]) {
+    test(`${runtime}: a notebook's own ganymede shows in the variable views (${declaration})`, { skip }, async (t) => {
+      const { request, next, run } = await session(t, runtime);
+      await request("initialize");
+      await request("attach");
+      const code = "function f(ganymede: number, z: number) {\n  return ganymede + z;\n}\nf(1, 2);";
+      const { sourcePath } = await request("dumpCell", { code });
+      await request("setBreakpoints", { source: { path: sourcePath }, breakpoints: [{ line: 2 }] });
+      /** `ganymede` in the cell's variable list, then in each scope of a pause inside `f`. */
+      const views = async () => {
+        const own = (vars: unknown) => (vars as DapMessage[]).find((v) => v.name === "ganymede")?.value;
+        const listed = own((await request("inspectVariables")).variables);
+        const stopped = next("stopped");
+        const result = run(code);
+        await stopped;
+        const { stackFrames } = await request("stackTrace", { threadId: 1 });
+        const { scopes } = await request("scopes", { frameId: (stackFrames as DapMessage[])[0].id });
+        const paused: Record<string, unknown> = {};
+        for (const s of scopes as DapMessage[]) {
+          const value = own((await request("variables", { variablesReference: s.variablesReference })).variables);
+          if (value !== undefined) paused[String(s.name)] = value;
+        }
+        await request("continue", { threadId: 1 });
+        await result;
+        return { listed, paused };
+      };
+      assert.deepEqual(await views(), { listed: undefined, paused: { Locals: "1" } });
+      await run(declaration);
+      const where = declaration.startsWith("const") ? "Script" : "Globals";
+      assert.deepEqual(await views(), { listed: "5", paused: { Locals: "1", [where]: "5" } });
+    });
+  }
 
   test(`${runtime}: requests JupyterLab sends while stopped answer promptly`, { skip }, async (t) => {
     // JupyterLab asks for the globals on every iopub message, the stopped

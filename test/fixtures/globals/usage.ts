@@ -1,7 +1,13 @@
 // Notebook-style code that must type-check against the globals entry.
-import type { Displayable, MediaBundle } from "../../../src/globals.ts";
+import type { Displayable, GanymedeNamespace, JupyterNamespace, MediaBundle } from "../../../src/globals.ts";
 
 await jupyter.display(jupyter.md`**bold** ${1 + 1}`);
+await ganymede.display(ganymede.md`**bold**`);
+const named: GanymedeNamespace = jupyter;
+const older: JupyterNamespace = ganymede;
+const failure: unknown = new Error();
+if (failure instanceof ganymede.HostError) failure.code satisfies string;
+void [named, older];
 await jupyter.display(jupyter.html`<b>hi</b>`, { display_id: "d1" });
 await jupyter.display({ "text/plain": "raw" }, { raw: true, update: true, display_id: "d1" });
 const svg: Displayable = jupyter.svg`<svg></svg>`;

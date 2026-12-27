@@ -127,7 +127,8 @@ cdp-kernel install [--runtime RUNTIME] [--deno-compat] [--type-strip STRIPPER] [
   file URL, so it doesn't depend on the notebook's directory; `npm:`,
   `jsr:` and `https:` specifiers and package names are kept as given. A
   module whose default export is a function has it called with
-  `{ jupyter }`, as a browser page's `preload` does (see
+  `{ ganymede, jupyter }` (the same object twice), as a browser page's
+  `preload` does (see
   [Host features](integration-browser.md#host-features)). A module that
   fails is reported on the kernel's stderr, outside any cell, and the
   kernel runs without it. The kernel waits up to 10 seconds for all of

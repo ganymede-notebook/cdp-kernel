@@ -150,7 +150,7 @@ async function preload(urls, base) {
   for (const specifier of Array.isArray(urls) ? urls : []) {
     try {
       const mod = await import(new URL(specifier, base).href);
-      if (typeof mod.default === "function") await mod.default({ host, jupyter: jupyter.namespace });
+      if (typeof mod.default === "function") await mod.default({ host, ganymede: jupyter.namespace, jupyter: jupyter.namespace });
     } catch (err) {
       reportUncaught(`Preloading ${specifier} failed`, err);
     }
@@ -202,6 +202,7 @@ function install({ base, cdn: cdnBase, modules: moduleMap, params, version }) {
   };
   Object.defineProperty(globalThis, "__cdpk", { enumerable: false });
   globalThis.jupyter = jupyter.namespace;
+  globalThis.ganymede = jupyter.namespace;
   globalThis.prompt = jupyter.prompt;
   globalThis.confirm = jupyter.confirm;
 }

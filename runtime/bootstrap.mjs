@@ -211,11 +211,11 @@ globalThis.__cdpk = {
   // Kernelspec preload modules (#569), as the browser target's (#384): the
   // host calls this after attach, so their output and comms reach it.
   // Each is imported in order, and a default export that is a function is
-  // called with `{ jupyter }`. One that fails is reported on stderr and
-  // skipped. All of them share one `timeoutMs`: past it (a module may wait
-  // on the frontend, which can't answer before the kernel serves), the one
-  // running is reported, the start goes on, and the rest still run, in
-  // order, afterwards.
+  // called with `{ ganymede, jupyter }`, one object under two names. One
+  // that fails is reported on stderr and skipped. All of them share one
+  // `timeoutMs`: past it (a module may wait on the frontend, which can't
+  // answer before the kernel serves), the one running is reported, the
+  // start goes on, and the rest still run, in order, afterwards.
   async preload(specifiers, timeoutMs) {
     // Dispatched by the inspector, like a cell: yield first (#237).
     await yieldTask();
@@ -225,7 +225,7 @@ globalThis.__cdpk = {
         current = specifier;
         try {
           const mod = await globalThis.__cdpk.import(specifier);
-          if (typeof mod.default === "function") await mod.default({ jupyter: jupyter.namespace });
+          if (typeof mod.default === "function") await mod.default({ ganymede: jupyter.namespace, jupyter: jupyter.namespace });
         } catch (err) {
           reportUncaught(`Preloading ${specifier} failed`, err);
         }
@@ -327,6 +327,7 @@ globalThis.__cdpk = {
 Object.defineProperty(globalThis, "__cdpk", { enumerable: false });
 
 globalThis.jupyter = jupyter.namespace;
+globalThis.ganymede = jupyter.namespace;
 globalThis.prompt = jupyter.prompt;
 globalThis.confirm = jupyter.confirm;
 if (isDeno) {
