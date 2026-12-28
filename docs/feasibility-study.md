@@ -171,7 +171,7 @@ for an `--inspect` WebSocket is the whole trick.
 
 The spike was about 2,350 lines of TypeScript and plain ESM, plus about
 1,500 lines of tests. It now lives in its own repository,
-`tlockney/cdp-kernel`, at about 6,900 lines plus 5,700 lines of tests, and
+`ganymede-notebook/cdp-kernel`, at about 6,900 lines plus 5,700 lines of tests, and
 is published to npm and JSR as `@tlockney/cdp-kernel`. The host runs on
 Node 24+ with native type stripping (22.18+ since 0.6.0), or on Deno when
 installed from JSR. Its runtime dependencies are still esbuild and acorn
@@ -530,7 +530,7 @@ New since the first compile:
 *Revised.* Four of the five original steps are done:
 
 1. **Promote the spike to its own repo** and publish it to npm and JSR.
-   *Done:* `tlockney/cdp-kernel`, released as `@tlockney/cdp-kernel` 0.1.1
+   *Done:* `ganymede-notebook/cdp-kernel`, released as `@tlockney/cdp-kernel` 0.1.1
    through 0.4.0 with npm provenance.
 2. **Ship typings for the `jupyter` global.** *Done (#11).*
 3. **Add comms**, so ipywidgets and anywidget work. *Done for anywidget

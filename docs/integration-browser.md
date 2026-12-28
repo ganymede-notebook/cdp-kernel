@@ -3,7 +3,7 @@
 The kernel can run inside a web page, with cells in a Web Worker and no
 server or Jupyter install. It is an npm export, not a kernelspec: a page
 starts it and supplies the frontend. The
-[Ganymede](https://ganymede-server.com) apps for Mac, iPad and iPhone run
+[Ganymede](https://ganymede-notebook.com) apps for Mac, iPad and iPhone run
 their in-app kernel this way. The [support policy](support.md#runtimes)
 says which browser engines CI covers.
 

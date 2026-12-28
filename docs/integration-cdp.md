@@ -73,7 +73,7 @@ leave Nagle's algorithm on their sockets. An event written just before an
 evaluate's reply (a `Runtime.consoleAPICalled` for each `console.log`,
 say) holds that reply until the host's TCP stack acknowledges the event,
 about 40 ms on Linux
-([#271](https://github.com/tlockney/cdp-kernel/issues/271)).
+([#271](https://github.com/ganymede-notebook/cdp-kernel/issues/271)).
 
 ## Running a cell
 
@@ -112,7 +112,7 @@ The two added lines solve problems with that call:
   of the inspector's own callback. The inspector holds the result promise
   only weakly until that callback runs; a garbage collection in between
   fails the call with "Promise was collected"
-  ([#55](https://github.com/tlockney/cdp-kernel/issues/55)). A declaration has no
+  ([#55](https://github.com/ganymede-notebook/cdp-kernel/issues/55)). A declaration has no
   completion value, so the cell's value is unchanged.
 
 The reply is a `RemoteObject` or `exceptionDetails`. The host then:
@@ -133,7 +133,7 @@ promise referenced until a macrotask after it settles, for the same
 garbage-collection reason as the trailing tick. Calls that return a plain
 value use plain `Runtime.evaluate` or `callFunctionOn` without
 `awaitPromise`, for the same reason
-([#50](https://github.com/tlockney/cdp-kernel/issues/50)).
+([#50](https://github.com/ganymede-notebook/cdp-kernel/issues/50)).
 
 ## Messages back to the host
 

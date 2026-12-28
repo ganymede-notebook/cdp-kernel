@@ -309,7 +309,7 @@ test("jupyter.sql fails when DuckDB's worker can't load, and retries on the next
   assert.equal(result(r), "1");
 });
 
-test("a timer's output after a comm message or a silent request shows under its cell (tlockney/ganymede#1266)", { skip }, async (t) => {
+test("a timer's output after a comm message or a silent request shows under its cell (ganymede-notebook/ganymede#1266)", { skip }, async (t) => {
   const { execute, request, evaluate } = await open(t);
   const between = {
     comm: () => request("shell", "comm_msg", { comm_id: "nobody", data: {} }),

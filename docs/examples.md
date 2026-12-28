@@ -19,7 +19,7 @@ cdp-kernel kernel installed ([Getting started](getting-started.md)).
   runs as a program. A package name comes in as a parameter
   (`jupyter.params`), and its latest version, release count and
   downloads go out as named results (`jupyter.result`). Runs on
-  `cdp-node` under [Ganymede](https://ganymede-server.com/docs/programs),
+  `cdp-node` under [Ganymede](https://ganymede-notebook.com/docs/programs),
   or on its own with a default.
 - [Comparing packages](example-compare-packages.md): runs the notebook
   above for four packages from another notebook, through Ganymede's
@@ -34,7 +34,7 @@ For one example of each kind of chart `jupyter.chart` draws, see the
 [chart gallery](charts.md).
 
 Ganymede's site also shows two
-[agent journals](https://ganymede-server.com/docs/examples#agent-journals):
+[agent journals](https://ganymede-notebook.com/docs/examples#agent-journals):
 notebooks Claude Code kept as it worked, run on `cdp-node`, with the
 prompts that produced them.
 

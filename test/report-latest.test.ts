@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 const script = join(import.meta.dirname, "..", "scripts", "report-latest.sh");
 const TITLE = "Nightly run against the latest runtime releases failed";
-const RUN = "https://github.com/tlockney/cdp-kernel/actions/runs/123";
+const RUN = "https://github.com/ganymede-notebook/cdp-kernel/actions/runs/123";
 
 const FAKE_GH = `#!/bin/sh
 # Records one JSON array of argv per call; \`issue list\` prints the fixture

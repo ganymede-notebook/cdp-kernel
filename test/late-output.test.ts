@@ -1,6 +1,6 @@
 // Output the target sends when nothing is running (a timer, a device
 // listener) is shown under the last cell that wasn't silent, not under
-// whatever message came last (tlockney/ganymede#1266).
+// whatever message came last (ganymede-notebook/ganymede#1266).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { KernelCore } from "../src/kernel-core.ts";

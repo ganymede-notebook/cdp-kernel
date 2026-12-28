@@ -29,7 +29,7 @@ import { isCell, markerRE, viewSendsRE, type Cell, type Notebook } from "./noteb
 
 const docsDir = path.resolve(import.meta.dirname, "..");
 const site = "https://cdp-kernel.org";
-const repo = "https://github.com/tlockney/cdp-kernel";
+const repo = "https://github.com/ganymede-notebook/cdp-kernel";
 const kernelspec = { name: "cdp-node", display_name: "TypeScript (cdp-kernel, node)", language: "typescript" };
 
 // Links in the notebook point at the published docs, since the notebook

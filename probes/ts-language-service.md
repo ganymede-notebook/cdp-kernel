@@ -1,6 +1,6 @@
 # TypeScript-aware completion and inspection: design note
 
-Issue [#263](https://github.com/tlockney/cdp-kernel/issues/263). Probe:
+Issue [#263](https://github.com/ganymede-notebook/cdp-kernel/issues/263). Probe:
 [`ts-language-service.mjs`](ts-language-service.mjs). Figures below are from
 2026-10-18 on Linux x86_64, Node 26.12, Deno 2.9.7.
 

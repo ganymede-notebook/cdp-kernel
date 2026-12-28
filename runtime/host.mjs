@@ -8,7 +8,7 @@
 // awaits a call gets its reply. The message format and error codes are
 // ganymede-device's, so the two clients behave alike.
 //
-// Design: https://github.com/tlockney/ganymede/blob/main/docs/host-api.md
+// Design: https://github.com/ganymede-notebook/ganymede/blob/main/docs/host-api.md
 
 export const HOST_TARGET = "ganymede.host.v1";
 

@@ -50,14 +50,14 @@
   per line, conditional breakpoints and logpoints aren't supported,
   variables can't be set from the debugger, and "copy to globals" isn't
   offered.
-- Under [Ganymede](https://ganymede-server.com/docs/install), the
+- Under [Ganymede](https://ganymede-notebook.com/docs/install), the
   Python-free Jupyter server, notebooks behave as under `jupyter lab`,
   with Ganymede's own
-  [known gaps](https://github.com/tlockney/ganymede/blob/main/docs/known-gaps.md).
+  [known gaps](https://github.com/ganymede-notebook/ganymede/blob/main/docs/known-gaps.md).
   The ones a cdp-kernel user meets:
   - No export to HTML or PDF.
   - Ganymede ships a Windows binary, but cdp-kernel doesn't support
-    Windows yet ([#32](https://github.com/tlockney/cdp-kernel/issues/32)),
+    Windows yet ([#32](https://github.com/ganymede-notebook/cdp-kernel/issues/32)),
     so this setup is Linux and macOS only.
 
   JupyterLab's visual debugger works over Ganymede: breakpoints, the call
@@ -88,13 +88,13 @@
   Node's inspector has no quote-style option, short of porting Deno's
   formatter. `test/formatting.test.ts` runs both runtimes on the fixture
   and fails if a new kind of difference appears
-  ([#17](https://github.com/tlockney/cdp-kernel/issues/17)).
+  ([#17](https://github.com/ganymede-notebook/cdp-kernel/issues/17)).
 - WebGPU texture and buffer display is dropped.
 - The `--deno-compat` namespace on Node (`cdp-node-deno`) is partial: it
   covers `Deno.jupyter`, `Deno.env`, and Deno's basic file and process
   functions. Other members (`Deno.serve`, `Deno.Command`, `Deno.open`, …)
   are `undefined` rather than throwing a clear error
-  ([#172](https://github.com/tlockney/cdp-kernel/issues/172)), and
+  ([#172](https://github.com/ganymede-notebook/cdp-kernel/issues/172)), and
   `Deno.version.deno` is `"0.0.0-cdp-kernel"`.
   [Notebooks written for Deno](jupyter-api.md#notebooks-written-for-deno)
   lists what's there.

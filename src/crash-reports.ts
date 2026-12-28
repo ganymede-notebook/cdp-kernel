@@ -1,5 +1,5 @@
 // Opt-in reports of faults in cdp-kernel's own code (#422,
-// tlockney/ganymede#384), sent to Sentry's cdp-kernel project.
+// ganymede-notebook/ganymede#384), sent to Sentry's cdp-kernel project.
 //
 // Off unless the host sets CDP_KERNEL_CRASH_REPORTS=1, which Ganymede does
 // when its user opted in. While off nothing here runs: no handler, no

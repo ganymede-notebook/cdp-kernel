@@ -22,7 +22,7 @@ export interface ProcessUsage {
  */
 const USER_HZ = 100;
 
-/** How long `ps` may take: Ganymede waits 2 s for a first usage_reply (tlockney/ganymede#364). */
+/** How long `ps` may take: Ganymede waits 2 s for a first usage_reply (ganymede-notebook/ganymede#364). */
 const PS_TIMEOUT_MS = 1_000;
 
 /** A process's usage on Linux (/proc) or macOS (`ps`); empty elsewhere or if it can't be read. */

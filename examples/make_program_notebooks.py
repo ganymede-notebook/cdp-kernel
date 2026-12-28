@@ -23,7 +23,7 @@ import nbformat as nbf
 
 HERE = Path(__file__).resolve().parent
 DOCS = "https://cdp-kernel.org/docs"
-GANYMEDE = "https://ganymede-server.com/docs"
+GANYMEDE = "https://ganymede-notebook.com/docs"
 
 md = nbf.v4.new_markdown_cell
 code = nbf.v4.new_code_cell

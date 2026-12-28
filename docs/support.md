@@ -49,7 +49,7 @@ release can change them without notice, so a new release isn't assumed to
 work until CI has run on it.
 
 **Operating systems:** Linux and macOS. Windows isn't supported yet
-([#32](https://github.com/tlockney/cdp-kernel/issues/32)).
+([#32](https://github.com/ganymede-notebook/cdp-kernel/issues/32)).
 
 ## Frontends
 
@@ -115,13 +115,13 @@ and can change in any release.
 only in a new major version. Before that:
 
 - [x] No known bug that makes the kernel stop responding or lose a
-      session's state ([#237](https://github.com/tlockney/cdp-kernel/issues/237)).
+      session's state ([#237](https://github.com/ganymede-notebook/cdp-kernel/issues/237)).
 - [x] CI runs on a schedule against the newest Node, Deno, Bun and workerd
       releases, so a runtime release that breaks the kernel is found before
-      users find it ([#259](https://github.com/tlockney/cdp-kernel/issues/259)).
+      users find it ([#259](https://github.com/ganymede-notebook/cdp-kernel/issues/259)).
 - [x] A soak test covers long sessions: thousands of cells, large outputs,
       repeated interrupts, memory growth
-      ([#260](https://github.com/tlockney/cdp-kernel/issues/260)).
+      ([#260](https://github.com/ganymede-notebook/cdp-kernel/issues/260)).
 - [ ] Several weeks of real notebook use on each target runtime and in each
       supported frontend, with no open bug that loses work.
 - [ ] Every frontend in the supported list is tested in CI, or moved out
@@ -130,7 +130,7 @@ only in a new major version. Before that:
       reviewed once more, and each is documented.
 - [x] A release has gone through the `Publish` workflow end to end.
 - [x] Contributor and security policies are published
-      ([#262](https://github.com/tlockney/cdp-kernel/issues/262)).
+      ([#262](https://github.com/ganymede-notebook/cdp-kernel/issues/262)).
 
 Windows support isn't required for 1.0; it can come in a later minor
 release.
@@ -140,14 +140,14 @@ release.
 [Troubleshooting](troubleshooting.md) covers the common problems, and
 [Known gaps](known-gaps.md) lists what isn't supported yet. Report bugs and
 ask for features in
-[GitHub issues](https://github.com/tlockney/cdp-kernel/issues).
+[GitHub issues](https://github.com/ganymede-notebook/cdp-kernel/issues).
 
 ## Crash reports
 
 Off unless the program that starts the kernel turns them on by setting
 `CDP_KERNEL_CRASH_REPORTS=1` in the kernel's environment. Ganymede does
 this when its user has opted in to crash reporting
-([privacy](https://ganymede-server.com/docs/privacy)); a kernelspec's
+([privacy](https://ganymede-notebook.com/docs/privacy)); a kernelspec's
 `env` can set it too. While it's off, nothing is installed and nothing
 is sent.
 
