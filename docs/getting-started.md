@@ -63,6 +63,11 @@ npm install -g @ganymede-notebook/cdp-kernel
 cdp-kernel install --runtime node
 ```
 
+If npm stops with `EEXIST`, an older version is installed under its old
+name, `@tlockney/cdp-kernel`; Ganymede's installer may have put it there.
+Run `npm uninstall -g @tlockney/cdp-kernel` first
+([Upgrading](install.md#upgrading-from-tlockney-cdp-kernel)).
+
 `install` registers a kernel named `cdp-node`, shown in menus as
 "TypeScript (cdp-kernel, node)". Check that the frontend will see it:
 

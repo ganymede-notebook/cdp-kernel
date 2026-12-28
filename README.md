@@ -56,6 +56,9 @@ npm install -g @ganymede-notebook/cdp-kernel
 cdp-kernel install --runtime node   # or deno, bun, workerd
 ```
 
+If `@tlockney/cdp-kernel`, the package's old name, is installed,
+[remove it first](https://cdp-kernel.org/docs/install#upgrading-from-tlockney-cdp-kernel).
+
 Deno host, from JSR:
 
 ```sh
