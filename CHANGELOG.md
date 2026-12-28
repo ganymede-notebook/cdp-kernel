@@ -1,11 +1,17 @@
 # Changelog
 
-What changed in each release of `@tlockney/cdp-kernel` (npm and JSR).
+What changed in each release of `@ganymede-notebook/cdp-kernel` (npm and
+JSR), which was `@tlockney/cdp-kernel` through 0.20.1.
 Issue and pull request numbers refer to
-[tlockney/cdp-kernel](https://github.com/tlockney/cdp-kernel).
+[ganymede-notebook/cdp-kernel](https://github.com/ganymede-notebook/cdp-kernel).
 
-## Unreleased
+## 0.21.0 (2026-12-28)
 
+- **Breaking:** the package is `@ganymede-notebook/cdp-kernel`, on npm and
+  JSR. `@tlockney/cdp-kernel` gets no new releases. Uninstall it before
+  you install the new one:
+  [Upgrading](https://cdp-kernel.org/docs/install#upgrading-from-tlockney-cdp-kernel)
+  ([#626](https://github.com/ganymede-notebook/cdp-kernel/issues/626)).
 - A SIGINT no longer ends the kernel when the runtime can't be
   interrupted, such as after its debugger connection closed; the failure
   is logged ([#620](https://github.com/tlockney/cdp-kernel/issues/620)).

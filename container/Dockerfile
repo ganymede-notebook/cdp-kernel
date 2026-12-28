@@ -31,7 +31,7 @@ FROM oven/bun:${BUN_VERSION}-debian AS bun
 FROM node AS package-npm
 WORKDIR /pkg
 COPY package.json /tmp/
-RUN npm pack --silent "@tlockney/cdp-kernel@$(node -p 'require("/tmp/package.json").version')"
+RUN npm pack --silent "@ganymede-notebook/cdp-kernel@$(node -p 'require("/tmp/package.json").version')"
 
 FROM node AS package-checkout
 WORKDIR /src
@@ -77,7 +77,7 @@ RUN pip install --no-cache-dir "anywidget==${ANYWIDGET_VERSION}" \
 USER ${NB_UID}
 # Typed completion's TypeScript (#513), in jovyan's npm cache, so a fresh
 # container doesn't download it on the first Tab (or go untyped offline).
-RUN node --input-type=module -e 'const { locateTypeScript } = await import("/usr/local/lib/node_modules/@tlockney/cdp-kernel/dist/typescript-package.js"); console.log(await locateTypeScript("/tmp"));' \
+RUN node --input-type=module -e 'const { locateTypeScript } = await import("/usr/local/lib/node_modules/@ganymede-notebook/cdp-kernel/dist/typescript-package.js"); console.log(await locateTypeScript("/tmp"));' \
  && rm -rf "$HOME/.npm"
 COPY --chown=${NB_UID}:${NB_GID} examples/*.ipynb docs/public/notebooks/ /home/${NB_USER}/examples/
 WORKDIR /home/${NB_USER}/examples

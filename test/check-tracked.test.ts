@@ -39,7 +39,7 @@ test("what looks generated fails with nothing ignoring it", (t) => {
     "dist/main.js",
     "node_modules/a/index.js",
     "x.pyc",
-    "tlockney-cdp-kernel-1.0.0.tgz",
+    "ganymede-notebook-cdp-kernel-1.0.0.tgz",
     "npm-debug.log",
   ]) {
     const r = check(t, [path]);

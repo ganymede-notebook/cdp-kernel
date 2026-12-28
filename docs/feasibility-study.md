@@ -172,7 +172,7 @@ for an `--inspect` WebSocket is the whole trick.
 The spike was about 2,350 lines of TypeScript and plain ESM, plus about
 1,500 lines of tests. It now lives in its own repository,
 `ganymede-notebook/cdp-kernel`, at about 6,900 lines plus 5,700 lines of tests, and
-is published to npm and JSR as `@tlockney/cdp-kernel`. The host runs on
+is published to npm and JSR as `@ganymede-notebook/cdp-kernel`. The host runs on
 Node 24+ with native type stripping (22.18+ since 0.6.0), or on Deno when
 installed from JSR. Its runtime dependencies are still esbuild and acorn
 (with `acorn-walk`). The kernel host and the target runtime are separate

@@ -2,7 +2,7 @@
 // (src/kernel-core.ts) on the page, and cells in a Web Worker
 // (runtime/browser-worker.mjs, via src/browser/target.ts).
 //
-//   import { startBrowserKernel } from "@tlockney/cdp-kernel/browser";
+//   import { startBrowserKernel } from "@ganymede-notebook/cdp-kernel/browser";
 //   const kernel = startBrowserKernel({
 //     createWorker: () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
 //   });

@@ -128,11 +128,11 @@ test("cells run before the worker started are replayed to it", async () => {
 test("a worker module that isn't a local file starts through a data: URL", () => {
   const local = new URL("file:///pkg/dist/language-service-worker.js");
   assert.equal(workerEntry(local), local);
-  const remote = workerEntry(new URL("https://jsr.io/@tlockney/cdp-kernel/0.6.0/src/language-service-worker.ts"));
+  const remote = workerEntry(new URL("https://jsr.io/@ganymede-notebook/cdp-kernel/0.6.0/src/language-service-worker.ts"));
   assert.equal(remote.protocol, "data:");
   assert.equal(
     decodeURIComponent(remote.href.slice("data:text/javascript,".length)),
-    `import "https://jsr.io/@tlockney/cdp-kernel/0.6.0/src/language-service-worker.ts";`,
+    `import "https://jsr.io/@ganymede-notebook/cdp-kernel/0.6.0/src/language-service-worker.ts";`,
   );
 });
 

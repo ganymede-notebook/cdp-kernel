@@ -40,15 +40,15 @@ The Worker loads the same `display.mjs`, `comm.mjs`, `widget.mjs`,
 From npm, with a bundler that handles worker imports (Vite: `?worker&url`):
 
 ```js
-import { startBrowserKernel } from "@tlockney/cdp-kernel/browser";
-import workerUrl from "@tlockney/cdp-kernel/browser/worker?worker&url";
+import { startBrowserKernel } from "@ganymede-notebook/cdp-kernel/browser";
+import workerUrl from "@ganymede-notebook/cdp-kernel/browser/worker?worker&url";
 
 const kernel = startBrowserKernel({
   createWorker: () => new Worker(workerUrl, { type: "module" }),
 });
 ```
 
-`@tlockney/cdp-kernel/browser` is `dist/browser/kernel.js`,
+`@ganymede-notebook/cdp-kernel/browser` is `dist/browser/kernel.js`,
 `.../browser/worker` is `dist/browser/worker.js` and
 `.../browser/language-worker` is `dist/browser/language-worker.js`, all from
 `scripts/build-browser.mjs`, which `npm run build` runs. Not on JSR yet.
@@ -140,7 +140,7 @@ files it serves:
 const kernel = startBrowserKernel({
   createWorker: () => new Worker(workerUrl, { type: "module" }),
   typescript: {
-    // dist/browser/language-worker.js, `@tlockney/cdp-kernel/browser/language-worker`
+    // dist/browser/language-worker.js, `@ganymede-notebook/cdp-kernel/browser/language-worker`
     createWorker: () => new Worker(languageWorkerUrl, { type: "module" }),
     module: "/vendor/typescript/typescript.js", // TypeScript 6's lib/typescript.js
     libs: "/vendor/typescript/lib/", // its lib.*.d.ts files
@@ -223,7 +223,7 @@ import that isn't served to the language service is still an error
   `CHART_MODULES`, so charts draw offline:
 
   ```js
-  import { CHART_MODULES, startBrowserKernel } from "@tlockney/cdp-kernel/browser";
+  import { CHART_MODULES, startBrowserKernel } from "@ganymede-notebook/cdp-kernel/browser";
   const kernel = startBrowserKernel({
     createWorker: () => new Worker(workerUrl, { type: "module" }),
     modules: {

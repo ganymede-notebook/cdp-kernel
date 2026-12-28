@@ -84,7 +84,7 @@ test("the packed npm package exposes the globals to a consumer", (t) => {
   writeFileSync(
     join(consumer, "cell.ts"),
     [
-      '/// <reference types="@tlockney/cdp-kernel/globals" />',
+      '/// <reference types="@ganymede-notebook/cdp-kernel/globals" />',
       "await jupyter.display(jupyter.md`from the package`);",
       "await ganymede.display(ganymede.md`from the package`);",
       'const answer: string | null = prompt("q", "", { password: true });',

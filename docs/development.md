@@ -145,7 +145,7 @@ too, and the same test fails if it differs. To release:
    `src/package.ts` to today (UTC). Commit, and merge to `main` by a PR.
 2. Start the `Publish` workflow on `main` from the Actions tab with the
    new version (or `gh workflow run publish.yml --ref main -f version=0.5.1`).
-   Whoever starts it must be a member of the `@tlockney` scope on JSR,
+   Whoever starts it must be a member of the `@ganymede-notebook` scope on JSR,
    which only accepts a publish run started by a scope member. A run that
    another workflow starts has `github-actions[bot]` as its actor and fails
    at the JSR step (#315).
@@ -176,6 +176,9 @@ The `Publish` workflow then:
 Both registries authenticate the workflow through GitHub OIDC, so no tokens
 are stored:
 - **npm:** a trusted publisher for `ganymede-notebook/cdp-kernel` + `publish.yml`.
+  The package has to exist before npm accepts one, and npm drops a
+  publisher that hasn't published within 48 hours, so add it right
+  before a release.
 - **JSR:** the package is linked to this repo in its JSR settings.
 
 Once both registries have the version, a `release` job creates the

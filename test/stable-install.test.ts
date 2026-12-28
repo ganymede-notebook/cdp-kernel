@@ -147,7 +147,7 @@ function pkg(dir: string, name: string, version: string, extra: Record<string, u
   return dir;
 }
 
-const NAME = "@tlockney/cdp-kernel";
+const NAME = "@ganymede-notebook/cdp-kernel";
 const mainFiles = { "dist/main.js": "// main\n" };
 
 /** Resolves `from`'s dependency `name` the way Node does, returning its version-stamped export. */
@@ -180,7 +180,7 @@ function install(t: { after(fn: () => void): void }, entry: string, version = "1
 
 test("copy: a global-style install (dependencies nested in the package)", (t) => {
   const src = tmp(t);
-  const root = join(src, "lib", "node_modules", "@tlockney", "cdp-kernel");
+  const root = join(src, "lib", "node_modules", "@ganymede-notebook", "cdp-kernel");
   pkg(root, NAME, "1.0.0", { dependencies: { "dep-a": "1" } }, mainFiles);
   pkg(join(root, "node_modules", "dep-a"), "dep-a", "1.0.0", { dependencies: { "dep-b": "1" } });
   pkg(join(root, "node_modules", "dep-b"), "dep-b", "1.0.0");
@@ -199,7 +199,7 @@ test("copy: a global-style install (dependencies nested in the package)", (t) =>
 test("copy: a hoisted install pulls in the dependencies beside the package", (t) => {
   const src = tmp(t);
   const nm = join(src, "project", "node_modules");
-  const root = pkg(join(nm, "@tlockney", "cdp-kernel"), NAME, "1.0.0", { dependencies: { "dep-a": "1", "@s/scoped": "1" } }, mainFiles);
+  const root = pkg(join(nm, "@ganymede-notebook", "cdp-kernel"), NAME, "1.0.0", { dependencies: { "dep-a": "1", "@s/scoped": "1" } }, mainFiles);
   pkg(join(nm, "dep-a"), "dep-a", "1.0.0", { dependencies: { "dep-b": "1" } });
   pkg(join(nm, "dep-b"), "dep-b", "1.0.0");
   pkg(join(nm, "@s", "scoped"), "@s/scoped", "2.0.0");
@@ -217,13 +217,13 @@ test("copy: a hoisted install pulls in the dependencies beside the package", (t)
 test("copy: a symlinked (pnpm-style) layout is dereferenced", (t) => {
   const src = tmp(t);
   const store = join(src, "node_modules", ".pnpm");
-  const real = pkg(join(store, "cdp@1", "node_modules", "@tlockney", "cdp-kernel"), NAME, "1.0.0", { dependencies: { "dep-a": "1" } }, mainFiles);
+  const real = pkg(join(store, "cdp@1", "node_modules", "@ganymede-notebook", "cdp-kernel"), NAME, "1.0.0", { dependencies: { "dep-a": "1" } }, mainFiles);
   pkg(join(store, "dep-a@1", "node_modules", "dep-a"), "dep-a", "1.0.0", { dependencies: { "dep-b": "1" } });
   pkg(join(store, "dep-b@1", "node_modules", "dep-b"), "dep-b", "1.0.0");
   symlinkSync(join(store, "dep-a@1", "node_modules", "dep-a"), join(store, "cdp@1", "node_modules", "dep-a"));
   symlinkSync(join(store, "dep-b@1", "node_modules", "dep-b"), join(store, "dep-a@1", "node_modules", "dep-b"));
-  mkdirSync(join(src, "node_modules", "@tlockney"), { recursive: true });
-  const link = join(src, "node_modules", "@tlockney", "cdp-kernel");
+  mkdirSync(join(src, "node_modules", "@ganymede-notebook"), { recursive: true });
+  const link = join(src, "node_modules", "@ganymede-notebook", "cdp-kernel");
   symlinkSync(real, link);
   const { warnings, result } = install(t, join(link, "dist", "main.js"));
   assert.deepEqual(warnings, []);
@@ -238,7 +238,7 @@ test("copy: optional dependencies are copied when installed and skipped when not
   const src = tmp(t);
   const nm = join(src, "node_modules");
   const root = pkg(
-    join(nm, "@tlockney", "cdp-kernel"),
+    join(nm, "@ganymede-notebook", "cdp-kernel"),
     NAME,
     "1.0.0",
     { dependencies: { "dep-a": "1" }, optionalDependencies: { "native-here": "1", "native-elsewhere": "1" } },
@@ -259,7 +259,7 @@ test("copy: a version collision gives up and leaves the original in use", (t) =>
   const nm = join(src, "node_modules");
   // The package has its own c@1; hoisted dep-a needs the c@2 beside it.
   const root = pkg(
-    join(nm, "@tlockney", "cdp-kernel"),
+    join(nm, "@ganymede-notebook", "cdp-kernel"),
     NAME,
     "1.0.0",
     { dependencies: { "dep-a": "1", c: "1" } },
@@ -280,7 +280,7 @@ test("copy: a version collision gives up and leaves the original in use", (t) =>
 test("copy: a complete copy of the same version is kept; an incomplete one is replaced", (t) => {
   const src = tmp(t);
   const nm = join(src, "node_modules");
-  const root = pkg(join(nm, "@tlockney", "cdp-kernel"), NAME, "1.0.0", { dependencies: { "dep-a": "1" } }, mainFiles);
+  const root = pkg(join(nm, "@ganymede-notebook", "cdp-kernel"), NAME, "1.0.0", { dependencies: { "dep-a": "1" } }, mainFiles);
   pkg(join(nm, "dep-a"), "dep-a", "1.0.0");
   const data = tmp(t);
   const first = stablePackage(join(root, "dist", "main.js"), data, "1.0.0");
@@ -301,7 +301,7 @@ test("copy: a complete copy of the same version is kept; an incomplete one is re
 
   // An optional dependency installed in the source but missing from the
   // copy (made with --omit=optional, say): copy again.
-  const opt = pkg(join(src, "opt", "node_modules", "@tlockney", "cdp-kernel"), NAME, "2.0.0", { optionalDependencies: { "opt-a": "1" } }, mainFiles);
+  const opt = pkg(join(src, "opt", "node_modules", "@ganymede-notebook", "cdp-kernel"), NAME, "2.0.0", { optionalDependencies: { "opt-a": "1" } }, mainFiles);
   const optData = tmp(t);
   const bare = stablePackage(join(opt, "dist", "main.js"), optData, "2.0.0");
   assert.ok(bare?.copied);
@@ -319,7 +319,7 @@ test("copy: a complete copy of the same version is kept; an incomplete one is re
 test("copy: files are hard links to the source on the same volume", (t) => {
   const src = tmp(t);
   const nm = join(src, "node_modules");
-  const root = pkg(join(nm, "@tlockney", "cdp-kernel"), NAME, "1.0.0", {}, mainFiles);
+  const root = pkg(join(nm, "@ganymede-notebook", "cdp-kernel"), NAME, "1.0.0", {}, mainFiles);
   const { warnings, result } = install(t, join(root, "dist", "main.js"));
   assert.deepEqual(warnings, []);
   assert.ok(result?.copied);
@@ -335,7 +335,7 @@ test("copy: files are hard links to the source on the same volume", (t) => {
 test("copy: nested symlinks (node_modules/.bin) are replaced by copies", (t) => {
   const src = tmp(t);
   const nm = join(src, "node_modules");
-  const root = pkg(join(nm, "@tlockney", "cdp-kernel"), NAME, "1.0.0", { dependencies: { "dep-a": "1" } }, mainFiles);
+  const root = pkg(join(nm, "@ganymede-notebook", "cdp-kernel"), NAME, "1.0.0", { dependencies: { "dep-a": "1" } }, mainFiles);
   pkg(join(root, "node_modules", "dep-a"), "dep-a", "1.0.0", {}, { "bin/cli.js": "// cli\n" });
   mkdirSync(join(root, "node_modules", ".bin"));
   symlinkSync(join(root, "node_modules", "dep-a", "bin", "cli.js"), join(root, "node_modules", ".bin", "cli"));
@@ -361,12 +361,12 @@ test("stableOrigin: a checkout or JSR install is unchanged; node_modules is copi
   const data = tmp(t);
   const checkout = { kind: "file", path: "/work/cdp-kernel/src/main.ts" } as const;
   assert.deepEqual(stableOrigin(checkout, "file:///work/cdp-kernel/src/main.ts", data, "1.0.0"), { origin: checkout });
-  const jsr = { kind: "jsr", specifier: "jsr:@tlockney/cdp-kernel@1.0.0/cli" } as const;
-  assert.deepEqual(stableOrigin(jsr, "https://jsr.io/@tlockney/cdp-kernel/1.0.0/src/main.ts", data, "1.0.0"), { origin: jsr });
+  const jsr = { kind: "jsr", specifier: "jsr:@ganymede-notebook/cdp-kernel@1.0.0/cli" } as const;
+  assert.deepEqual(stableOrigin(jsr, "https://jsr.io/@ganymede-notebook/cdp-kernel/1.0.0/src/main.ts", data, "1.0.0"), { origin: jsr });
   assert.ok(!existsSync(join(data, "cdp-kernel")));
 
   const src = tmp(t);
-  const root = pkg(join(src, "node_modules", "@tlockney", "cdp-kernel"), NAME, "1.0.0", {}, mainFiles);
+  const root = pkg(join(src, "node_modules", "@ganymede-notebook", "cdp-kernel"), NAME, "1.0.0", {}, mainFiles);
   const entry = join(root, "dist", "main.js");
   const r = stableOrigin({ kind: "file", path: entry }, `file://${entry}`, data, "1.0.0");
   assert.deepEqual(r.origin, { kind: "file", path: join(data, "cdp-kernel", "1.0.0", "dist", "main.js") });

@@ -26,9 +26,9 @@ test("scrubText drops homes, URL hosts and length", () => {
 
 test("packageFile keeps the kernel's own files by their path in the package", () => {
   assert.equal(packageFile("file:///Users/t/src/cdp-kernel/src/kernel-core.ts"), "app:///src/kernel-core.ts");
-  assert.equal(packageFile("/usr/lib/node_modules/@tlockney/cdp-kernel/dist/kernel.js"), "app:///dist/kernel.js");
+  assert.equal(packageFile("/usr/lib/node_modules/@ganymede-notebook/cdp-kernel/dist/kernel.js"), "app:///dist/kernel.js");
   assert.equal(
-    packageFile("https://jsr.io/@tlockney/cdp-kernel/0.7.2/src/wire.ts"),
+    packageFile("https://jsr.io/@ganymede-notebook/cdp-kernel/0.7.2/src/wire.ts"),
     "app:///src/wire.ts",
   );
   assert.equal(packageFile("/Users/t/notebooks/cell.ts"), null);

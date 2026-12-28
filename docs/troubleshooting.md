@@ -62,7 +62,7 @@ A kernelspec made by an older cdp-kernel records the absolute paths of the
 global `node_modules`. After upgrading or removing that Node (with mise,
 asdf, volta, fnm, nvm, Homebrew or similar), or uninstalling the package,
 those paths stop existing. Reinstall cdp-kernel (`npm install -g
-@tlockney/cdp-kernel`), then re-run `cdp-kernel install` for each runtime
+@ganymede-notebook/cdp-kernel`), then re-run `cdp-kernel install` for each runtime
 you use.
 
 A kernelspec made by a newer one runs a copy of the package kept in
@@ -157,7 +157,7 @@ Remove each kernelspec by name, then the package:
 
 ```sh
 cdp-kernel uninstall cdp-node    # or --all for every cdp-kernel kernelspec
-npm uninstall -g @tlockney/cdp-kernel
+npm uninstall -g @ganymede-notebook/cdp-kernel
 ```
 
 `jupyter kernelspec remove cdp-node` and `ganymede kernelspec remove

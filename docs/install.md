@@ -15,7 +15,7 @@ types without a flag). CI tests Node 22, 24 and 26 with the latest Deno
 [support policy](support.md) says how long each version stays supported.
 
 ```sh
-npm install -g @tlockney/cdp-kernel
+npm install -g @ganymede-notebook/cdp-kernel
 cdp-kernel install --runtime node
 cdp-kernel install --runtime deno
 cdp-kernel install --runtime node --deno-compat
@@ -32,16 +32,32 @@ allowScripts". cdp-kernel works without that script, so you can ignore
 the warning; allowing it (`npm install -g --allow-scripts=esbuild …`)
 does no harm either.
 
+### Upgrading from `@tlockney/cdp-kernel`
+
+Through 0.20.1 the package was `@tlockney/cdp-kernel`. Both packages
+install the `cdp-kernel` command, and npm stops with `EEXIST` rather than
+replace the other's, so remove the old one first:
+
+```sh
+npm uninstall -g @tlockney/cdp-kernel
+npm install -g @ganymede-notebook/cdp-kernel
+cdp-kernel install --runtime node   # again for each runtime you use
+```
+
+Kernelspecs keep their names, so notebooks open as before. On Deno, run
+the [JSR install command](#from-jsr) with the new name. Code that imports
+the package needs the new name too.
+
 ## From JSR
 
 The host runs on Deno:
 
 ```sh
-deno run -A jsr:@tlockney/cdp-kernel/cli install --runtime deno
+deno run -A jsr:@ganymede-notebook/cdp-kernel/cli install --runtime deno
 ```
 
 The kernelspec pins the release it was installed from
-(`jsr:@tlockney/cdp-kernel@<version>/cli`). On first launch the target's
+(`jsr:@ganymede-notebook/cdp-kernel@<version>/cli`). On first launch the target's
 runtime modules are copied into the
 [runtime-file cache](#files-and-environment).
 
@@ -54,7 +70,7 @@ minimum dependency age policy". Pass `--min-dep-age=0` to the install
 command to get it through:
 
 ```sh
-deno run -A --min-dep-age=0 jsr:@tlockney/cdp-kernel/cli install --runtime deno
+deno run -A --min-dep-age=0 jsr:@ganymede-notebook/cdp-kernel/cli install --runtime deno
 ```
 
 The kernelspec it writes works on release day too. It relaunches the kernel
@@ -68,7 +84,7 @@ that.
 builds an image with JupyterLab, every runtime and kernelspec, [anywidget](https://github.com/manzt/anywidget)
 for [widgets](widgets.md), and the example notebooks. It starts from
 [Jupyter's minimal-notebook image](https://jupyter-docker-stacks.readthedocs.io/),
-so its options (port, token, user) apply. Each release is published as
+so its options (port, token, user) apply. The images through 0.20.1 are
 `ghcr.io/tlockney/cdp-kernel:<version>` (and `latest`), for amd64 and arm64:
 
 ```sh
@@ -162,11 +178,12 @@ cdp-kernel install [--runtime RUNTIME] [--deno-compat] [--type-strip STRIPPER] [
 
 Installing under an existing name replaces that kernelspec. To keep two
 versions side by side, give the second one its own name. A JSR install
-pins its release, so this keeps 0.4.0 next to whatever `cdp-deno` runs:
+pins its release, so this keeps 0.20.0 next to whatever `cdp-deno` runs.
+Versions through 0.20.1 are under the old package name:
 
 ```sh
-deno run -A jsr:@tlockney/cdp-kernel@0.4.0/cli install --runtime deno \
-  --name cdp-deno-0.4 --display "TypeScript (cdp-kernel 0.4.0, deno)"
+deno run -A jsr:@tlockney/cdp-kernel@0.20.0/cli install --runtime deno \
+  --name cdp-deno-0.20 --display "TypeScript (cdp-kernel 0.20.0, deno)"
 ```
 
 `cdp-kernel version` prints the installed version.
@@ -233,7 +250,7 @@ no name it lists them and removes nothing. Both look only at kernelspecs
 cdp-kernel wrote, in the [kernels directory](#files-and-environment) that
 `install` uses, so set `JUPYTER_DATA_DIR` the same way. Kernelspecs from
 other kernels are left alone. From a JSR install, run them as
-`deno run -A jsr:@tlockney/cdp-kernel/cli list` and so on.
+`deno run -A jsr:@ganymede-notebook/cdp-kernel/cli list` and so on.
 
 With Jupyter or Ganymede installed, these do the same:
 
@@ -245,7 +262,7 @@ ganymede kernelspec list
 ganymede kernelspec remove cdp-node
 ```
 
-Then `npm uninstall -g @tlockney/cdp-kernel` for an npm install. A JSR
+Then `npm uninstall -g @ganymede-notebook/cdp-kernel` for an npm install. A JSR
 install leaves only Deno's module cache behind. The caches below can be
 deleted at any time.
 

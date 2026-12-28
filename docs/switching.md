@@ -78,7 +78,7 @@ Install the Node kernel and pick `cdp-node` with **Kernel › Change
 Kernel**:
 
 ```sh
-npm install -g @tlockney/cdp-kernel
+npm install -g @ganymede-notebook/cdp-kernel
 cdp-kernel install --runtime node
 ```
 

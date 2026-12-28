@@ -21,7 +21,7 @@ repository checked out ([Install › In a container](https://cdp-kernel.org/docs
 
 This is early software. It passes a conformance suite derived from Deno's
 own Jupyter integration tests on every target, and it's packaged for npm and
-JSR as `@tlockney/cdp-kernel`, but it hasn't seen much real use yet.
+JSR as `@ganymede-notebook/cdp-kernel`, but it hasn't seen much real use yet.
 The [support policy](https://cdp-kernel.org/docs/support) says which
 runtime versions and frontends are supported, and what may change before
 1.0.
@@ -52,14 +52,17 @@ runtime versions and frontends are supported, and what may change before
 Node 22.18+ host, from npm:
 
 ```sh
-npm install -g @tlockney/cdp-kernel
+npm install -g @ganymede-notebook/cdp-kernel
 cdp-kernel install --runtime node   # or deno, bun, workerd
 ```
+
+If `@tlockney/cdp-kernel`, the package's old name, is installed,
+[remove it first](https://cdp-kernel.org/docs/install#upgrading-from-tlockney-cdp-kernel).
 
 Deno host, from JSR:
 
 ```sh
-deno run -A jsr:@tlockney/cdp-kernel/cli install --runtime deno
+deno run -A jsr:@ganymede-notebook/cdp-kernel/cli install --runtime deno
 ```
 
 Each install writes a Jupyter kernelspec (`cdp-node`, `cdp-deno`, …). Pick

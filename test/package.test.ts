@@ -103,9 +103,9 @@ test("moduleOrigin: file, jsr (version pinned), other remote", () => {
     kind: "file",
     path: resolve("/opt/cdpk/dist/main.js"), // D:\opt\... on Windows (#32)
   });
-  assert.deepEqual(moduleOrigin("https://jsr.io/@tlockney/cdp-kernel/0.1.0/src/main.ts"), {
+  assert.deepEqual(moduleOrigin("https://jsr.io/@ganymede-notebook/cdp-kernel/0.1.0/src/main.ts"), {
     kind: "jsr",
-    specifier: "jsr:@tlockney/cdp-kernel@0.1.0/cli",
+    specifier: "jsr:@ganymede-notebook/cdp-kernel@0.1.0/cli",
   });
   assert.deepEqual(moduleOrigin("http://127.0.0.1:8000/src/main.ts"), {
     kind: "remote",
@@ -133,7 +133,7 @@ test("kernelArgv: deno host, checkout vs JSR", () => {
     ...ARGS,
   ]);
   assert.deepEqual(
-    kernelArgv("deno", "/bin/deno", { kind: "jsr", specifier: "jsr:@tlockney/cdp-kernel@0.1.0/cli" }, ARGS),
+    kernelArgv("deno", "/bin/deno", { kind: "jsr", specifier: "jsr:@ganymede-notebook/cdp-kernel@0.1.0/cli" }, ARGS),
     [
       "/bin/deno",
       "run",
@@ -141,7 +141,7 @@ test("kernelArgv: deno host, checkout vs JSR", () => {
       "--no-config",
       "--no-lock",
       `--min-dep-age=${dependencyCutoff()}`,
-      "jsr:@tlockney/cdp-kernel@0.1.0/cli",
+      "jsr:@ganymede-notebook/cdp-kernel@0.1.0/cli",
       ...ARGS,
     ],
   );
@@ -158,7 +158,7 @@ test("dependencyCutoff is two days after the release, across month and year ends
 test("RELEASE_DATE is a YYYY-MM-DD day, and the JSR kernelspec carries its cutoff", () => {
   assert.match(RELEASE_DATE, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(dependencyCutoff(), dependencyCutoff(RELEASE_DATE));
-  const argv = kernelArgv("deno", "/bin/deno", { kind: "jsr", specifier: "jsr:@tlockney/cdp-kernel@9.9.9/cli" }, ARGS);
+  const argv = kernelArgv("deno", "/bin/deno", { kind: "jsr", specifier: "jsr:@ganymede-notebook/cdp-kernel@9.9.9/cli" }, ARGS);
   assert.ok(argv.includes(`--min-dep-age=${dependencyCutoff(RELEASE_DATE)}`), argv.join(" "));
   const checkout = kernelArgv("deno", "/bin/deno", { kind: "file", path: "/p/src/main.ts" }, ARGS);
   assert.ok(!checkout.some((a) => a.startsWith("--min-dep-age")), "a checkout resolves nothing from JSR");
@@ -177,9 +177,9 @@ test("runtimeDir uses a file: directory in place", async () => {
 });
 
 test("isInsideNodeModules spots an npm-installed runtime directory", () => {
-  assert.equal(isInsideNodeModules(pathToFileURL("/p/node_modules/@tlockney/cdp-kernel/runtime/").href), true);
+  assert.equal(isInsideNodeModules(pathToFileURL("/p/node_modules/@ganymede-notebook/cdp-kernel/runtime/").href), true);
   assert.equal(isInsideNodeModules(pathToFileURL("/src/cdp-kernel/runtime/").href), false);
-  assert.equal(isInsideNodeModules("https://jsr.io/@tlockney/cdp-kernel/0.1.1/runtime/"), false);
+  assert.equal(isInsideNodeModules("https://jsr.io/@ganymede-notebook/cdp-kernel/0.1.1/runtime/"), false);
 });
 
 test("runtimeDir copies a file: directory when asked (npm install, Deno target)", async (t) => {
@@ -188,7 +188,7 @@ test("runtimeDir copies a file: directory when asked (npm install, Deno target)"
   // load its bootstrap from there.
   const work = mkdtempSync(join(tmpdir(), "cdpk-copy-"));
   t.after(() => rmSync(work, { recursive: true, force: true }));
-  const installed = join(work, "node_modules", "@tlockney", "cdp-kernel", "runtime");
+  const installed = join(work, "node_modules", "@ganymede-notebook", "cdp-kernel", "runtime");
   mkdirSync(installed, { recursive: true });
   for (const name of RUNTIME_FILES) writeFileSync(join(installed, name), `// ${name}\n`);
   const cache = join(work, "cache");
@@ -201,7 +201,7 @@ test("runtimeDir copies a file: directory when asked (npm install, Deno target)"
 test("runtimeDir copies remote files once into a versioned cache", async (t) => {
   const cache = mkdtempSync(join(tmpdir(), "cdpk-cache-"));
   t.after(() => rmSync(cache, { recursive: true, force: true }));
-  const base = "https://jsr.io/@tlockney/cdp-kernel/0.1.0/runtime/";
+  const base = "https://jsr.io/@ganymede-notebook/cdp-kernel/0.1.0/runtime/";
   const fetched: string[] = [];
   const fake = (url: string) => {
     fetched.push(url);
@@ -221,7 +221,7 @@ test("runtimeDir copies remote files once into a versioned cache", async (t) => 
   assert.deepEqual(fetched, []);
 
   // A different release URL gets its own directory.
-  const other = await runtimeDir("https://jsr.io/@tlockney/cdp-kernel/0.2.0/runtime/", cache, fake);
+  const other = await runtimeDir("https://jsr.io/@ganymede-notebook/cdp-kernel/0.2.0/runtime/", cache, fake);
   assert.notEqual(other, dir);
 });
 
