@@ -190,11 +190,18 @@ test("the older names of the pages still lead to them (#633)", () => {
   const pkg = JSON.parse(read("package.json")) as { exports: Record<string, unknown>; files: string[] };
   assert.equal(pkg.exports["./docs/jupyter-reference.md"], "./docs/ganymede-reference.md");
   assert.ok(pkg.files.includes("docs/ganymede-reference.md"));
+  // Built, the pages at the older names would take the redirects' place.
+  const excluded = /srcExclude: (\[[^\]]*\])/.exec(read("docs/.vitepress/config.mts"))?.[1] ?? "[]";
+  assert.deepEqual((JSON.parse(excluded) as string[]).filter((file) => file.startsWith("jupyter-")), [
+    "jupyter-api.md",
+    "jupyter-reference.md",
+  ]);
   for (const page of ["api", "reference"]) {
     assert.ok(existsSync(join(root, `docs/ganymede-${page}.md`)));
     // On the site, headings included, and on GitHub.
     const redirect = read(`docs/public/jupyter-${page}.html`);
-    assert.ok(redirect.includes(`location.replace("ganymede-${page}" + location.hash.replaceAll("jupyter", "ganymede"))`));
+    assert.ok(redirect.includes(`location.replace("ganymede-${page}" + location.hash`));
+    assert.ok(redirect.includes(`.replaceAll("jupyter", "ganymede"));`));
     assert.ok(read(`docs/jupyter-${page}.md`).includes(`](ganymede-${page}.md)`));
   }
 });

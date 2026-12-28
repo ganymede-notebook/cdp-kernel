@@ -90,7 +90,7 @@ real Deno, `Deno` is already declared.
 
 ## Deno notebooks
 
-Deno already declares `Deno.jupyter`, the same object as `jupyter`, so
+Deno already declares `Deno.jupyter`, the same object as `ganymede`, so
 write `Deno.jupyter.display(...)` and nothing needs installing. The JSR
 package can't ship the `ganymede` global's declaration, because JSR doesn't
 allow packages to declare globals.

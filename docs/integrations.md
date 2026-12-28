@@ -125,9 +125,10 @@ the inspector:
   Deno and Bun build it in `runtime/bootstrap.mjs`; workerd in
   `runtime/workerd-worker.mjs`.
 - **The display API.** `runtime/display.mjs` (a port of Deno's
-  `40_jupyter.js`) provides the `jupyter` global, `display()`, MIME
-  bundles and `prompt()`/`confirm()`. A target only supplies how to send a
-  message, how to inspect a value and how to read input.
+  `40_jupyter.js`) provides the `ganymede` global (also `jupyter`),
+  `display()`, MIME bundles and `prompt()`/`confirm()`. A target only
+  supplies how to send a message, how to inspect a value and how to read
+  input.
 - **Object-literal wrapping.** A cell like `{ a: 1 }` is tried as
   `({ a: 1 })` first, as Deno's REPL does, and falls back to the code as
   written.

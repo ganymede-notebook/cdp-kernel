@@ -10,8 +10,8 @@ Issue and pull request numbers refer to
 - `host.runs.list()` and `host.runs.get({ id })`, from
   `await ganymede.host()`, read the records of past notebook runs: their
   parameters, status, results and times. They need a Ganymede newer than
-  0.25.0; an older one, or one with its run record off, rejects
-  `unavailable`
+  0.25.0; an older one, or one whose run record is off or can't be used,
+  rejects `unavailable`
   ([#621](https://github.com/ganymede-notebook/cdp-kernel/issues/621)).
 - `await ganymede.device()` (also `jupyter.device()`) is the device that
   shows the notebook. The kernel's own answer has `available` `false` and

@@ -595,7 +595,8 @@ export interface GanymedeNamespace {
   /**
    * The device that shows this notebook, where an app answers for it: its
    * clipboard, dialogs, files and more. It always resolves to a device.
-   * Ganymede's apps don't answer it yet: use their `device` global there.
+   * Ganymede's apps answer it in releases after 0.25.0. Before that, use
+   * their `device` global.
    * With no app answering, `available` is `false`, `has()` is `false`, and
    * every call rejects with a `DeviceError` whose `code` is `unavailable`.
    *
