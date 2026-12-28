@@ -51,10 +51,13 @@ const KERNEL_GLOBALS = new Set(["__cdpk", "__cdpk_send", "jupyter", "prompt", "c
 /**
  * Whether the global `ganymede` is still the kernel's (#619). Only then is it
  * hidden: a cell may declare its own, or a function have a parameter of that
- * name, and those show. Reads descriptors, so no getter runs.
+ * name, and those show. Compared with the descriptor src/target.ts recorded
+ * with the baseline globals, since a cell can replace `jupyter` too (#624).
+ * Reads descriptors, so no getter runs.
  */
 const GANYMEDE_IS_KERNELS =
-  'Object.getOwnPropertyDescriptor(globalThis, "ganymede")?.value === Object.getOwnPropertyDescriptor(globalThis, "jupyter")?.value';
+  '((own, kernels) => kernels !== undefined && own?.value === kernels.value && own?.get === kernels.get)' +
+  '(Object.getOwnPropertyDescriptor(globalThis, "ganymede"), globalThis.__cdpk?.ganymede)';
 
 const SCOPE_NAMES: { [type: string]: string } = {
   local: "Locals",

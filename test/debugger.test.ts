@@ -18,9 +18,9 @@ const hasDeno = spawnSync("deno", ["--version"], { stdio: "ignore" }).status ===
 /** A step that takes longer has stalled: fail it with what the target was doing, not at the file's timeout. */
 const STEP_TIMEOUT = 30_000;
 
-async function session(t: { after(fn: () => void): void }, runtime: "node" | "deno") {
+async function session(t: { after(fn: () => void): void }, runtime: "node" | "deno", preload: string[] = []) {
   const events: TargetEvents = { stream: () => {}, message: () => {}, exit: () => {} };
-  const target = await Target.launch(runtime, events);
+  const target = await Target.launch(runtime, events, { preload });
   t.after(() => target.kill());
   const dap: DapMessage[] = [];
   let waiters: { event: string; resolve: (e: DapMessage) => void }[] = [];
@@ -224,6 +224,60 @@ for (const runtime of ["node", "deno"] as const) {
       await run(declaration);
       const where = declaration.startsWith("const") ? "Script" : "Globals";
       assert.deepEqual(await views(), { listed: "5", paused: { Locals: "1", [where]: "5" } });
+    });
+  }
+
+  // A cell that replaces `jupyter` hasn't defined `ganymede` (#624).
+  // Nor has a notebook whose preload replaced both.
+  const replaceBoth = "globalThis.jupyter = globalThis.ganymede = { ...globalThis.jupyter };";
+  for (const [how, preload] of [["", []], [", with both replaced by a preload", [`data:text/javascript,${encodeURIComponent(replaceBoth)}`]]] as const) {
+    test(`${runtime}: the kernel's ganymede stays hidden after a cell replaces jupyter${how}`, { skip }, async (t) => {
+      const { request, next, run } = await session(t, runtime, [...preload]);
+      await request("initialize");
+      await request("attach");
+      const code = "const z = 1;\nz";
+      const { sourcePath } = await request("dumpCell", { code });
+      await request("setBreakpoints", { source: { path: sourcePath }, breakpoints: [{ line: 2 }] });
+      const has = (vars: unknown) => (vars as DapMessage[]).some((v) => v.name === "ganymede");
+      /** Whether `ganymede` is in the cell's variable list, and in the global scope of a pause. */
+      const views = async () => {
+        const listed = has((await request("inspectVariables")).variables);
+        const stopped = next("stopped");
+        const result = run(code);
+        await stopped;
+        const { stackFrames } = await request("stackTrace", { threadId: 1 });
+        const { scopes } = await request("scopes", { frameId: (stackFrames as DapMessage[])[0].id });
+        const global = (scopes as DapMessage[]).find((s) => s.name === "Globals");
+        assert.ok(global, `scopes: ${JSON.stringify(scopes)}`);
+        const paused = has((await request("variables", { variablesReference: global.variablesReference })).variables);
+        await request("continue", { threadId: 1 });
+        await result;
+        return { listed, paused };
+      };
+      assert.deepEqual(await views(), { listed: false, paused: false });
+      await run("jupyter = 5");
+      assert.deepEqual(await views(), { listed: false, paused: false });
+      // The same value in both is the cell's own ganymede.
+      await run("ganymede = 5");
+      assert.deepEqual(await views(), { listed: true, paused: true });
+    });
+  }
+
+  // What a preload left as `ganymede` isn't a cell's either, and a cell's own shows (#624).
+  for (const [left, preload, own] of [
+    ["deleted", "delete globalThis.ganymede;", "globalThis.ganymede = 5"],
+    ["a getter", 'Object.defineProperty(globalThis, "ganymede", { enumerable: true, configurable: true, get: () => 1 });',
+      'Object.defineProperty(globalThis, "ganymede", { enumerable: true, configurable: true, get: () => 2 })'],
+  ]) {
+    test(`${runtime}: a cell's ganymede shows after a preload left it ${left}`, { skip }, async (t) => {
+      const { request, run } = await session(t, runtime, [`data:text/javascript,${encodeURIComponent(preload)}`]);
+      await request("initialize");
+      await request("attach");
+      const names = async () => ((await request("inspectVariables")).variables as DapMessage[]).map((v) => v.name);
+      await run("globalThis.other = 1");
+      assert.deepEqual(await names(), ["other"]);
+      await run(own);
+      assert.deepEqual((await names()).sort(), ["ganymede", "other"]);
     });
   }
 
