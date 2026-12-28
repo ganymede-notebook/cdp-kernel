@@ -69,6 +69,15 @@ for (const { name, skip, start } of targets) {
     await run("const err = await failed");
     assert.deepEqual(await value("[err instanceof ganymede.HostError, err instanceof jupyter.HostError, err.code]"), [true, true, "denied"]);
   });
+
+  test(`${name}: ganymede.device() is unavailable with no app (#631)`, { skip }, async (t) => {
+    const { run, value } = await launch(t, start);
+    await run(`const device = await ganymede.device();
+      const code = await device.clipboard.readText().catch((e) => [e instanceof Error, e.name, e.code]);`);
+    assert.deepEqual(await value("[device.available, device.has('clipboard.readText'), code]"), [false, false, [true, "DeviceError", "unavailable"]]);
+    // It answers to any name, so displaying it must not take it for a chart.
+    assert.deepEqual(await value("await jupyter.format(device)"), { "text/plain": "Device { available: false }" });
+  });
 }
 
 // A cell may use the name for its own value. Each form gets a fresh target,

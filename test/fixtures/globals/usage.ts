@@ -31,6 +31,9 @@ const where: string | null | undefined = host?.notebook;
 const canRun: boolean | undefined = host?.has("notebooks.run");
 await host?.notebooks.search({ query: "drop" }, { signal: stop });
 
+const device = await ganymede.device({ timeout: 500 });
+if (device.available && device.has("clipboard.writeText")) await device.clipboard.writeText("hi");
+
 const name: string | null = prompt("Name?", "anon", { password: false });
 const sure: boolean = confirm("Sure?");
 

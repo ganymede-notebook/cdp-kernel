@@ -215,6 +215,7 @@ test("ganymede is typed as jupyter is, and a cell can take the name (#619)", () 
   for (const name of ["display", "md", "HostError"]) assert.ok(members.includes(name), members.join());
   assert.ok(names(types, "ganym").includes("ganymede"));
   assert.deepEqual(errors(types, "ganymede.md`x`;"), []);
+  assert.deepEqual(errors(types, "const device = await ganymede.device();\ndevice.clipboard.readText();\ndevice.has('openURL') satisfies boolean;"), []);
   assert.deepEqual(errors(types, "ganymede.noSuchThing;")?.map((e) => e.code), [2339]);
   assert.deepEqual(errors(types, "const ganymede = 1;\nganymede.toFixed();\njupyter.md`x`;"), []);
   assert.deepEqual(errors(types, "import * as ganymede from 'npm:is-odd@3';\nganymede.anything;\njupyter.md`x`;"), []);

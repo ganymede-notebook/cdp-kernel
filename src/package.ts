@@ -47,6 +47,7 @@ export const RUNTIME_FILES = [
   "workerd-worker.mjs",
   "display.mjs",
   "comm.mjs",
+  "device.mjs",
   "host.mjs",
   "widget.mjs",
   "controls.mjs",

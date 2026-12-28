@@ -7,6 +7,11 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- `await ganymede.device()` (also `jupyter.device()`) is the device that
+  shows the notebook. The kernel's own answer has `available` `false` and
+  its calls fail `unavailable`; a preload module that reaches an app
+  replaces it
+  ([#631](https://github.com/ganymede-notebook/cdp-kernel/issues/631)).
 - The container image is `ghcr.io/ganymede-notebook/cdp-kernel` from 0.21.0.
   `ghcr.io/tlockney/cdp-kernel` stays at 0.20.1
   ([#626](https://github.com/ganymede-notebook/cdp-kernel/issues/626)).
