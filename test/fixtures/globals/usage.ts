@@ -30,6 +30,15 @@ const host = await jupyter.host({ timeout: 500 });
 const where: string | null | undefined = host?.notebook;
 const canRun: boolean | undefined = host?.has("notebooks.run");
 await host?.notebooks.search({ query: "drop" }, { signal: stop });
+const page = await host?.runs.list({ status: "ok", caller: "notebook", since: "2026-12-01", limit: 5 }, { signal: stop });
+if (page) {
+  const results: { [name: string]: any } = page.runs[0].results;
+  const next: string | null = page.next;
+  await host?.runs.list({ cursor: page.next });
+  const run = await host?.runs.get({ id: page.runs[0].id });
+  const took: number | null | undefined = run?.duration_ms;
+  void [results, next, took];
+}
 
 const device = await ganymede.device({ timeout: 500 });
 if (device.available && device.has("clipboard.writeText")) await device.clipboard.writeText("hi");

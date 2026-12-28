@@ -1,13 +1,13 @@
 import type { CommApi, Comms } from "./comm.d.mts";
 import type { DeviceOptions, KernelDevice } from "./device.d.mts";
-import type { Host, HostCallOptions, HostError, HostErrorCode, HostNotebooks, HostOptions, HostSelf, NotebookEntry, NotebookHit, NotebookSearch } from "./host.d.mts";
+import type { Host, HostCallOptions, HostError, HostErrorCode, HostNotebooks, HostOptions, HostRuns, HostSelf, NotebookEntry, NotebookHit, NotebookSearch, RunCallerKind, RunChecks, RunFilter, RunPage, RunRecord, RunStatus } from "./host.d.mts";
 import type { Widget, WidgetOptions } from "./widget.d.mts";
 import type { Control, Controls, Interaction } from "./controls.d.mts";
 import type { Sql, SqlColumn, SqlFragment, SqlResult } from "./sql.d.mts";
 
 export type { Control, Controls, Interaction };
 export type { Sql, SqlColumn, SqlFragment, SqlResult };
-export type { CommApi, Host, HostCallOptions, HostError, HostErrorCode, HostNotebooks, HostOptions, HostSelf, NotebookEntry, NotebookHit, NotebookSearch, Widget, WidgetOptions };
+export type { CommApi, Host, HostCallOptions, HostError, HostErrorCode, HostNotebooks, HostOptions, HostRuns, HostSelf, NotebookEntry, NotebookHit, NotebookSearch, RunCallerKind, RunChecks, RunFilter, RunPage, RunRecord, RunStatus, Widget, WidgetOptions };
 
 /**
  * The symbol a class implements to choose how its instances appear. At
@@ -552,9 +552,10 @@ export interface GanymedeNamespace {
   result(name: string, value: unknown): void;
   /**
    * The Ganymede server running this kernel, through its host API: read,
-   * search and (when granted) run other notebooks under its root. The
-   * server opens a comm to the kernel when it starts; this resolves to
-   * `null` when none answers, as under plain Jupyter.
+   * search and (when granted) run other notebooks under its root, and read
+   * the records of past runs. The server opens a comm to the kernel when
+   * it starts; this resolves to `null` when none answers, as under plain
+   * Jupyter.
    *
    * Each call returns a promise and takes `{ signal }`, by default
    * `ganymede.signal`, so an interrupt cancels it. A failed call rejects

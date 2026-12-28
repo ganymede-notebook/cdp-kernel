@@ -59,6 +59,66 @@ test("a call sends { id, method, params } and resolves with the result", async (
   assert.deepEqual(await read, { notebook: { cells: [] } });
 });
 
+test("runs.list and runs.get send their method and params and resolve with the reply", async () => {
+  const { client, open, reply, calls } = harness();
+  await open("srv", { ...HELLO, methods: ["runs.list", "runs.get"] });
+  const host = (await client.host())!;
+  const filter = { path: "journal/b.ipynb", status: "ok", limit: 2 } as const;
+  const list = host.runs.list(filter);
+  const all = host.runs.list();
+  const get = host.runs.get({ id: "r1" });
+  assert.deepEqual(calls(), [
+    { id: 0, method: "runs.list", params: filter },
+    { id: 1, method: "runs.list", params: {} },
+    { id: 2, method: "runs.get", params: { id: "r1" } },
+  ]);
+  await reply({ id: 2, result: { id: "r1" } });
+  await reply({ id: 0, result: { runs: [{ id: "r1" }], next: "41" } });
+  await reply({ id: 1, result: { runs: [], next: null } });
+  assert.deepEqual(await get, { id: "r1" });
+  assert.deepEqual(await list, { runs: [{ id: "r1" }], next: "41" });
+  assert.deepEqual(await all, { runs: [], next: null });
+});
+
+test("a page's next goes back as cursor unchanged, null too", async () => {
+  const { client, open, reply, calls } = harness();
+  await open();
+  const host = (await client.host())!;
+  for (const [id, next] of ["41", null].entries()) {
+    const first = host.runs.list();
+    await reply({ id: id * 2, result: { runs: [], next } });
+    const older = host.runs.list({ cursor: (await first).next });
+    assert.deepEqual(calls().at(-1), { id: id * 2 + 1, method: "runs.list", params: { cursor: next } });
+    await reply({ id: id * 2 + 1, result: { runs: [], next: null } });
+    await older;
+  }
+});
+
+test("a server that can't answer runs.* rejects unavailable with its message", async () => {
+  const { client, open, reply } = harness();
+  await open();
+  const host = (await client.host())!;
+  // An older server, then one with its run record off.
+  const messages = ["no host method runs.list", "no host method runs.get", "the run ledger isn't available", "the run ledger isn't available"];
+  const calls = [() => host.runs.list(), () => host.runs.get({ id: "r1" })];
+  for (const [id, message] of messages.entries()) {
+    const call = calls[id % 2]();
+    await reply({ id, error: { code: "unavailable", message } });
+    await assert.rejects(call, { name: "HostError", code: "unavailable", message });
+  }
+});
+
+test("aborting a runs.list cancels it on the server", async () => {
+  const { client, open, calls } = harness();
+  await open();
+  const host = (await client.host())!;
+  const controller = new AbortController();
+  const call = host.runs.list({}, { signal: controller.signal });
+  controller.abort();
+  await assert.rejects(call, { name: "HostError", code: "cancelled" });
+  assert.deepEqual(calls().at(-1), { id: 0, cancel: true });
+});
+
 test("an error reply rejects with a HostError and its code", async () => {
   const { client, open, reply } = harness();
   await open();
