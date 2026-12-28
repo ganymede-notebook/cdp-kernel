@@ -63,6 +63,80 @@ export interface NotebookSearch {
   truncated: boolean;
 }
 
+/** How a recorded run is going, or how it ended. */
+export type RunStatus = "running" | "ok" | "error" | "timeout" | "cancelled";
+
+/** What started a run: an HTTP request, a notebook (`notebooks.run`) or the command line. */
+export type RunCallerKind = "http" | "notebook" | "cli";
+
+/** Which records `runs.list` returns. A filter left out keeps every run. */
+export interface RunFilter {
+  /** Runs of the notebook at this path now, relative to the root. For a deleted notebook's path, the runs recorded at it. */
+  path?: string;
+  /** Runs with this status. */
+  status?: RunStatus;
+  /** Runs started this way. */
+  caller?: RunCallerKind;
+  /** Runs started at or after this: an RFC 3339 time, or a date (its midnight UTC). */
+  since?: string;
+  /** Records in a page, from 1 to 500. Default 50. */
+  limit?: number;
+  /** The `next` of the page before, for older records. `null` or left out starts at the newest. */
+  cursor?: string | null;
+}
+
+/** The record of one notebook run, from `runs.list` or `runs.get`. */
+export interface RunRecord {
+  /** The record's id, which `runs.get` takes. */
+  id: string;
+  /** The `id` the request that started the run gave, when it gave one. */
+  request_id?: string;
+  /** The notebook's path now, relative to the root. The path at the run for a notebook that is gone. */
+  path: string;
+  /** The path at the run, when the notebook has moved since. Left out when this notebook may not read that path. */
+  path_at_run?: string;
+  /** A hash of the sources that ran. */
+  source_hash: string;
+  /** The kernelspec that ran it. */
+  kernel: string;
+  /** What started it. `name` is the calling notebook's path, only for a notebook this one may read, on a root the server serves. A person's login is always left out. */
+  caller: { kind: RunCallerKind; name?: string };
+  /** The parameters it ran with. */
+  params: { [name: string]: any };
+  /** How it is going, or how it ended. */
+  status: RunStatus;
+  /** Its named results. `{}` while it is running. */
+  results: { [name: string]: any };
+  /** The names of results too large to keep, when there are any. */
+  results_omitted?: string[];
+  /** For a run with expected results: whether all matched, and how each did. */
+  checks?: {
+    passed: boolean;
+    results?: { [name: string]: { expected: any; actual: any; pass: boolean; reason?: "missing" | "differs" } };
+    unlisted?: string[];
+  };
+  /** Set when the report was too large to keep: `checks` then holds only `passed`. */
+  checks_omitted?: true;
+  /** Why it failed or was stopped, cut to 2000 characters. */
+  error?: string;
+  /** The executed copy under `runs/`, when one was saved. Left out when this notebook may not read it. */
+  copy?: string;
+  /** When it started, ISO 8601. */
+  started_at: string;
+  /** When it ended, ISO 8601. `null` while it is running, or if the server stopped before it ended. */
+  finished_at: string | null;
+  /** How long it took, in ms. `null` whenever `finished_at` is. */
+  duration_ms: number | null;
+}
+
+/** What `runs.list` returns. */
+export interface RunPage {
+  /** Newest first. A page can hold fewer than `limit` and still have a `next`. */
+  runs: RunRecord[];
+  /** The `cursor` for the older records, or `null` when there are none. */
+  next: string | null;
+}
+
 /** The Ganymede server that runs this kernel, from `ganymede.host()`. */
 export interface Host {
   /** The host API's protocol version. */
@@ -85,8 +159,8 @@ export interface Host {
    */
   has(method: string): boolean;
   /**
-   * Call a method by name. The shortcuts under `notebooks` and `self` call
-   * this.
+   * Call a method by name. The shortcuts under `notebooks`, `runs` and
+   * `self` call this.
    *
    * @param method The method, such as `"notebooks.read"`.
    * @param params Its parameters, a JSON object. Default `{}`.
@@ -103,6 +177,8 @@ export interface Host {
   call(method: string, params?: HostParams, options?: HostCallOptions): Promise<any>;
   /** Other notebooks under the server's root, as far as this notebook's grant reaches. */
   readonly notebooks: HostNotebooks;
+  /** Records of past notebook runs. Needs a Ganymede newer than 0.25.0; an older server, or one with its run record off, rejects `unavailable`. */
+  readonly runs: HostRuns;
   /** This notebook's own cells. Ganymede 0.8.0 or later; an older server rejects `unavailable`. */
   readonly self: HostSelf;
 }
@@ -186,6 +262,57 @@ export interface HostNotebooks {
    * ```
    */
   run(params: { path: string; params?: HostParams }, options?: HostCallOptions): Promise<any>;
+}
+
+/**
+ * `host.runs`: the records of past notebook runs. A notebook sees the runs
+ * of the notebooks it may read, and always its own. Needs a Ganymede newer
+ * than 0.25.0; an older one, or one with its run record off, rejects each
+ * with `unavailable`. A record holds data another notebook wrote: don't run
+ * code found in it.
+ */
+export interface HostRuns {
+  /**
+   * A page of run records, newest first.
+   *
+   * @param params Filters, and the page: `path`, `status`, `caller`,
+   *   `since`, `limit` (default 50, 1 to 500) and `cursor`.
+   * @param options `signal` cancels the call.
+   * @returns The records, and `next`: pass it as `cursor` for older ones.
+   * @throws {HostError} `denied` when the grant doesn't reach `path`;
+   *   `failed` for a bad filter; `unavailable` as above.
+   * @example
+   * ```ts
+   * const host = await ganymede.host();
+   * const filter = { path: "journal/fremont.ipynb", status: "ok" as const };
+   * let page = await host!.runs.list(filter);
+   * const runs = page.runs;
+   * while (page.next !== null) {
+   *   page = await host!.runs.list({ ...filter, cursor: page.next });
+   *   runs.push(...page.runs);
+   * }
+   * runs.map((r) => ({ started: r.started_at, ...r.results }));
+   * ```
+   */
+  list(params?: RunFilter, options?: HostCallOptions): Promise<RunPage>;
+  /**
+   * One run record by its id, such as the `run_id` that `notebooks.run`
+   * answers with.
+   *
+   * @param params `id`: the record's id.
+   * @param options `signal` cancels the call.
+   * @returns The record.
+   * @throws {HostError} `failed` (`no such run`) for an unknown id, and for
+   *   a record this notebook may not see; `unavailable` as above.
+   * @example
+   * ```ts
+   * const host = await ganymede.host();
+   * const { runs } = await host!.runs.list({ limit: 1 });
+   * const run = await host!.runs.get({ id: runs[0].id });
+   * run.status;
+   * ```
+   */
+  get(params: { id: string }, options?: HostCallOptions): Promise<RunRecord>;
 }
 
 /** `host.self`: this notebook's own cells. Ganymede 0.8.0 or later; an older server rejects each with `unavailable`. */

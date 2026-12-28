@@ -16,6 +16,10 @@ jupyter.image(42);
 jupyter.signal = new AbortController().signal;
 // @ts-expect-error host() resolves to null without a server
 (await jupyter.host()).notebook;
+// @ts-expect-error a run status is one of five words
+await (await jupyter.host())?.runs.list({ status: "failed" });
+// @ts-expect-error runs.get takes { id }, not the id
+await (await jupyter.host())?.runs.get("0b8f6c1e");
 // @ts-expect-error prompt returns string | null
 const s: string = prompt("x");
 // @ts-expect-error the Deno namespace is a separate, opt-in entry

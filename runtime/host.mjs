@@ -1,9 +1,10 @@
 // @ts-self-types="./host.d.mts"
 // ganymede.host() (#461): the client for a Ganymede server's host API, which
-// lets a cell read, search and (when granted) run other notebooks. The
-// server opens a comm to target `ganymede.host.v1` when the kernel starts,
-// with its `hello` as the open's data. Calls go out as comm messages
-// `{ id, method, params }`; the server replies `{ id, result }` or
+// lets a cell read, search and (when granted) run other notebooks, and read
+// the records of past runs. The server opens a comm to target
+// `ganymede.host.v1` when the kernel starts, with its `hello` as the open's
+// data. Calls go out as comm messages `{ id, method, params }`; the server
+// replies `{ id, result }` or
 // `{ id, error: { code, message } }` on a kernel subshell, so a cell that
 // awaits a call gets its reply. The message format and error codes are
 // ganymede-device's, so the two clients behave alike.
@@ -158,6 +159,10 @@ export function createHost(comms, defaultSignal = () => undefined) {
         search: bind("notebooks.search"),
         results: bind("notebooks.results"),
         run: bind("notebooks.run"),
+      }),
+      runs: Object.freeze({
+        list: bind("runs.list"),
+        get: bind("runs.get"),
       }),
       self: Object.freeze({
         add: bind("self.add"),

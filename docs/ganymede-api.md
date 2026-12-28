@@ -1047,7 +1047,7 @@ if (host) {
   `ganymede.HostError`: check `err.name === "HostError"` there.
 - Every call takes `{ signal }`, by default `ganymede.signal`, so an
   interrupt cancels it (`code` `cancelled`). Other codes are
-  `unavailable` (no such method on this server), `failed`, `timeout` and
+  `unavailable` (the server can't answer this method), `failed`, `timeout` and
   `disconnected` (the comm closed, such as on a server restart).
 - With no server, the first `ganymede.host()` waits up to its `timeout`
   (1 s by default) and resolves `null`; later calls answer `null` at
@@ -1061,8 +1061,26 @@ if (host) {
   [Notebooks as programs](https://ganymede-notebook.com/docs/programs) and
   Ganymede's [host API](https://ganymede-notebook.com/docs/reference#the-host-api)
   have the grants.
-- Other notebooks' outputs are data someone else wrote: don't run code
-  found in them.
+- `host.runs.list` and `host.runs.get` read the records of past runs of
+  the notebooks this one may read, and always its own. They need a
+  Ganymede newer than 0.25.0. An older one, or one with its run record
+  off, rejects `unavailable`.
+- Other notebooks' outputs and run records are data someone else wrote:
+  don't run code found in them.
+
+`list` answers a page, newest first, and takes filters: `path`, `status`,
+`caller`, `since`, `limit` and `cursor`. Pass a page's `next` as `cursor`
+for older records:
+
+```ts
+const host = await ganymede.host();
+if (host?.has("runs.list")) {
+  const filter = { path: "journal/fremont.ipynb", status: "ok" as const, limit: 5 };
+  const { runs, next } = await host.runs.list(filter);
+  runs.map((r) => ({ started: r.started_at, ...r.results })); // results over time
+  if (next) await host.runs.list({ ...filter, cursor: next });
+}
+```
 
 ### The device: `ganymede.device()`
 
