@@ -1,5 +1,5 @@
 {
-  "name": "@tlockney/cdp-kernel",
+  "name": "@ganymede-notebook/cdp-kernel",
   "version": "0.20.1",
   "description": "Deno's Jupyter kernel, extracted to run notebooks on Node, Deno, Bun and workerd",
   "license": "MIT",

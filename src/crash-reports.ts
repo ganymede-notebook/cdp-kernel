@@ -55,8 +55,8 @@ export function scrubText(text: string): string {
  */
 export function packageFile(file: string): string | null {
   const path = file.replace(/^file:\/\//, "").replaceAll("\\", "/");
-  // From npm, from JSR (jsr.io/@tlockney/cdp-kernel/<version>/src/…), or a checkout.
-  const match = /(?:^|\/)(?:@tlockney\/cdp-kernel(?:\/[^/]+)?|cdp-kernel)\/((?:src|dist|runtime)\/[^?#]+)$/.exec(path);
+  // From npm, from JSR (jsr.io/@ganymede-notebook/cdp-kernel/<version>/src/…), or a checkout.
+  const match = /(?:^|\/)(?:@ganymede-notebook\/cdp-kernel(?:\/[^/]+)?|cdp-kernel)\/((?:src|dist|runtime)\/[^?#]+)$/.exec(path);
   return match ? `app:///${match[1]}` : null;
 }
 

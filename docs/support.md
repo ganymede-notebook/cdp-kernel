@@ -97,10 +97,10 @@ From least to most likely to change:
    modules it preloads on Node and Deno (`--preload`, see
    [Install options](install.md#install-options)), which run once per
    runtime start, before the first cell, with `jupyter` in scope.
-4. **The library API**: what `@tlockney/cdp-kernel` exports for embedding
+4. **The library API**: what `@ganymede-notebook/cdp-kernel` exports for embedding
    the kernel in another program (`Kernel`, `parseConnectionInfo`, the
    type-stripper and transform options), and what
-   `@tlockney/cdp-kernel/browser` exports for a page (`startBrowserKernel`
+   `@ganymede-notebook/cdp-kernel/browser` exports for a page (`startBrowserKernel`
    and its `preload`, `host`, `capabilities`, `modules`, `typescript`,
    `cdn` and `params` options, plus `CHART_MODULES` and `SQL_MODULES`).
    This is the least settled part.

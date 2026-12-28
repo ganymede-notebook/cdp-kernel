@@ -3,7 +3,7 @@
  * namespace, also named `jupyter`, and the stdin-backed `prompt`/`confirm`.
  *
  * Load it once per project, for example with
- * `/// <reference types="@tlockney/cdp-kernel/globals" />`. It ships in the
+ * `/// <reference types="@ganymede-notebook/cdp-kernel/globals" />`. It ships in the
  * npm package only: Deno notebooks use `Deno.jupyter`, which Deno types.
  *
  * A custom display is a class with a `[jupyter.$display]()` method returning

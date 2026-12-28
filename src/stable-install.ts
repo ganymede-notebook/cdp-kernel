@@ -16,7 +16,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import process from "node:process";
 import { isInsideNodeModules, type Origin } from "./package.ts";
 
-const PACKAGE_NAME = "@tlockney/cdp-kernel";
+const PACKAGE_NAME = "@ganymede-notebook/cdp-kernel";
 
 /** Jupyter's data directory; kernelspecs live in its `kernels/` directory. */
 export function jupyterDataDir(

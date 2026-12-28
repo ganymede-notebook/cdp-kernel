@@ -144,7 +144,7 @@ jobs:
           npm pack --pack-destination "$RUNNER_TEMP"
           mkdir -p "$RUNNER_TEMP/pkg" && cd "$RUNNER_TEMP/pkg"
           echo '{"private":true}' > package.json
-          npm install --no-audit --no-fund "$RUNNER_TEMP"/tlockney-cdp-kernel-*.tgz
+          npm install --no-audit --no-fund "$RUNNER_TEMP"/ganymede-notebook-cdp-kernel-*.tgz
           cd "$GITHUB_WORKSPACE"
           CDPK_E2E_CLI="$RUNNER_TEMP/pkg/node_modules/.bin/cdp-kernel" npm run e2e
       - name: e2e (Deno host)

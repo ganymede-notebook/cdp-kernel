@@ -59,7 +59,7 @@ You need two things: a Jupyter frontend and the kernel.
 **The kernel.** With Node 22.18 or later:
 
 ```sh
-npm install -g @tlockney/cdp-kernel
+npm install -g @ganymede-notebook/cdp-kernel
 cdp-kernel install --runtime node
 ```
 

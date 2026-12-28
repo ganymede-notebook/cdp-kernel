@@ -67,11 +67,11 @@
       </div>
       <div class="panels">
         <pre role="tabpanel" id="panel-npm" aria-labelledby="tab-npm" data-panel="npm"><code><span class="c"># Node 22.18+ host</span>
-npm install -g @tlockney/cdp-kernel
+npm install -g @ganymede-notebook/cdp-kernel
 cdp-kernel install --runtime node
 <span class="c"># or deno; also bun, workerd</span></code></pre>
         <pre role="tabpanel" id="panel-jsr" aria-labelledby="tab-jsr" data-panel="jsr" hidden><code><span class="c"># Deno host</span>
-deno run -A jsr:@tlockney/cdp-kernel/cli \
+deno run -A jsr:@ganymede-notebook/cdp-kernel/cli \
   install --runtime deno</code></pre>
         <pre role="tabpanel" id="panel-docker" aria-labelledby="tab-docker" data-panel="docker" hidden><code><span class="c"># JupyterLab, every runtime, the examples</span>
 docker run --rm -p 8888:8888 ghcr.io/tlockney/cdp-kernel</code></pre>
@@ -229,7 +229,7 @@ docker run --rm -p 8888:8888 ghcr.io/tlockney/cdp-kernel</code></pre>
         <a href="docs/getting-started">Getting started</a></p>
     </div>
     <pre><code><span class="c"># after installing Ganymede</span>
-npm install -g @tlockney/cdp-kernel
+npm install -g @ganymede-notebook/cdp-kernel
 cdp-kernel install --runtime node
 ganymede lab</code></pre>
   </div>
@@ -259,8 +259,8 @@ ganymede lab</code></pre>
 <footer>
   <div class="wrap">
     <p>MIT license. Parts are ports of Deno's Jupyter kernel, © the Deno authors.
-      <a href="https://www.npmjs.com/package/@tlockney/cdp-kernel">npm</a> ·
-      <a href="https://jsr.io/@tlockney/cdp-kernel">JSR</a> ·
+      <a href="https://www.npmjs.com/package/@ganymede-notebook/cdp-kernel">npm</a> ·
+      <a href="https://jsr.io/@ganymede-notebook/cdp-kernel">JSR</a> ·
       <a href="https://github.com/ganymede-notebook/cdp-kernel">GitHub</a></p>
   </div>
 </footer>

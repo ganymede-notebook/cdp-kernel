@@ -12,7 +12,7 @@
  * @example
  * ```ts
  * import { readFileSync } from "node:fs";
- * import { Kernel, parseConnectionInfo } from "@tlockney/cdp-kernel";
+ * import { Kernel, parseConnectionInfo } from "@ganymede-notebook/cdp-kernel";
  *
  * const conn = parseConnectionInfo(readFileSync("kernel-123.json", "utf8"));
  * await new Kernel(conn, "node").run();

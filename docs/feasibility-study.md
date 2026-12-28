@@ -38,7 +38,7 @@ Node 22, 24 and 26 ([Support policy](support.md#runtimes)).
 
 ::: details Revision of 2026-10-15
 The study was first compiled on 2026-10-14, when cdp-kernel was a spike.
-It has since been released (`@tlockney/cdp-kernel` 0.4.0 on npm and JSR),
+It has since been released (`@ganymede-notebook/cdp-kernel` 0.4.0 on npm and JSR),
 and most of the [next steps](#recommended-next-steps) are done. The verdict
 held. The sections on the extraction, evidence, options, risks and next
 steps are updated to the project's state at that date, and
@@ -172,7 +172,7 @@ for an `--inspect` WebSocket is the whole trick.
 The spike was about 2,350 lines of TypeScript and plain ESM, plus about
 1,500 lines of tests. It now lives in its own repository,
 `ganymede-notebook/cdp-kernel`, at about 6,900 lines plus 5,700 lines of tests, and
-is published to npm and JSR as `@tlockney/cdp-kernel`. The host runs on
+is published to npm and JSR as `@ganymede-notebook/cdp-kernel`. The host runs on
 Node 24+ with native type stripping (22.18+ since 0.6.0), or on Deno when
 installed from JSR. Its runtime dependencies are still esbuild and acorn
 (with `acorn-walk`). The kernel host and the target runtime are separate
@@ -530,7 +530,7 @@ New since the first compile:
 *Revised.* Four of the five original steps are done:
 
 1. **Promote the spike to its own repo** and publish it to npm and JSR.
-   *Done:* `ganymede-notebook/cdp-kernel`, released as `@tlockney/cdp-kernel` 0.1.1
+   *Done:* `ganymede-notebook/cdp-kernel`, released as `@ganymede-notebook/cdp-kernel` 0.1.1
    through 0.4.0 with npm provenance.
 2. **Ship typings for the `jupyter` global.** *Done (#11).*
 3. **Add comms**, so ipywidgets and anywidget work. *Done for anywidget

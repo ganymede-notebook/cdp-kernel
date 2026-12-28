@@ -37,7 +37,7 @@ cdp-kernel's npm package ships declarations for these names. Once your
 project loads them, the editor knows their types:
 
 ```ts
-/// <reference types="@tlockney/cdp-kernel/globals" />
+/// <reference types="@ganymede-notebook/cdp-kernel/globals" />
 await jupyter.display(jupyter.md`typed`);      // completion and checking
 const name: string | null = prompt("Name?", "", { password: true });
 ```
@@ -51,7 +51,7 @@ result as a `string` when it can be `null`.
 Add the package as a dev dependency:
 
 ```sh
-npm install --save-dev @tlockney/cdp-kernel
+npm install --save-dev @ganymede-notebook/cdp-kernel
 ```
 
 Then load the declarations in one of two ways.
@@ -60,7 +60,7 @@ Then load the declarations in one of two ways.
 (or a cell). It applies to the whole project:
 
 ```ts
-/// <reference types="@tlockney/cdp-kernel/globals" />
+/// <reference types="@ganymede-notebook/cdp-kernel/globals" />
 ```
 
 **Or `tsconfig.json`**, which VS Code and other editors read for every
@@ -70,7 +70,7 @@ file in the project:
 {
   "compilerOptions": {
     "module": "nodenext",
-    "types": ["node", "@tlockney/cdp-kernel/globals"]
+    "types": ["node", "@ganymede-notebook/cdp-kernel/globals"]
   }
 }
 ```
@@ -83,7 +83,7 @@ Two details about this file:
   `node16`, or `moduleResolution` set to `bundler`.
 
 **With the `cdp-node-deno` kernel**, use
-`@tlockney/cdp-kernel/globals/deno-compat` instead. It declares
+`@ganymede-notebook/cdp-kernel/globals/deno-compat` instead. It declares
 everything above plus the `Deno` object that kernel provides on Node, and
 only the parts of it the kernel implements. It is separate because on a
 real Deno, `Deno` is already declared.
