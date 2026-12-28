@@ -3,8 +3,8 @@
 An original example (inspired by Trevor Manz's Deno blog post "Exploring Art
 with TypeScript, Jupyter, Polars, and Observable Plot"; no code or prose from
 it) that exercises npm:/jsr: installs, native modules (nodejs-polars),
-Observable Plot over linkedom, polars DataFrame display, jupyter.md, the
-jupyter.widget comm protocol, and a React SSR display object. Data is MoMA's
+Observable Plot over linkedom, polars DataFrame display, ganymede.md, the
+ganymede.widget comm protocol, and a React SSR display object. Data is MoMA's
 open collection dataset (CC0).
 
     uv run --with nbformat python examples/make_moma_notebook.py
@@ -199,7 +199,7 @@ cells.append(code(
     '  .sort("acquiredYear_count", true)\n'
     '  .head(10);\n'
     '\n'
-    'jupyter.md`## The ten busiest acquisition years\n\n${busiest.toRecords()\n'
+    'ganymede.md`## The ten busiest acquisition years\n\n${busiest.toRecords()\n'
     '  .map((r) => `| ${r.acquiredYear} | ${Number(r.acquiredYear_count).toLocaleString()} |`)\n'
     '  .join("\\n")}\n\n(year | works acquired)`'))
 
@@ -255,8 +255,8 @@ cells.append(code(
     '  .sort("medianLag", true);\n'
     '\n'
     '// the extremes of the distribution, as numbers:\n'
-    'await jupyter.display(lagByClass.head(4));\n'
-    'await jupyter.display(lagByClass.tail(3));\n'
+    'await ganymede.display(lagByClass.head(4));\n'
+    'await ganymede.display(lagByClass.tail(3));\n'
     '\n'
     'Plot.plot({\n'
     '  width: 940,\n'
@@ -293,8 +293,8 @@ cells.append(code(
     '  .filter(pl.col("n").gt(pl.lit(20)))\n'
     '  .sort("acquiredYear");\n'
     '\n'
-    'await jupyter.display(genderShare.head(2));\n'
-    'await jupyter.display(genderShare.tail(2));\n'
+    'await ganymede.display(genderShare.head(2));\n'
+    'await ganymede.display(genderShare.tail(2));\n'
     '\n'
     'Plot.plot({\n'
     '  width: 940,\n'
@@ -343,7 +343,7 @@ cells.append(code(
     '  )\n'
     '  .filter(pl.col("process").isNotNull());\n'
     '\n'
-    'await jupyter.display(\n'
+    'await ganymede.display(\n'
     '  photoWorks.groupBy("process").agg(\n'
     '    pl.col("workYear").min().alias("firstWork"),\n'
     '    pl.col("workYear").max().alias("lastWork"),\n'
@@ -393,13 +393,13 @@ cells.append(code(
     '  `| ${(w.Title as string).slice(0, 60)} | ${w.Artist ?? "Unknown"} | ${formatDuration((w.durationSec as number) * 1000, { ignoreZero: true })} |`)\n'
     '  .join("\\n");\n'
     '\n'
-    'jupyter.md`## The five longest works in the collection\n\n| Work | Artist | Runtime |\n| --- | --- | --- |\n${rows}`'))
+    'ganymede.md`## The five longest works in the collection\n\n| Work | Artist | Runtime |\n| --- | --- | --- |\n${rows}`'))
 
 cells.append(md(
     "## An interactive acquisition scrubber\n"
     "\n"
     "Widgets are where cdp-kernel differs most from `deno jupyter`: the kernel side\n"
-    "speaks the ipywidgets model protocol directly through `jupyter.widget`. The\n"
+    "speaks the ipywidgets model protocol directly through `ganymede.widget`. The\n"
     "`esm` string below is the frontend — plain vanilla JS, no CDN, no bundler —\n"
     "and it talks back: dragging the sliders updates the model, the kernel listens\n"
     "for the change and pushes a fresh summary down."))
@@ -420,7 +420,7 @@ cells.append(code(
     '  return `${count.toLocaleString()} works (${(100 * count / totalAcquired).toFixed(1)}% of the collection) entered MoMA between ${start} and ${end}`;\n'
     '};\n'
     '\n'
-    'const scrubber = jupyter.widget({\n'
+    'const scrubber = ganymede.widget({\n'
     '  state: {\n'
     '    start: 1929,\n'
     '    end: 2026,\n'

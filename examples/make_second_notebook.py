@@ -109,14 +109,14 @@ nb.cells = [
         "adding another."
     ),
     code(
-        'await jupyter.display(jupyter.md`Fetching last week\'s downloads...`, { display_id: "downloads" });\n'
+        'await ganymede.display(ganymede.md`Fetching last week\'s downloads...`, { display_id: "downloads" });\n'
         "\n"
         "const { downloads }: { downloads: Record<string, number> } =\n"
         '  await (await fetch("https://api.npmjs.org/versions/express/last-week")).json();\n'
         "const total = Object.values(downloads).reduce((sum, n) => sum + n, 0);\n"
         "\n"
-        "await jupyter.display(\n"
-        "  jupyter.md`**${total.toLocaleString()}** downloads last week, across ${Object.keys(downloads).length} versions.`,\n"
+        "await ganymede.display(\n"
+        "  ganymede.md`**${total.toLocaleString()}** downloads last week, across ${Object.keys(downloads).length} versions.`,\n"
         '  { display_id: "downloads", update: true },\n'
         ");"
     ),
@@ -124,7 +124,7 @@ nb.cells = [
         "## Summary\n"
         "\n"
         "One row per major version, built as a Markdown table and rendered with\n"
-        "`jupyter.md`. The downloads share counts every version in the line,\n"
+        "`ganymede.md`. The downloads share counts every version in the line,\n"
         "prereleases included."
     ),
     code(
@@ -138,7 +138,7 @@ nb.cells = [
         "    + `${latest.version} (${latest.date.toISOString().slice(0, 10)}) | ${(100 * weekly / total).toFixed(1)}% |`;\n"
         "});\n"
         "\n"
-        "jupyter.md`| Line | Releases | Prereleases | First release | Latest release | Share of last week's downloads |\n"
+        "ganymede.md`| Line | Releases | Prereleases | First release | Latest release | Share of last week's downloads |\n"
         "| --- | ---: | ---: | ---: | --- | ---: |\n"
         "${rows.join(\"\\n\")}`"
     ),
@@ -146,8 +146,8 @@ nb.cells = [
         "## Next\n"
         "\n"
         "- Swap `express` for another package, or the registry for another JSON API.\n"
-        f"- [The jupyter namespace]({DOCS}/jupyter-api) covers `jupyter.display`,\n"
-        "  `jupyter.md` and the other ways to show output.\n"
+        f"- [The `ganymede` object]({DOCS}/ganymede-api) covers `ganymede.display`,\n"
+        "  `ganymede.md` and the other ways to show output.\n"
         f"- [MoMA's collection]({DOCS}/example-moma) is a longer notebook: a\n"
         "  160,000-row dataset with Polars, Observable Plot, a widget and React."
     ),

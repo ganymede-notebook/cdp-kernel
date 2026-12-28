@@ -59,11 +59,11 @@ stats = notebook([
     md(
         "## Parameters\n"
         "\n"
-        "`jupyter.params` holds the run's parameters, or `{}` when there are none.\n"
+        "`ganymede.params` holds the run's parameters, or `{}` when there are none.\n"
         "Destructuring with a default keeps the notebook runnable by hand."
     ),
     code(
-        'const { pkg = "express" } = jupyter.params as { pkg?: string };\n'
+        'const { pkg = "express" } = ganymede.params as { pkg?: string };\n'
         "pkg"
     ),
     md(
@@ -85,16 +85,16 @@ stats = notebook([
     md(
         "## Results\n"
         "\n"
-        "`jupyter.result(name, value)` publishes a value under a name. Each one\n"
+        "`ganymede.result(name, value)` publishes a value under a name. Each one\n"
         "shows as a `name = value` line, and whoever ran the notebook reads it\n"
         "as JSON, without parsing the output."
     ),
     code(
-        'jupyter.result("package", pkg);\n'
-        'jupyter.result("latest", latest);\n'
-        'jupyter.result("stable_releases", stable.length);\n'
-        'jupyter.result("first_release", firstRelease);\n'
-        'jupyter.result("weekly_downloads", downloads);'
+        'ganymede.result("package", pkg);\n'
+        'ganymede.result("latest", latest);\n'
+        'ganymede.result("stable_releases", stable.length);\n'
+        'ganymede.result("first_release", firstRelease);\n'
+        'ganymede.result("weekly_downloads", downloads);'
     ),
     md(
         "## Summary\n"
@@ -102,7 +102,7 @@ stats = notebook([
         "For a person reading the notebook, the same numbers as a sentence."
     ),
     code(
-        "jupyter.md`**${pkg}** ${latest}, released ${lastRelease}: ${stable.length} stable releases since ${firstRelease},\n"
+        "ganymede.md`**${pkg}** ${latest}, released ${lastRelease}: ${stable.length} stable releases since ${firstRelease},\n"
         "and ${downloads.toLocaleString(\"en\")} downloads last week.`"
     ),
     md(
@@ -110,8 +110,8 @@ stats = notebook([
         "\n"
         f"- [Comparing packages]({DOCS}/example-compare-packages) runs this notebook\n"
         "  once per package from another notebook, through Ganymede's host API.\n"
-        f"- [Parameters and named results]({DOCS}/jupyter-api#parameters-and-named-results)\n"
-        "  has the details of `jupyter.params` and `jupyter.result`."
+        f"- [Parameters and named results]({DOCS}/ganymede-api#parameters-and-named-results)\n"
+        "  has the details of `ganymede.params` and `ganymede.result`."
     ),
 ])
 
@@ -126,18 +126,18 @@ compare = notebook([
         "name as its parameter and comes back with the named results.\n"
         "\n"
         f"It needs a [Ganymede]({GANYMEDE}/programs) server, which answers\n"
-        "`jupyter.host()`, and a grant that lets this notebook run the other:\n"
+        "`ganymede.host()`, and a grant that lets this notebook run the other:\n"
         "\n"
         "```sh\n"
         "ganymede grant compare-packages.ipynb run=package-stats.ipynb\n"
         "```\n"
         "\n"
-        "Without a server, `jupyter.host()` resolves to `null` and the notebook\n"
+        "Without a server, `ganymede.host()` resolves to `null` and the notebook\n"
         "stops at the first cell, as it would under plain Jupyter."
     ),
     md("## The host"),
     code(
-        "const host = await jupyter.host();\n"
+        "const host = await ganymede.host();\n"
         'if (!host) throw new Error("No Ganymede server: open this notebook under ganymede lab or ganymede execute.");\n'
         'host.has("notebooks.run")'
     ),
@@ -166,7 +166,7 @@ compare = notebook([
         "## Compare"
     ),
     code(
-        "jupyter.md`| Package | Latest | Stable releases | First release | Downloads last week |\n"
+        "ganymede.md`| Package | Latest | Stable releases | First release | Downloads last week |\n"
         "| --- | --- | ---: | --- | ---: |\n"
         "${rows.map((r) => `| ${r.package} | ${r.latest} | ${r.stable_releases} | ${r.first_release} | ${r.weekly_downloads.toLocaleString(\"en\")} |`).join(\"\\n\")}`"
     ),
@@ -191,13 +191,13 @@ compare = notebook([
     ),
     code(
         "const top = rows.toSorted((a, b) => b.weekly_downloads - a.weekly_downloads)[0];\n"
-        'jupyter.result("most_downloaded", top.package);\n'
-        'jupyter.result("downloads", Object.fromEntries(rows.map((r) => [r.package, r.weekly_downloads])));'
+        'ganymede.result("most_downloaded", top.package);\n'
+        'ganymede.result("downloads", Object.fromEntries(rows.map((r) => [r.package, r.weekly_downloads])));'
     ),
     md(
         "## Next\n"
         "\n"
-        f"- [Other notebooks: `jupyter.host()`]({DOCS}/jupyter-api#other-notebooks-jupyter-host)\n"
+        f"- [Other notebooks: `ganymede.host()`]({DOCS}/ganymede-api#other-notebooks-ganymede-host)\n"
         "  has the other host calls: `list`, `read`, `search` and `results`.\n"
         f"- [Notebooks as programs]({GANYMEDE}/programs) in Ganymede's docs has the\n"
         "  grants, and running a notebook from a link or a Shortcut."
