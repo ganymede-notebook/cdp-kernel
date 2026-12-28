@@ -66,7 +66,7 @@ export interface NotebookSearch {
 /** How a recorded run is going, or how it ended. */
 export type RunStatus = "running" | "ok" | "error" | "timeout" | "cancelled";
 
-/** What started a run: an HTTP request, a notebook (`notebooks.run`) or the command line (`ganymede execute --record`, in a Ganymede that has it). */
+/** What started a run: an HTTP request, a notebook (`notebooks.run`) or the command line (in a Ganymede that records those). */
 export type RunCallerKind = "http" | "notebook" | "cli";
 
 /** Which records `runs.list` returns. A filter left out keeps every run. */
@@ -183,7 +183,7 @@ export interface Host {
   call(method: string, params?: HostParams, options?: HostCallOptions): Promise<any>;
   /** Other notebooks under the server's root, as far as this notebook's grant reaches. */
   readonly notebooks: HostNotebooks;
-  /** Records of past notebook runs. Needs a Ganymede newer than 0.25.0; an older server, or one with its run record off, rejects `unavailable`. */
+  /** Records of past notebook runs. Needs a Ganymede newer than 0.25.0; an older server, or one whose run record is off or can't be used, rejects `unavailable`. */
   readonly runs: HostRuns;
   /** This notebook's own cells. Ganymede 0.8.0 or later; an older server rejects `unavailable`. */
   readonly self: HostSelf;
@@ -272,9 +272,9 @@ export interface HostNotebooks {
 
 /**
  * `host.runs`: the records of past notebook runs. A notebook sees the runs
- * of the notebooks it may read, and always its own. Needs a Ganymede newer
- * than 0.25.0; an older one, or one with its run record off, rejects each
- * with `unavailable`. cdp-kernel 0.21.0 and earlier have no `host.runs`: use
+ * of the notebooks it may read, and its own. Needs a Ganymede newer than
+ * 0.25.0; an older one, or one whose run record is off or can't be used,
+ * rejects each with `unavailable`. cdp-kernel 0.21.0 and earlier have no `host.runs`: use
  * `host.call("runs.list")` there. A record holds data another notebook wrote: don't run
  * code found in it.
  */

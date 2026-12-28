@@ -1082,7 +1082,7 @@ notebook.cells.length;
 | `notebook` | `string \| null` | This notebook's path under the server's root, or null when the kernel has none. |
 | `methods` | `readonly string[]` | The methods this notebook may call. |
 | `notebooks` | `HostNotebooks` | Other notebooks under the server's root, as far as this notebook's grant reaches. |
-| `runs` | `HostRuns` | Records of past notebook runs. Needs a Ganymede newer than 0.25.0; an older server, or one with its run record off, rejects `unavailable`. |
+| `runs` | `HostRuns` | Records of past notebook runs. Needs a Ganymede newer than 0.25.0; an older server, or one whose run record is off or can't be used, rejects `unavailable`. |
 | `self` | `HostSelf` | This notebook's own cells. Ganymede 0.8.0 or later; an older server rejects `unavailable`. |
 
 ## `host.notebooks`
@@ -1207,9 +1207,9 @@ const run = await host!.notebooks.run({ path: "journal/fremont.ipynb", params: {
 ## `host.runs`
 
 `host.runs`: the records of past notebook runs. A notebook sees the runs
-of the notebooks it may read, and always its own. Needs a Ganymede newer
-than 0.25.0; an older one, or one with its run record off, rejects each
-with `unavailable`. cdp-kernel 0.21.0 and earlier have no `host.runs`: use
+of the notebooks it may read, and its own. Needs a Ganymede newer than
+0.25.0; an older one, or one whose run record is off or can't be used,
+rejects each with `unavailable`. cdp-kernel 0.21.0 and earlier have no `host.runs`: use
 `host.call("runs.list")` there. A record holds data another notebook wrote: don't run
 code found in it.
 
@@ -1486,7 +1486,7 @@ export type RunStatus = "running" | "ok" | "error" | "timeout" | "cancelled";
 
 ### `RunCallerKind`
 
-What started a run: an HTTP request, a notebook (`notebooks.run`) or the command line (`ganymede execute --record`, in a Ganymede that has it).
+What started a run: an HTTP request, a notebook (`notebooks.run`) or the command line (in a Ganymede that records those).
 
 ```ts
 export type RunCallerKind = "http" | "notebook" | "cli";
