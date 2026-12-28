@@ -109,9 +109,9 @@ const jupyter = createJupyter({
   // A request can't block for an answer, so prompt() and confirm() behave
   // as when the frontend has no stdin.
   input: () => null,
-  // jupyter.params (#456): the CDPK_PARAMS binding, set when install() runs.
+  // ganymede.params (#456): the CDPK_PARAMS binding, set when install() runs.
   params: () => paramsText,
-  // jupyter.version and jupyter.runtime (#531): bindings, set when install()
+  // ganymede.version and ganymede.runtime (#531): bindings, set when install()
   // runs. workerd can't tell its own version from inside.
   version: () => versionText,
   runtime: () => ({ name: "workerd", version: "" }),
@@ -168,7 +168,7 @@ function install(env) {
         typeof bundle?.then === "function" ? { "text/plain": inspect(value, { colors: false, depth: 2 }) } : bundle,
       );
     },
-    // jupyter.signal (#418, #421): a new one as each cell starts; the host
+    // ganymede.signal (#418, #421): a new one as each cell starts; the host
     // aborts the running ones on interrupt.
     startCell: jupyter.startCell,
     abortSignal: jupyter.abortSignal,

@@ -8,7 +8,7 @@ export type HostErrorCode = "unavailable" | "denied" | "cancelled" | "timeout" |
 
 /**
  * A failed host call. Branch on `code`. In a cell the class is
- * `jupyter.HostError` (also `ganymede.HostError`), for `instanceof`.
+ * `ganymede.HostError` (also `ganymede.HostError`), for `instanceof`.
  *
  * A failed host call: `unavailable` (no such method), `denied` (not
  * granted to this notebook), `cancelled` (its signal aborted), `timeout`,
@@ -23,7 +23,7 @@ export class HostError extends Error {
 
 /** Options for a host call. */
 export interface HostCallOptions {
-  /** Aborting it cancels the call. Default `jupyter.signal`. */
+  /** Aborting it cancels the call. Default `ganymede.signal`. */
   signal?: AbortSignal;
 }
 
@@ -63,7 +63,7 @@ export interface NotebookSearch {
   truncated: boolean;
 }
 
-/** The Ganymede server that runs this kernel, from `jupyter.host()`. */
+/** The Ganymede server that runs this kernel, from `ganymede.host()`. */
 export interface Host {
   /** The host API's protocol version. */
   readonly protocol: number;
@@ -79,7 +79,7 @@ export interface Host {
    * @param method The method, such as `"notebooks.run"`.
    * @example
    * ```ts
-   * const host = await jupyter.host();
+   * const host = await ganymede.host();
    * host?.has("notebooks.run"); // false unless the notebook is granted runs
    * ```
    */
@@ -95,7 +95,7 @@ export interface Host {
    * @throws {HostError} The call failed; `code` says why.
    * @example
    * ```ts
-   * const host = await jupyter.host();
+   * const host = await ganymede.host();
    * const { notebook } = await host!.call("notebooks.read", { path: "journal/a.ipynb" });
    * notebook.cells.length;
    * ```
@@ -118,7 +118,7 @@ export interface HostNotebooks {
    * @throws {HostError} `denied` when the grant doesn't reach `dir`.
    * @example
    * ```ts
-   * const host = await jupyter.host();
+   * const host = await ganymede.host();
    * const entries = await host!.notebooks.list({ dir: "journal" });
    * entries.filter((e) => e.type === "notebook").map((e) => e.title ?? e.path);
    * ```
@@ -134,7 +134,7 @@ export interface HostNotebooks {
    * @throws {HostError} `denied` when the grant doesn't reach `path`.
    * @example
    * ```ts
-   * const host = await jupyter.host();
+   * const host = await ganymede.host();
    * const { notebook } = await host!.notebooks.read({ path: "journal/a.ipynb" });
    * notebook.cells.length;
    * ```
@@ -150,7 +150,7 @@ export interface HostNotebooks {
    * @returns The matches, how many there are in all, and whether `limit` cut them.
    * @example
    * ```ts
-   * const host = await jupyter.host();
+   * const host = await ganymede.host();
    * const { hits } = await host!.notebooks.search({ query: "weekday drop", dir: "journal" });
    * hits.map((h) => `${h.path}: ${h.excerpt}`);
    * ```
@@ -167,7 +167,7 @@ export interface HostNotebooks {
    * @param options `signal` cancels the call.
    * @example
    * ```ts
-   * const host = await jupyter.host();
+   * const host = await ganymede.host();
    * const results = await host!.notebooks.results({ path: "journal/fremont.ipynb" });
    * ```
    */
@@ -181,7 +181,7 @@ export interface HostNotebooks {
    * @param options `signal` cancels the run.
    * @example
    * ```ts
-   * const host = await jupyter.host();
+   * const host = await ganymede.host();
    * const run = await host!.notebooks.run({ path: "journal/fremont.ipynb", params: { counter: "2nd Ave" } });
    * ```
    */
@@ -197,7 +197,7 @@ export interface HostSelf {
    * @param options `signal` cancels the call.
    * @example
    * ```ts
-   * const host = await jupyter.host();
+   * const host = await ganymede.host();
    * await host!.self.add({ cell_type: "markdown", source: "## Index" });
    * ```
    */
@@ -209,7 +209,7 @@ export interface HostSelf {
    * @param options `signal` cancels the call.
    * @example
    * ```ts
-   * const host = await jupyter.host();
+   * const host = await ganymede.host();
    * const { notebook, hashes } = await host!.notebooks.read({ path: host!.notebook! });
    * const id = notebook.cells[0].id;
    * await host!.self.edit({ id, source: "# New title", source_hash: hashes[id] });
@@ -223,7 +223,7 @@ export interface HostSelf {
    * @param options `signal` cancels the call.
    * @example
    * ```ts
-   * const host = await jupyter.host();
+   * const host = await ganymede.host();
    * const { notebook, hashes } = await host!.notebooks.read({ path: host!.notebook! });
    * const id = notebook.cells.at(-1).id;
    * await host!.self.delete({ id, source_hash: hashes[id] });
@@ -232,7 +232,7 @@ export interface HostSelf {
   delete(params?: HostParams, options?: HostCallOptions): Promise<any>;
 }
 
-/** Options for `jupyter.host()`. */
+/** Options for `ganymede.host()`. */
 export interface HostOptions {
   /**
    * How long to wait for a server that hasn't opened the comm, in ms.

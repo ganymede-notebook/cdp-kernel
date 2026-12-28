@@ -42,9 +42,9 @@ export interface BrowserTargetOptions {
   /**
    * Specifiers, as written, mapped to URLs the page serves (resolved
    * against `base`), which win over `cdn`: a cell's imports and the
-   * libraries `jupyter.chart` and `jupyter.sql` import load from there.
+   * libraries `ganymede.chart` and `ganymede.sql` import load from there.
    * Mapping `CHART_MODULES` makes charts draw offline, and mapping
-   * `SQL_MODULES` does the same for `jupyter.sql`.
+   * `SQL_MODULES` does the same for `ganymede.sql`.
    */
   modules?: { readonly [specifier: string]: string };
   /**
@@ -54,7 +54,7 @@ export interface BrowserTargetOptions {
    */
   preload?: string[];
   /**
-   * The run's parameters, which cells read as `jupyter.params` (#456). The
+   * The run's parameters, which cells read as `ganymede.params` (#456). The
    * other targets read them from `GANYMEDE_PARAMS`.
    */
   params?: { [name: string]: unknown };
@@ -97,7 +97,7 @@ export class BrowserTarget implements KernelTarget {
   #nextId = 0;
   /** Counts interrupt() calls: a call that saw one start during it was interrupted (#417). */
   #interrupts = 0;
-  /** Cells running: a comm handler that starts with none gets its own jupyter.signal (#421). */
+  /** Cells running: a comm handler that starts with none gets its own ganymede.signal (#421). */
   #cells = 0;
   #stopNote: string | undefined;
   #stopReason: ExitReason | undefined;
@@ -238,7 +238,7 @@ export class BrowserTarget implements KernelTarget {
    * A cell that's waiting on something leaves the Worker free: it answers a
    * ping, and the cell is abandoned with its state intact; host requests
    * in flight are cancelled on the page, and reject in the Worker with an
-   * AbortError (#388), and jupyter.signal is aborted (#418). A busy cell
+   * AbortError (#388), and ganymede.signal is aborted (#418). A busy cell
    * can't be reached, so the Worker is
    * terminated, and a new one starts on the next cell.
    */

@@ -6,8 +6,8 @@ outline: [2, 4]
 
 # Widgets and comms reference
 
-The widget model that `jupyter.widget(options)` returns, and the comm
-API under `jupyter.comm`, with their arguments, return values and an
+The widget model that `ganymede.widget(options)` returns, and the comm
+API under `ganymede.comm`, with their arguments, return values and an
 example. [Widgets and comms](widgets.md) explains them with a full
 walk-through, including the view module. Examples that can run on their
 own show the output they produced; widgets run on the page.
@@ -40,9 +40,9 @@ frontend extension that registered a target.
 
 | Member | What it does |
 | --- | --- |
-| [`jupyter.comm.open(targetName, data?, options?)`](#jupyter-comm-open-targetname-data-options) | Open a comm to a target the frontend registered. |
-| [`jupyter.comm.registerTarget(targetName, handler)`](#jupyter-comm-registertarget-targetname-handler) | Accept comms the frontend opens on `targetName`. |
-| [`jupyter.comm.unregisterTarget(targetName)`](#jupyter-comm-unregistertarget-targetname) | Stop accepting new comms on `targetName`. |
+| [`ganymede.comm.open(targetName, data?, options?)`](#ganymede-comm-open-targetname-data-options) | Open a comm to a target the frontend registered. |
+| [`ganymede.comm.registerTarget(targetName, handler)`](#ganymede-comm-registertarget-targetname-handler) | Accept comms the frontend opens on `targetName`. |
+| [`ganymede.comm.unregisterTarget(targetName)`](#ganymede-comm-unregistertarget-targetname) | Stop accepting new comms on `targetName`. |
 | [`comm.send(data?, options?)`](#comm-send-data-options) | Send a message to the frontend's end. |
 | [`comm.close(data?, options?)`](#comm-close-data-options) | Close the comm and tell the frontend. |
 | [`comm.onMsg(handler)`](#comm-onmsg-handler) | Handle messages from the frontend's end. |
@@ -50,11 +50,11 @@ frontend extension that registered a target.
 
 ## Widget model
 
-An [anywidget](https://anywidget.dev) model, from `jupyter.widget`, synced with its frontend
+An [anywidget](https://anywidget.dev) model, from `ganymede.widget`, synced with its frontend
 views. Display it to show a view; display it again for a second view of
 the same model.
 
-`jupyter.widget(options)` returns it; see the [`jupyter` reference](jupyter-reference.md#jupyter-widget-options).
+`ganymede.widget(options)` returns it; see the [`ganymede` reference](ganymede-reference.md#ganymede-widget-options).
 
 ### State
 
@@ -75,7 +75,7 @@ The current value of a state key.
 **Returns** `unknown`: Its value, or `undefined`.
 
 ```ts cell
-const w = jupyter.widget({ esm: "export default {}", state: { count: 0 } });
+const w = ganymede.widget({ esm: "export default {}", state: { count: 0 } });
 w.get("count"); // 0
 ```
 
@@ -97,13 +97,13 @@ changes the local state only.
 | `changes` | `WidgetState` | no | Several keys and their new values, instead of `key` and `value`. |
 
 ```ts
-const w = jupyter.widget({ esm: "export default {}", state: { count: 0, label: "" } });
+const w = ganymede.widget({ esm: "export default {}", state: { count: 0, label: "" } });
 w.set("count", 1);
 w.set({ count: 2, label: "two" });
 ```
 
 ```ts cell
-const progress = jupyter.widget({
+const progress = ganymede.widget({
   esm: `export default {
     render({ model, el }) {
       el.innerHTML =
@@ -128,7 +128,7 @@ const progress = jupyter.widget({
   `,
   state: { value: 0, message: "Starting" },
 });
-await jupyter.display(progress);
+await ganymede.display(progress);
 
 const files = ["january.csv", "february.csv", "march.csv", "april.csv", "may.csv"];
 for (const [i, file] of files.entries()) {
@@ -150,7 +150,7 @@ The full state, as the frontend sees it: [anywidget](https://anywidget.dev)'s mo
 **Returns** `WidgetState`: Every state key and its value.
 
 ```ts cell
-const w = jupyter.widget({ esm: "export default {}", state: { count: 0 } });
+const w = ganymede.widget({ esm: "export default {}", state: { count: 0 } });
 w.fullState(); // { _model_name: "AnyModel", _model_module: "anywidget", ..., count: 0 }
 ```
 
@@ -176,13 +176,13 @@ changed keys; `msg:custom` gets a view's `model.send` content.
 | `listener` | depends on the overload: see the signatures | yes | Called for each event; may be async. |
 
 ```ts
-const w = jupyter.widget({ esm: "export default {}", state: { count: 0 } });
+const w = ganymede.widget({ esm: "export default {}", state: { count: 0 } });
 w.on("change:count", (value, previous) => console.log(previous, "->", value));
 w.on("msg:custom", (content) => console.log("view sent", content));
 ```
 
 ```ts cell
-const temperature = jupyter.widget({
+const temperature = ganymede.widget({
   esm: `export default {
     render({ model, el }) {
       const slider = document.createElement("input");
@@ -230,7 +230,7 @@ Remove a listener added with `on`.
 | `listener` | `(...args: never[]) => unknown` | yes | The same function. |
 
 ```ts
-const w = jupyter.widget({ esm: "export default {}", state: { count: 0 } });
+const w = ganymede.widget({ esm: "export default {}", state: { count: 0 } });
 const log = (value: unknown) => console.log(value);
 w.on("change:count", log);
 w.off("change:count", log);
@@ -254,12 +254,12 @@ Send a custom message to every view's `model.on("msg:custom", ...)`.
 | `buffers` | `Uint8Array[]` | no | Binary buffers. Default `[]`. |
 
 ```ts
-const w = jupyter.widget({ esm: "export default {}" });
+const w = ganymede.widget({ esm: "export default {}" });
 w.send({ type: "reset" });
 ```
 
 ```ts cell
-const dice = jupyter.widget({
+const dice = ganymede.widget({
   esm: `export default {
     render({ model, el }) {
       const button = document.createElement("button");
@@ -301,7 +301,7 @@ close(): void;
 Close the model. Its views stop syncing.
 
 ```ts
-const w = jupyter.widget({ esm: "export default {}" });
+const w = ganymede.widget({ esm: "export default {}" });
 w.close();
 ```
 
@@ -314,13 +314,13 @@ w.close();
 
 ## Comms
 
-`jupyter.comm` opens comms and accepts the ones the frontend opens; each is a `Comm` object.
+`ganymede.comm` opens comms and accepts the ones the frontend opens; each is a `Comm` object.
 
-### `jupyter.comm`
+### `ganymede.comm`
 
-`jupyter.comm`: open comms, and accept comms the frontend opens.
+`ganymede.comm`: open comms, and accept comms the frontend opens.
 
-#### `jupyter.comm.open(targetName, data?, options?)`
+#### `ganymede.comm.open(targetName, data?, options?)`
 
 ```ts
 open(targetName: string, data?: { [key: string]: unknown }, options?: CommSendOptions): Comm;
@@ -337,11 +337,11 @@ Open a comm to a target the frontend registered.
 **Returns** `Comm`: The kernel's end of the comm.
 
 ```ts
-const comm = jupyter.comm.open("my.target", { hello: 1 });
+const comm = ganymede.comm.open("my.target", { hello: 1 });
 comm.onMsg((m) => console.log(m.data));
 ```
 
-#### `jupyter.comm.registerTarget(targetName, handler)`
+#### `ganymede.comm.registerTarget(targetName, handler)`
 
 ```ts
 registerTarget(targetName: string, handler: (comm: Comm, msg: CommMessage) => void | Promise<void>): void;
@@ -356,10 +356,10 @@ name again replaces the handler.
 | `handler` | `(comm: Comm, msg: CommMessage) => void \| Promise<void>` | yes | Called with the new comm and its open message. |
 
 ```ts
-jupyter.comm.registerTarget("echo", (comm) => comm.onMsg((m) => comm.send(m.data)));
+ganymede.comm.registerTarget("echo", (comm) => comm.onMsg((m) => comm.send(m.data)));
 ```
 
-#### `jupyter.comm.unregisterTarget(targetName)`
+#### `ganymede.comm.unregisterTarget(targetName)`
 
 ```ts
 unregisterTarget(targetName: string): void;
@@ -372,12 +372,12 @@ Stop accepting new comms on `targetName`. Comms already open stay open.
 | `targetName` | `string` | yes | The target to remove. |
 
 ```ts
-jupyter.comm.unregisterTarget("echo");
+ganymede.comm.unregisterTarget("echo");
 ```
 
 ### `Comm` object {#comm}
 
-One end of a Jupyter comm channel, from `jupyter.comm.open` or a target handler.
+One end of a Jupyter comm channel, from `ganymede.comm.open` or a target handler.
 
 #### `comm.send(data?, options?)`
 
@@ -393,7 +393,7 @@ Send a message to the frontend's end. Does nothing once closed.
 | `options` | `CommSendOptions` | no | Metadata and binary buffers. |
 
 ```ts
-const comm = jupyter.comm.open("my.target");
+const comm = ganymede.comm.open("my.target");
 comm.send({ ping: true }, { buffers: [new Uint8Array([1, 2, 3])] });
 ```
 
@@ -412,7 +412,7 @@ right away, without being awaited. Does nothing once closed.
 | `options` | `CommSendOptions` | no | Metadata and binary buffers. |
 
 ```ts
-const comm = jupyter.comm.open("my.target");
+const comm = ganymede.comm.open("my.target");
 comm.close({ reason: "done" });
 ```
 
@@ -430,7 +430,7 @@ its output goes to the notebook, and an exception shows on stderr.
 | `handler` | `(msg: CommMessage) => void \| Promise<void>` | yes | Called with each message; may be async. |
 
 ```ts
-const comm = jupyter.comm.open("my.target");
+const comm = ganymede.comm.open("my.target");
 comm.onMsg(({ data, buffers }) => console.log(data, buffers.length));
 ```
 
@@ -447,7 +447,7 @@ Handle the comm closing, from either end.
 | `handler` | `(msg: CommMessage) => void \| Promise<void>` | yes | Called with the close message; may be async. |
 
 ```ts
-const comm = jupyter.comm.open("my.target");
+const comm = ganymede.comm.open("my.target");
 comm.onClose(() => console.log("closed"));
 ```
 
@@ -463,7 +463,7 @@ comm.onClose(() => console.log("closed"));
 
 ### `WidgetOptions`
 
-Options for `jupyter.widget`.
+Options for `ganymede.widget`.
 
 | Property | Type | Required | Description |
 | --- | --- | --- | --- |

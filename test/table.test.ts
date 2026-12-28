@@ -188,6 +188,6 @@ test("Polars: slice for rows past the head", () => {
 });
 
 test("unknown values are refused", () => {
-  assert.throws(() => tableSource(42), /jupyter.table takes/);
+  assert.throws(() => tableSource(42), /ganymede.table takes/);
   assert.throws(() => tableSource({}), TypeError);
 });

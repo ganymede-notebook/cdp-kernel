@@ -67,7 +67,7 @@ export class BunTarget implements KernelTarget {
   #messages: Promise<void> = Promise.resolve();
   /** Counts interrupt() calls: a call that saw one start during it was interrupted (#417). */
   #interrupts = 0;
-  /** Cells running: a comm handler that starts with none gets its own jupyter.signal (#421). */
+  /** Cells running: a comm handler that starts with none gets its own ganymede.signal (#421). */
   #cells = 0;
   #stopNote: string | undefined;
   #stopReason: ExitReason | undefined;
@@ -87,7 +87,7 @@ export class BunTarget implements KernelTarget {
     const bootstrap = join(await runtimeDir(new URL("../runtime/", import.meta.url).href), "bootstrap.mjs");
     const { cmd, args } = bunLaunchCommand(bootstrap, options.executable);
     const env: Record<string, string | undefined> = { ...process.env, FORCE_COLOR: "1" };
-    env.CDPK_VERSION = VERSION; // jupyter.version (#531)
+    env.CDPK_VERSION = VERSION; // ganymede.version (#531)
     delete env.NO_COLOR;
     const child = spawn(cmd, args, { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe", "pipe"], env });
     killOnExit(child);
@@ -219,7 +219,7 @@ export class BunTarget implements KernelTarget {
    * There's no terminateExecution, but a cell that's waiting on a promise
    * leaves the event loop free: the target answers a ping, and the cell is
    * abandoned with the session intact, like terminateExecution on an idle
-   * isolate (its pending work still runs, and jupyter.signal tells it to
+   * isolate (its pending work still runs, and ganymede.signal tells it to
    * stop: #418). A busy cell can't be reached, so
    * the process is stopped and restarts on the next cell, losing its state.
    */
@@ -311,7 +311,7 @@ export class BunTarget implements KernelTarget {
   }
 
   replyInput(value: string | null, interrupted = false): void {
-    // `cell`: an interrupted prompt aborts a cell's jupyter.signal only if one runs (#421).
+    // `cell`: an interrupted prompt aborts a cell's ganymede.signal only if one runs (#421).
     this.#child.stdin?.write(JSON.stringify({ value, interrupted, cell: this.#cells > 0 }) + "\n");
   }
 

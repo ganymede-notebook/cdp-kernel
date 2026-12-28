@@ -1,14 +1,14 @@
 # Known gaps
 
-- Widgets are [anywidget](https://github.com/manzt/anywidget)-style (`jupyter.widget`). The classic ipywidgets
+- Widgets are [anywidget](https://github.com/manzt/anywidget)-style (`ganymede.widget`). The classic ipywidgets
   controls are Python classes, so they're not available as such.
-  [`jupyter.controls`](widgets.md#ready-made-controls) covers the common
+  [`ganymede.controls`](widgets.md#ready-made-controls) covers the common
   ones: `slider` (like `IntSlider`, `FloatSlider` and `FloatLogSlider`),
   `dropdown` (`Dropdown`), `checkbox` (`Checkbox`), `color`
   (`ColorPicker`), `text` (`Text`), and `interact` (`interact`). Not
   covered: layout boxes (`HBox`, `VBox`), the `Output` widget, `Button`,
   date and file pickers, `jslink`, `interactive_output`, and `Layout` and
-  `Style` objects. Write those as a [`jupyter.widget`](widgets.md).
+  `Style` objects. Write those as a [`ganymede.widget`](widgets.md).
   `interact` also differs from ipywidgets':
   - it takes controls you made, not abbreviations that build widgets
     (`interact(f, x=10)`, `x=(0, 10)`, `x=['a', 'b']`);
@@ -35,7 +35,7 @@
     packages aren't fetched for it);
   - on Deno, `node:` imports are untyped, and on the `--deno-compat` Node
     kernel, `Deno` is untyped;
-  - a kernel run from JSR doesn't type `jupyter`.
+  - a kernel run from JSR doesn't type `ganymede`.
 
   Where the runtime answers alone on Bun and workerd, a getter on
   the path is reported but not called, and completion works only on a
@@ -96,7 +96,7 @@
   are `undefined` rather than throwing a clear error
   ([#172](https://github.com/ganymede-notebook/cdp-kernel/issues/172)), and
   `Deno.version.deno` is `"0.0.0-cdp-kernel"`.
-  [Notebooks written for Deno](jupyter-api.md#notebooks-written-for-deno)
+  [Notebooks written for Deno](ganymede-api.md#notebooks-written-for-deno)
   lists what's there.
 - On Bun:
   - Interrupting a busy cell restarts Bun and loses state. An awaiting cell
@@ -113,7 +113,7 @@
     Workers, there is no per-request CPU or duration limit, and
     `ctx.waitUntil` isn't available in a cell.
   - No `prompt()` or `confirm()` answers: `prompt()` returns `null` and
-    `confirm()` returns `false`, as without a stdin channel. `jupyter.image(path)` can't read files; pass the bytes.
+    `confirm()` returns `false`, as without a stdin channel. `ganymede.image(path)` can't read files; pass the bytes.
   - Each imported module is bundled with its dependencies. Two imports that
     share a dependency each get their own copy.
   - Interrupting a busy cell restarts workerd and loses state.

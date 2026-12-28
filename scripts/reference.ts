@@ -1,4 +1,4 @@
-// Generates the API reference pages (docs/jupyter-reference.md,
+// Generates the API reference pages (docs/ganymede-reference.md,
 // docs/widgets-reference.md) from the TSDoc on the types notebooks see
 // (ganymede#596). The doc comments are the source: editors show the same
 // text on hover. `node scripts/reference.ts --write` rewrites the pages;
@@ -28,7 +28,7 @@ interface Section {
   /** The interface whose members are documented. */
   iface: string;
   file: string;
-  /** How a member is named in headings: `jupyter.`, `widget.` */
+  /** How a member is named in headings: `ganymede.`, `widget.` */
   prefix: string;
   heading: string;
   /** A heading id other than the heading's slug, kept when a heading is reworded. */
@@ -71,7 +71,7 @@ interface Page {
   /**
    * The index at the top, split into tables by topic. A member belongs to
    * the first group with a name that is its own or a prefix of it
-   * (`jupyter.sql` takes `jupyter.sql.query`), and the tables list members
+   * (`ganymede.sql` takes `ganymede.sql.query`), and the tables list members
    * in the order of `members`. Without groups, one table in page order.
    */
   groups?: { title: string; members: string[] }[];
@@ -102,37 +102,37 @@ const GLOBALS = "src/globals.ts";
 
 export const pages: Page[] = [
   {
-    file: "docs/jupyter-reference.md",
-    title: "`jupyter` reference",
-    intro: `Every member of the \`jupyter\` global and the \`prompt\` and \`confirm\`
+    file: "docs/ganymede-reference.md",
+    title: "`ganymede` reference",
+    intro: `Every member of the \`ganymede\` global and the \`prompt\` and \`confirm\`
 globals, with their arguments, return values and an example. Examples
 that can run on their own show the output they produced. [The
-\`jupyter\` namespace](jupyter-api.md) explains the members with longer
+\`ganymede\` object](ganymede-api.md) explains the members with longer
 examples. Widgets and comms are in the [widgets
 reference](widgets-reference.md).`,
-    notebook: "public/notebooks/jupyter-reference.ipynb",
+    notebook: "public/notebooks/ganymede-reference.ipynb",
     sections: [
-      { iface: "GanymedeNamespace", file: DISPLAY, prefix: "jupyter.", heading: "jupyter" },
+      { iface: "GanymedeNamespace", file: DISPLAY, prefix: "ganymede.", heading: "ganymede" },
       {
         iface: "Sql",
         file: SQL,
-        prefix: "jupyter.sql.",
+        prefix: "ganymede.sql.",
         heading: "Sql",
-        intro: "Methods of [`jupyter.sql`](#jupyter-sql), beside the tag itself.",
+        intro: "Methods of [`ganymede.sql`](#ganymede-sql), beside the tag itself.",
       },
       {
         iface: "Controls",
         file: CONTROLS,
-        prefix: "jupyter.controls.",
+        prefix: "ganymede.controls.",
         heading: "Controls",
-        intro: "Methods of [`jupyter.controls`](#jupyter-controls), beside the namespace itself.",
+        intro: "Methods of [`ganymede.controls`](#ganymede-controls), beside the namespace itself.",
       },
       {
         iface: "Host",
         file: HOST,
         prefix: "host.",
         heading: "Host",
-        intro: "`await jupyter.host()` returns it; see [`jupyter.host`](#jupyter-host-options).",
+        intro: "`await ganymede.host()` returns it; see [`ganymede.host`](#ganymede-host-options).",
       },
       { iface: "HostNotebooks", file: HOST, prefix: "host.notebooks.", heading: "host.notebooks" },
       { iface: "HostSelf", file: HOST, prefix: "host.self.", heading: "host.self" },
@@ -157,19 +157,19 @@ reference](widgets-reference.md).`,
     groups: [
       {
         title: "Showing output",
-        members: ["jupyter.display", "jupyter.md", "jupyter.html", "jupyter.svg", "jupyter.tex", "jupyter.image", "jupyter.$display", "jupyter.format", "jupyter.broadcast"],
+        members: ["ganymede.display", "ganymede.md", "ganymede.html", "ganymede.svg", "ganymede.tex", "ganymede.image", "ganymede.$display", "ganymede.format", "ganymede.broadcast"],
       },
-      { title: "Data", members: ["jupyter.table", "jupyter.sql", "jupyter.chart"] },
-      { title: "Asking and interrupting", members: ["prompt", "confirm", "jupyter.signal", "jupyter.comm", "jupyter.widget", "jupyter.controls"] },
-      { title: "Notebooks as programs", members: ["jupyter.params", "jupyter.result", "jupyter.host", "jupyter.HostError", "host", "jupyter.device"] },
-      { title: "The kernel", members: ["jupyter.version", "jupyter.runtime"] },
+      { title: "Data", members: ["ganymede.table", "ganymede.sql", "ganymede.chart"] },
+      { title: "Asking and interrupting", members: ["prompt", "confirm", "ganymede.signal", "ganymede.comm", "ganymede.widget", "ganymede.controls"] },
+      { title: "Notebooks as programs", members: ["ganymede.params", "ganymede.result", "ganymede.host", "ganymede.HostError", "host", "ganymede.device"] },
+      { title: "The kernel", members: ["ganymede.version", "ganymede.runtime"] },
     ],
   },
   {
     file: "docs/widgets-reference.md",
     title: "Widgets and comms reference",
-    intro: `The widget model that \`jupyter.widget(options)\` returns, and the comm
-API under \`jupyter.comm\`, with their arguments, return values and an
+    intro: `The widget model that \`ganymede.widget(options)\` returns, and the comm
+API under \`ganymede.comm\`, with their arguments, return values and an
 example. [Widgets and comms](widgets.md) explains them with a full
 walk-through, including the view module. Examples that can run on their
 own show the output they produced; widgets run on the page.`,
@@ -187,7 +187,7 @@ frontend extension that registered a target.`,
         file: WIDGET,
         prefix: "widget.",
         heading: "Widget model",
-        intro: "`jupyter.widget(options)` returns it; see the [`jupyter` reference](jupyter-reference.md#jupyter-widget-options).",
+        intro: "`ganymede.widget(options)` returns it; see the [`ganymede` reference](ganymede-reference.md#ganymede-widget-options).",
         groups: [
           { heading: "State", intro: "The synced state, read and changed from the kernel.", members: ["get", "set", "fullState"] },
           { heading: "Events", intro: "State changes and custom messages from the views.", members: ["on", "off"] },
@@ -197,14 +197,14 @@ frontend extension that registered a target.`,
       },
       {
         part: "Comms",
-        intro: "`jupyter.comm` opens comms and accepts the ones the frontend opens; each is a `Comm` object.",
+        intro: "`ganymede.comm` opens comms and accepts the ones the frontend opens; each is a `Comm` object.",
       },
-      { iface: "CommApi", file: COMM, prefix: "jupyter.comm.", heading: "jupyter.comm" },
+      { iface: "CommApi", file: COMM, prefix: "ganymede.comm.", heading: "ganymede.comm" },
       { iface: "Comm", file: COMM, prefix: "comm.", heading: "`Comm` object", id: "comm" },
     ],
     groups: [
       { title: "[Widget model](#widget-model)", members: ["widget"] },
-      { title: "[Comms](#comms)", members: ["jupyter.comm", "comm"] },
+      { title: "[Comms](#comms)", members: ["ganymede.comm", "comm"] },
     ],
     types: [
       { name: "WidgetOptions", file: WIDGET },
@@ -532,8 +532,8 @@ function renderType(out: string[], name: string, sf: ts.SourceFile, r: Result) {
   out.push("| Property | Type | Required | Description |", "| --- | --- | --- | --- |");
   for (const m of decl.members) {
     const p = m as ts.PropertySignature;
-    // A computed key is the `$display` symbol, which cells reach as `jupyter.$display`.
-    const key = m.name?.getText(sf).replace(/^\[\$display\]$/, "[jupyter.$display]");
+    // A computed key is the `$display` symbol, which cells reach as `ganymede.$display`.
+    const key = m.name?.getText(sf).replace(/^\[\$display\]$/, "[ganymede.$display]");
     const desc = readDoc(m)?.summary;
     if (!desc) r.problems.push(`${name}.${key}: no doc comment`);
     const type = ts.isMethodSignature(m) ? `() => ${m.type?.getText(sf)}` : (p.type?.getText(sf) ?? "");

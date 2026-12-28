@@ -3,7 +3,7 @@
 // the ipywidgets model protocol (version 2.1.0) for anywidget's AnyModel,
 // whose frontend is the `anywidget` JupyterLab/Notebook/VS Code extension.
 //
-//   const counter = jupyter.widget({ esm, state: { count: 0 } });
+//   const counter = ganymede.widget({ esm, state: { count: 0 } });
 //   counter            // display it
 //   counter.get("count"); counter.set("count", 1);
 //   counter.on("change:count", (value, old) => ...);
@@ -183,7 +183,7 @@ export function createWidgetFactory(commApi, $display) {
   });
 
   return function widget({ esm, css, state = {} } = {}) {
-    if (typeof esm !== "string") throw new TypeError("jupyter.widget needs an `esm` module string");
+    if (typeof esm !== "string") throw new TypeError("ganymede.widget needs an `esm` module string");
     const initial = { ...state };
     const full = {
       ...ANYWIDGET_MODEL,

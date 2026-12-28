@@ -265,7 +265,7 @@ export function createHandler(shim, evaluate = (code) => (0, eval)(code), option
       case "barrier":
         return { value: shim.barrier() };
       case "abort":
-        // After an interrupt: jupyter.signal (#418).
+        // After an interrupt: ganymede.signal (#418).
         shim.abortSignal?.(request.cell !== false);
         return {};
       default:

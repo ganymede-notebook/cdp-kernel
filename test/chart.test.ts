@@ -188,7 +188,7 @@ test("Plot: legend \"ramp\" or \"swatches\" picks the form; other scales' legend
   assert.match(swatches, /<rect x="0" y="0" width="10" height="10" fill="#111111"\/>/);
   assert.deepEqual(warnings, []);
   await show(chart(Plot, { symbol: { legend: true }, r: { legend: true }, marks: [] }));
-  assert.deepEqual(warnings, ["jupyter.chart draws only a color legend; the r, symbol legend is left out"]);
+  assert.deepEqual(warnings, ["ganymede.chart draws only a color legend; the r, symbol legend is left out"]);
 });
 
 test("the same continuous legend gives the same SVG", () => {

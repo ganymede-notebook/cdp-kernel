@@ -10,6 +10,6 @@ Ganymede release after 0.9.0:
 ganymede execute compare-packages.ipynb --grant run=package-stats.ipynb
 ```
 
-See [Other notebooks: `jupyter.host()`](jupyter-api.md#other-notebooks-jupyter-host).
+See [Other notebooks: `ganymede.host()`](ganymede-api.md#other-notebooks-ganymede-host).
 
 @[notebook](../examples/compare-packages.node.ipynb)

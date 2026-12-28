@@ -97,10 +97,10 @@ test("the widgets page keeps the anchors other pages link to", () => {
     "widget-send-content-buffers",
     "widget-close",
     "widget-fullstate",
-    "jupyter-comm",
-    "jupyter-comm-open-targetname-data-options",
-    "jupyter-comm-registertarget-targetname-handler",
-    "jupyter-comm-unregistertarget-targetname",
+    "ganymede-comm",
+    "ganymede-comm-open-targetname-data-options",
+    "ganymede-comm-registertarget-targetname-handler",
+    "ganymede-comm-unregistertarget-targetname",
     "comm",
     "comm-send-data-options",
     "comm-close-data-options",
@@ -252,8 +252,8 @@ test("npm pack includes only the reference pages and widget images from docs/ (g
   const unrelatedDocs = [
     "docs/install.md",
     "docs/widgets.md",
-    "docs/jupyter-api.md",
-    "docs/public/notebooks/jupyter-reference.ipynb",
+    "docs/ganymede-api.md",
+    "docs/public/notebooks/ganymede-reference.ipynb",
   ];
   for (const file of unrelatedDocs) {
     assert.ok(existsSync(join(work, ...file.split("/"))), `expected staged ${file}`);

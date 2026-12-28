@@ -280,7 +280,7 @@ function fromDuckDB(result, names) {
   };
 }
 
-/** A table's columns and rows, from any source `jupyter.table` takes. */
+/** A table's columns and rows, from any source `ganymede.table` takes. */
 export function tableSource(value, options = {}) {
   const names = Array.isArray(options.columns) ? options.columns.map(String) : undefined;
   if (isObject(value) && typeof value.toTableSource === "function") return value.toTableSource(names);
@@ -289,15 +289,15 @@ export function tableSource(value, options = {}) {
   if (isDuckDBResult(value)) return fromDuckDB(value, names);
   if (isDuckDBShaped(value)) {
     throw new TypeError(typeof value.currentRowCount === "number"
-        ? "jupyter.table: this DuckDB reader hasn't read all its rows; call readAll() first, or use runAndReadAll()"
-        : "jupyter.table: a DuckDB run() result reads its rows asynchronously; use runAndReadAll(), or jupyter.sql");
+        ? "ganymede.table: this DuckDB reader hasn't read all its rows; call readAll() first, or use runAndReadAll()"
+        : "ganymede.table: a DuckDB run() result reads its rows asynchronously; use runAndReadAll(), or ganymede.sql");
   }
   if (Array.isArray(value)) {
     const first = value.find((row) => row !== null && row !== undefined);
     return Array.isArray(first) ? fromArrays(value, names) : fromObjects(value, names);
   }
   throw new TypeError(
-    "jupyter.table takes an array of rows, an Arrow table, a Polars DataFrame or a DuckDB result",
+    "ganymede.table takes an array of rows, an Arrow table, a Polars DataFrame or a DuckDB result",
   );
 }
 
@@ -397,9 +397,9 @@ export function encodeRow(source, fields, row) {
 
 /**
  * Keeps a cut table in `bundle` for paging (table-paging.mjs) and names it
- * as `ganymede.page`. The jupyter namespace calls this as it sends an
+ * as `ganymede.page`. The ganymede object calls this as it sends an
  * output, so a table that is built but never shown (the debugger's
- * variable viewer, an unshown `jupyter.table()`) takes no slot. `key` (a
+ * variable viewer, an unshown `ganymede.table()`) takes no slot. `key` (a
  * display id) keeps one id for every update of a display.
  */
 export function pageTable(bundle, pager, key) {
@@ -417,7 +417,7 @@ export function pageTable(bundle, pager, key) {
  */
 export function tableBundle(source, options = {}) {
   const requested = options.limit ?? DEFAULT_LIMIT;
-  if (!Number.isInteger(requested) || requested < 0) throw new TypeError("jupyter.table: limit must be a whole number");
+  if (!Number.isInteger(requested) || requested < 0) throw new TypeError("ganymede.table: limit must be a whole number");
   const limit = Math.min(requested, MAX_LIMIT);
   const title = typeof options.title === "string" && options.title !== "" ? options.title : undefined;
   const total = source.total;

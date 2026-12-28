@@ -22,7 +22,7 @@ page covers what differs.
 | [Debugger](debugger.md) | yes | no | no |
 | Variable inspector | yes (with read-only eval) | yes (read-only) | yes (read-only) |
 | `prompt()`, `confirm()` | yes | yes | no: return `null` / `false` |
-| `jupyter.image(path)` | yes | yes | no file system: pass bytes |
+| `ganymede.image(path)` | yes | yes | no file system: pass bytes |
 | Interrupt a waiting cell | keeps state | keeps state | keeps state |
 | Interrupt a busy cell (`while (true) {}`) | keeps state | restarts, state lost | restarts, state lost |
 | Packages with native add-ons | yes | yes | no |
@@ -41,7 +41,7 @@ On Deno, `Deno.jupyter` is available alongside `jupyter`, and a
 `deno.json` at or above the notebook is used as `deno jupyter` uses it
 ([Deno projects](notebooks.md#deno-projects)). To run a Deno notebook on
 Node instead, use `cdp-node-deno`; [Notebooks written for
-Deno](jupyter-api.md#notebooks-written-for-deno) covers what it supports.
+Deno](ganymede-api.md#notebooks-written-for-deno) covers what it supports.
 
 ## Bun
 
@@ -145,7 +145,7 @@ workerd 2026-10-15.
 - **Launch to first cell reply** adds starting the target and running a
   cell. It's what you wait for after opening a notebook or restarting.
 - **Trivial cell** (`1`) and **`display` cell** (`await
-  jupyter.display(...)`) are round trips from sending the cell to the
+  ganymede.display(...)`) are round trips from sending the cell to the
   kernel going idle.
 - **First `npm:` import** is the first import of `npm:is-odd` in a kernel,
   with the package already downloaded.

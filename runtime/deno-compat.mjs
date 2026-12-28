@@ -101,7 +101,7 @@ const writeFlag = (options) => (options?.append ? "a" : options?.createNew ? "wx
 const OS_NAMES = { darwin: "darwin", linux: "linux", win32: "windows", freebsd: "freebsd" };
 const ARCH_NAMES = { arm64: "aarch64", x64: "x86_64" };
 
-const MEMBERS_DOC = "https://cdp-kernel.org/docs/jupyter-api#notebooks-written-for-deno";
+const MEMBERS_DOC = "https://cdp-kernel.org/docs/ganymede-api#notebooks-written-for-deno";
 
 /**
  * Adds the cause to V8's "Deno.serve is not a function" when `shim` lacks

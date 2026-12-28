@@ -8,9 +8,9 @@ export interface EvaluatorShim {
   inspectPath(path: string, detail: number): string | null;
   /** Resolves a dotted path without running getters; see introspect.mjs. */
   resolvePath?(path: string): import("./introspect.mjs").Resolved;
-  /** A new jupyter.signal, as a cell starts (#421). */
+  /** A new ganymede.signal, as a cell starts (#421). */
   startCell?(): void;
-  /** Aborts the running cell's and comm handlers' jupyter.signal, after an interrupt (#418). */
+  /** Aborts the running cell's and comm handlers' ganymede.signal, after an interrupt (#418). */
   abortSignal?(cellRunning?: boolean): void;
   /** Synchronously formats a value's rich MIME bundle as JSON (#559). */
   richBundle?(value: unknown): string;

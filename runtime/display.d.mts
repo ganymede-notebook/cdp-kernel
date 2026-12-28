@@ -12,7 +12,7 @@ export type { CommApi, Host, HostCallOptions, HostError, HostErrorCode, HostNote
 /**
  * The symbol a class implements to choose how its instances appear. At
  * runtime it is `Symbol.for("Jupyter.display")`, so a library can use that
- * form without the `jupyter` global.
+ * form without the `ganymede` global.
  */
 export const $display: unique symbol;
 
@@ -43,7 +43,7 @@ export const RESULT_MIME: "application/vnd.ganymede.result+json";
 /** A JSON value, as `JSON.parse` returns it. */
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
-/** Options for `jupyter.table`. */
+/** Options for `ganymede.table`. */
 export interface TableOptions {
   /** Rows to embed: default 1,000, at most 10,000, and never past 1 MB of JSON. */
   limit?: number;
@@ -53,7 +53,7 @@ export interface TableOptions {
   title?: string;
 }
 
-/** Options for `jupyter.chart` with a Vega-Lite or Vega spec. */
+/** Options for `ganymede.chart` with a Vega-Lite or Vega spec. */
 export interface ChartOptions {
   /**
    * Also keep the spec under its Vega MIME type, for a frontend that
@@ -62,7 +62,7 @@ export interface ChartOptions {
   spec?: boolean;
 }
 
-/** Options for `jupyter.display`. */
+/** Options for `ganymede.display`. */
 export interface DisplayOptions {
   /**
    * Send a plain object as the MIME bundle itself instead of formatting
@@ -79,21 +79,21 @@ export interface DisplayOptions {
   display_id?: string;
 }
 
-/** A value that renders as rich output: it has a `[jupyter.$display]` method. */
+/** A value that renders as rich output: it has a `[ganymede.$display]` method. */
 export interface Displayable {
   /** Returns the value's MIME bundle, or a promise of one. */
   [$display]: () => MediaBundle | Promise<MediaBundle>;
 }
 
 /**
- * `jupyter.tex`: a tagged template, or a plain call with one string of TeX
+ * `ganymede.tex`: a tagged template, or a plain call with one string of TeX
  * or one value with a `toTeX()` method. `inline` takes the same forms.
  */
 export interface TexTemplate {
   (strings: TemplateStringsArray, ...values: unknown[]): Displayable;
   (tex: string | { toTeX(): string }): Displayable;
   /**
-   * The same as `jupyter.tex`, but wraps the TeX in `$...$`, for math in
+   * The same as `ganymede.tex`, but wraps the TeX in `$...$`, for math in
    * a line of text, instead of `$$...$$`.
    */
   inline: {
@@ -103,7 +103,7 @@ export interface TexTemplate {
 }
 
 /**
- * The `jupyter` global, also named `ganymede`: how values appear in the
+ * The `ganymede` global, also named `jupyter`: how values appear in the
  * notebook. The same object as `Deno.jupyter` in `deno jupyter`.
  */
 export interface GanymedeNamespace {
@@ -111,7 +111,7 @@ export interface GanymedeNamespace {
    * Show a value now, in the middle of a cell, or replace one shown
    * earlier. The value can be anything a cell could end with: a template
    * from `md`, `html` or `svg`, an image, a widget, an object with a
-   * `[jupyter.$display]` method, or a plain value, shown as text.
+   * `[ganymede.$display]` method, or a plain value, shown as text.
    *
    * @param obj The value to show.
    * @param options `display_id` and `update` to replace an earlier output;
@@ -120,23 +120,23 @@ export interface GanymedeNamespace {
    *   still appears, but later output in the cell can appear before it.
    * @example
    * ```ts cell
-   * const bar = (pct: number) => jupyter.html`<progress value="${pct}" max="100"></progress>`;
-   * await jupyter.display(bar(0), { display_id: "download" });
+   * const bar = (pct: number) => ganymede.html`<progress value="${pct}" max="100"></progress>`;
+   * await ganymede.display(bar(0), { display_id: "download" });
    * for (let pct = 25; pct <= 100; pct += 25) {
    *   await new Promise((resolve) => setTimeout(resolve, 500));
-   *   await jupyter.display(bar(pct), { display_id: "download", update: true });
+   *   await ganymede.display(bar(pct), { display_id: "download", update: true });
    * }
    * ```
    * @example
    * ```ts cell
    * // A MIME bundle sent as is: JupyterLab renders it as a JSON tree.
    * const user = { name: "Ada", active: true };
-   * await jupyter.display(
+   * await ganymede.display(
    *   { "application/json": user, "text/plain": JSON.stringify(user) },
    *   { raw: true },
    * );
    * ```
-   * @see jupyter-api.md#showing-output-with-display
+   * @see ganymede-api.md#showing-output-with-display
    */
   display(obj: unknown, options?: DisplayOptions): Promise<void>;
   /**
@@ -149,11 +149,11 @@ export interface GanymedeNamespace {
    * ```ts cell
    * const scores = { Ada: 92, Grace: 88 };
    * const rows = Object.entries(scores).map(([n, s]) => `| ${n} | ${s} |`).join("\n");
-   * jupyter.md`| Name | Score |
+   * ganymede.md`| Name | Score |
    * | --- | --- |
    * ${rows}`;
    * ```
-   * @see jupyter-api.md#markdown
+   * @see ganymede-api.md#markdown
    */
   md(strings: TemplateStringsArray, ...values: unknown[]): Displayable;
   /**
@@ -166,9 +166,9 @@ export interface GanymedeNamespace {
    * ```ts cell
    * const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
    * const comment = "<script>alert(1)</script>";
-   * jupyter.html`<p>${escape(comment)}</p>`;
+   * ganymede.html`<p>${escape(comment)}</p>`;
    * ```
-   * @see jupyter-api.md#html
+   * @see ganymede-api.md#html
    */
   html(strings: TemplateStringsArray, ...values: unknown[]): Displayable;
   /**
@@ -180,9 +180,9 @@ export interface GanymedeNamespace {
    * ```ts cell
    * const data = [4, 8, 15, 16];
    * const bars = data.map((v, i) => `<rect x="${i * 20}" y="${40 - v * 2}" width="16" height="${v * 2}"/>`).join("");
-   * jupyter.svg`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40">${bars}</svg>`;
+   * ganymede.svg`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40">${bars}</svg>`;
    * ```
-   * @see jupyter-api.md#svg
+   * @see ganymede-api.md#svg
    */
   svg(strings: TemplateStringsArray, ...values: unknown[]): Displayable;
   /**
@@ -194,15 +194,15 @@ export interface GanymedeNamespace {
    * not in `deno jupyter`.
    *
    * @returns A value that shows as `text/latex`, wrapped in `$$...$$`, with
-   *   the TeX source as `text/plain`. `jupyter.tex.inline` wraps in `$...$`.
+   *   the TeX source as `text/plain`. `ganymede.tex.inline` wraps in `$...$`.
    * @throws {TypeError} A plain call that is not given one string or one value
    *   with a `toTeX()` method.
    * @example
    * ```ts cell
    * const root = String.raw`\sqrt{b^2 - 4ac}`;
-   * jupyter.tex`x = \frac{-b \pm ${root}}{2a}`;
+   * ganymede.tex`x = \frac{-b \pm ${root}}{2a}`;
    * ```
-   * @see jupyter-api.md#math-tex
+   * @see ganymede-api.md#math-tex
    */
   tex: TexTemplate;
   /**
@@ -218,14 +218,14 @@ export interface GanymedeNamespace {
    *   bytes.
    * @example
    * ```ts
-   * jupyter.image("./chart.png");
+   * ganymede.image("./chart.png");
    * ```
    * @example
    * ```ts cell
    * const response = await fetch("https://www.python.org/static/img/python-logo.png");
-   * jupyter.image(new Uint8Array(await response.arrayBuffer()));
+   * ganymede.image(new Uint8Array(await response.arrayBuffer()));
    * ```
-   * @see jupyter-api.md#images
+   * @see ganymede-api.md#images
    */
   image(obj: string | Uint8Array): Displayable;
   /**
@@ -241,13 +241,13 @@ export interface GanymedeNamespace {
    *   constructor(celsius: number) {
    *     this.celsius = celsius;
    *   }
-   *   [jupyter.$display]() {
+   *   [ganymede.$display]() {
    *     return { "text/plain": `${this.celsius}°C`, "text/html": `<b>${this.celsius}°C</b>` };
    *   }
    * }
    * new Temperature(21);
    * ```
-   * @see jupyter-api.md#custom-display-for-your-own-classes
+   * @see ganymede-api.md#custom-display-for-your-own-classes
    */
   $display: typeof $display;
   /**
@@ -260,10 +260,10 @@ export interface GanymedeNamespace {
    *   for `42`.
    * @example
    * ```ts cell
-   * const bundle = await jupyter.format(jupyter.md`# Weekly report`);
+   * const bundle = await ganymede.format(ganymede.md`# Weekly report`);
    * bundle["text/markdown"]; // "# Weekly report"
    * ```
-   * @see jupyter-api.md#getting-a-bundle-with-format
+   * @see ganymede-api.md#getting-a-bundle-with-format
    */
   format(obj: unknown): Promise<MediaBundle>;
   /**
@@ -281,12 +281,12 @@ export interface GanymedeNamespace {
    * ```ts cell
    * // Count down in place: clear_output with wait avoids a flicker.
    * for (const n of [3, 2, 1]) {
-   *   jupyter.broadcast("clear_output", { wait: true });
-   *   await jupyter.display(jupyter.md`Launching in **${n}**…`);
+   *   ganymede.broadcast("clear_output", { wait: true });
+   *   await ganymede.display(ganymede.md`Launching in **${n}**…`);
    *   await new Promise((resolve) => setTimeout(resolve, 1000));
    * }
    * ```
-   * @see jupyter-api.md#raw-messages-with-broadcast
+   * @see ganymede-api.md#raw-messages-with-broadcast
    */
   broadcast(
     msgType: string,
@@ -320,9 +320,9 @@ export interface GanymedeNamespace {
    *   { moon: "Europa", radius_km: 1560.8, discovered: new Date("1610-01-08") },
    *   { moon: "Ganymede", radius_km: 2634.1, discovered: new Date("1610-01-07") },
    * ];
-   * jupyter.table(moons, { title: "Galilean moons" });
+   * ganymede.table(moons, { title: "Galilean moons" });
    * ```
-   * @see jupyter-api.md#tables
+   * @see ganymede-api.md#tables
    */
   table(value: unknown, options?: TableOptions): Displayable;
   /**
@@ -332,8 +332,8 @@ export interface GanymedeNamespace {
    * `SqlResult`, which shows as a table and has `columns` and `rows`.
    *
    * The database opens on the first query and lasts until the kernel
-   * restarts or `jupyter.sql.close()`. DuckDB reads CSV, Parquet and JSON
-   * files by path or URL; `jupyter.sql.load` makes a table from rows the
+   * restarts or `ganymede.sql.close()`. DuckDB reads CSV, Parquet and JSON
+   * files by path or URL; `ganymede.sql.load` makes a table from rows the
    * notebook already has. An interrupt stops a running query.
    *
    * @throws {TypeError} Called as a function rather than a tag.
@@ -343,13 +343,13 @@ export interface GanymedeNamespace {
    * @example
    * ```ts cell
    * const min = 2000;
-   * await jupyter.sql`
+   * await ganymede.sql`
    *   select moon, radius_km
    *   from (values ('Io', 1821.6), ('Ganymede', 2634.1), ('Callisto', 2410.3)) as m(moon, radius_km)
    *   where radius_km > ${min}
    *   order by radius_km desc`;
    * ```
-   * @see jupyter-api.md#sql-with-duckdb
+   * @see ganymede-api.md#sql-with-duckdb
    */
   readonly sql: Sql;
   /**
@@ -385,7 +385,7 @@ export interface GanymedeNamespace {
    *   options.
    * @example
    * ```ts cell
-   * jupyter.chart({
+   * ganymede.chart({
    *   title: "Galilean moons",
    *   data: { values: [
    *     { moon: "Io", radius_km: 1821.6 },
@@ -400,7 +400,7 @@ export interface GanymedeNamespace {
    *   },
    * });
    * ```
-   * @see jupyter-api.md#charts
+   * @see ganymede-api.md#charts
    */
   chart(chart: object, options?: ChartOptions | Record<string, unknown>): Displayable;
   /**
@@ -412,18 +412,18 @@ export interface GanymedeNamespace {
    *
    * @example
    * ```ts
-   * const response = await fetch("https://example.com/large.csv", { signal: jupyter.signal });
+   * const response = await fetch("https://example.com/large.csv", { signal: ganymede.signal });
    * ```
    * @example
    * ```ts
-   * const signal = jupyter.signal;
-   * const ask = jupyter.comm.open("my.app", { question: "ready?" });
+   * const signal = ganymede.signal;
+   * const ask = ganymede.comm.open("my.app", { question: "ready?" });
    * const answer = await new Promise((resolve, reject) => {
    *   ask.onMsg((m) => resolve(m.data));
    *   signal.addEventListener("abort", () => { ask.close(); reject(signal.reason); }, { once: true });
    * });
    * ```
-   * @see jupyter-api.md#stopping-on-interrupt-jupyter-signal
+   * @see ganymede-api.md#stopping-on-interrupt-ganymede-signal
    */
   readonly signal: AbortSignal;
   /**
@@ -444,7 +444,7 @@ export interface GanymedeNamespace {
    * @availability The frontend needs the [anywidget](https://anywidget.dev) extension.
    * @example
    * ```ts cell
-   * const counter = jupyter.widget({
+   * const counter = ganymede.widget({
    *   esm: `export default {
    *     render({ model, el }) {
    *       const button = document.createElement("button");
@@ -473,11 +473,11 @@ export interface GanymedeNamespace {
    * function and replaces its output as the controls change. Their methods
    * are in the `Controls` section below.
    *
-   * @availability Wherever `jupyter.widget` does; the frontend needs the
+   * @availability Wherever `ganymede.widget` does; the frontend needs the
    *   [anywidget](https://anywidget.dev) extension.
    * @example
    * ```ts cell
-   * const slider = jupyter.controls.slider({ label: "Samples", min: 10, max: 1000, step: 10, value: 100 });
+   * const slider = ganymede.controls.slider({ label: "Samples", min: 10, max: 1000, step: 10, value: 100 });
    * slider; // the cell's result: displays the slider
    * ```
    * @see widgets.md#ready-made-controls
@@ -495,10 +495,10 @@ export interface GanymedeNamespace {
    *   environment; the browser target takes `params` from its options.
    * @example
    * ```ts cell
-   * const { counter = "Fremont", days = 30 } = jupyter.params as { counter?: string; days?: number };
+   * const { counter = "Fremont", days = 30 } = ganymede.params as { counter?: string; days?: number };
    * `${counter}, last ${days} days`;
    * ```
-   * @see jupyter-api.md#parameters-and-named-results
+   * @see ganymede-api.md#parameters-and-named-results
    */
   readonly params: { readonly [name: string]: JsonValue };
   /**
@@ -508,9 +508,9 @@ export interface GanymedeNamespace {
    * @availability Every target.
    * @example
    * ```ts cell
-   * jupyter.version;
+   * ganymede.version;
    * ```
-   * @see jupyter-api.md#version-and-runtime
+   * @see ganymede-api.md#version-and-runtime
    */
   readonly version: string;
   /**
@@ -523,9 +523,9 @@ export interface GanymedeNamespace {
    * @availability Every target.
    * @example
    * ```ts cell
-   * jupyter.runtime;
+   * ganymede.runtime;
    * ```
-   * @see jupyter-api.md#version-and-runtime
+   * @see ganymede-api.md#version-and-runtime
    */
   readonly runtime: { readonly name: string; readonly version: string };
   /**
@@ -544,10 +544,10 @@ export interface GanymedeNamespace {
    * @example
    * ```ts cell
    * const counts = [3120, 2890, 2410];
-   * jupyter.result("weekday_drop", (counts[2] - counts[0]) / counts[0]);
-   * jupyter.result("counts", counts);
+   * ganymede.result("weekday_drop", (counts[2] - counts[0]) / counts[0]);
+   * ganymede.result("counts", counts);
    * ```
-   * @see jupyter-api.md#parameters-and-named-results
+   * @see ganymede-api.md#parameters-and-named-results
    */
   result(name: string, value: unknown): void;
   /**
@@ -557,7 +557,7 @@ export interface GanymedeNamespace {
    * `null` when none answers, as under plain Jupyter.
    *
    * Each call returns a promise and takes `{ signal }`, by default
-   * `jupyter.signal`, so an interrupt cancels it. A failed call rejects
+   * `ganymede.signal`, so an interrupt cancels it. A failed call rejects
    * with a `HostError` whose `code` says why: `denied` for a notebook or
    * method this notebook isn't granted.
    *
@@ -565,30 +565,30 @@ export interface GanymedeNamespace {
    * @throws {HostError} `cancelled` when an interrupt ends the wait.
    * @example
    * ```ts
-   * const host = await jupyter.host();
+   * const host = await ganymede.host();
    * if (host) {
    *   const { hits } = await host.notebooks.search({ query: "weekday drop", dir: "journal" });
    *   hits.map((h) => `${h.path}: ${h.excerpt}`);
    * }
    * ```
-   * @see jupyter-api.md#other-notebooks-jupyter-host
+   * @see ganymede-api.md#other-notebooks-ganymede-host
    */
   host(options?: HostOptions): Promise<Host | null>;
   /**
-   * The class of the errors that calls on `jupyter.host()`'s result reject
+   * The class of the errors that calls on `ganymede.host()`'s result reject
    * with, for `instanceof`. Its `code` says why a call failed.
    *
    * @example
    * ```ts
-   * const host = await jupyter.host();
+   * const host = await ganymede.host();
    * try {
    *   await host?.notebooks.read({ path: "journal/a.ipynb" });
    * } catch (err) {
-   *   if (!(err instanceof jupyter.HostError)) throw err;
+   *   if (!(err instanceof ganymede.HostError)) throw err;
    *   console.log(err.code); // "denied" when the grant doesn't reach it
    * }
    * ```
-   * @see jupyter-api.md#other-notebooks-jupyter-host
+   * @see ganymede-api.md#other-notebooks-ganymede-host
    */
   readonly HostError: typeof HostError;
   /**
@@ -601,10 +601,10 @@ export interface GanymedeNamespace {
    * @param options `timeout`: how long to wait for an app, in ms. With no app to ask, the answer is immediate.
    * @example
    * ```ts
-   * const device = await jupyter.device();
+   * const device = await ganymede.device();
    * if (device.has("clipboard.writeText")) await device.clipboard.writeText("from a cell");
    * ```
-   * @see jupyter-api.md#the-device-jupyter-device
+   * @see ganymede-api.md#the-device-ganymede-device
    */
   device(options?: DeviceOptions): Promise<KernelDevice>;
 }
@@ -621,7 +621,7 @@ export interface Jupyter {
   prompt(message?: string, defaultValue?: string, options?: { password?: boolean }): string | null;
   /**
    * Routes a frontend comm message into the kernel's comms. `ownSignal`
-   * (no cell is running) gives its handlers their own jupyter.signal.
+   * (no cell is running) gives its handlers their own ganymede.signal.
    */
   commDispatch(
     msgType: string,
@@ -630,10 +630,10 @@ export interface Jupyter {
     buffers: Uint8Array[],
     ownSignal?: boolean,
   ): Promise<boolean>;
-  /** A new jupyter.signal: a cell is starting (#421). */
+  /** A new ganymede.signal: a cell is starting (#421). */
   startCell(): void;
   /**
-   * Aborts the running comm handlers' jupyter.signal, and the last cell's
+   * Aborts the running comm handlers' ganymede.signal, and the last cell's
    * unless `cellRunning` is false: the kernel was interrupted.
    */
   abortSignal(cellRunning?: boolean): void;

@@ -125,7 +125,7 @@ cdp-kernel install [--runtime RUNTIME] [--deno-compat] [--type-strip STRIPPER] [
 - `--deno-compat` adds a partial `Deno` namespace for notebooks written for
   `deno jupyter`. It only applies to `--runtime node`; with any other
   runtime it is ignored. See
-  [Notebooks written for Deno](jupyter-api.md#notebooks-written-for-deno).
+  [Notebooks written for Deno](ganymede-api.md#notebooks-written-for-deno).
 - `--type-strip` picks what removes types from cells: `esbuild` (the
   default) or `sucrase`, which is plain JavaScript, for a host that can't
   run esbuild's native binary. sucrase doesn't support decorators,
@@ -161,11 +161,11 @@ cdp-kernel install [--runtime RUNTIME] [--deno-compat] [--type-strip STRIPPER] [
   ```js
   // device.mjs: cdp-kernel install --runtime deno --preload ./device.mjs
   import { connectDevice } from "jsr:@scope/device";
-  export default function ({ jupyter }) {
+  export default function ({ ganymede }) {
     let device;
     Object.defineProperty(globalThis, "device", {
       configurable: true,
-      get: () => (device ??= connectDevice(jupyter.comm)),
+      get: () => (device ??= connectDevice(ganymede.comm)),
     });
   }
   ```

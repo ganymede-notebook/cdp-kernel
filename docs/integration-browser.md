@@ -159,9 +159,9 @@ const kernel = startBrowserKernel({
   it references, 87 of them in TypeScript 6.0.3. Serve the package's
   `lib/` as it is, or just those files.
 - **`runtimeTypes`** is a directory that serves the kernel package's
-  `runtime/*.d.mts` files, which type `jupyter` (`display.d.mts` and
+  `runtime/*.d.mts` files, which type `ganymede` (`display.d.mts` and
   what it imports, 6 files). Without it, or if they don't load,
-  `jupyter` is `any`.
+  `ganymede` is `any`.
 - **`createWorker`** makes the language service's own Web Worker, so
   parsing and checking never block cells, the page or the kernel's
   replies.
@@ -191,7 +191,7 @@ a few more are declared loosely, so using them is not an error.
 It doesn't load `lib.dom.d.ts` (2.3 MB) or `lib.webworker.d.ts`
 (787 KB). A Worker global the
 declarations leave out is an error in the diagnostics although the Worker
-has it; it can be added to that file. The `jupyter` types are 51 KB (17 KB
+has it; it can be added to that file. The `ganymede` types are 51 KB (17 KB
 gzipped file by file). TypeScript itself is 9.1 MB (1.6 MB gzipped).
 
 For imported packages (`npm:`, `jsr:`, bare names resolved through
@@ -211,7 +211,7 @@ import that isn't served to the language service is still an error
 
 - TypeScript and TSX, stripped by sucrase (esbuild's native binary can't
   run in a page), top-level `await`, and state from cell to cell.
-- `console` output, the `jupyter` display namespace, rich results, errors
+- `console` output, the `ganymede` object, rich results, errors
   with their stack, comms, completion from runtime values, and inspection.
 - Imports. Relative imports and URLs load as they are. `npm:`, `jsr:` and
   bare package names load from a CDN, esm.sh by default (the `cdn`
@@ -219,7 +219,7 @@ import that isn't served to the language service is still an error
   `jsr:@std/path` becomes `https://esm.sh/jsr/@std/path`.
 - Imports the page serves itself. The `modules` option maps specifiers,
   exactly as written, to URLs, and they win over the CDN. A page can ship
-  the packages [`jupyter.chart`](jupyter-api.md#charts) loads, named by
+  the packages [`ganymede.chart`](ganymede-api.md#charts) loads, named by
   `CHART_MODULES`, so charts draw offline:
 
   ```js
@@ -237,7 +237,7 @@ import that isn't served to the language service is still an error
   Each URL serves an ES module that exports what the package does. A
   cell's own `import "npm:vega@6"` loads the mapped copy too.
 
-  `SQL_MODULES` does the same for [`jupyter.sql`](jupyter-api.md#sql-with-duckdb):
+  `SQL_MODULES` does the same for [`ganymede.sql`](ganymede-api.md#sql-with-duckdb):
   `duckdb` is an ES module of @duckdb/duckdb-wasm, and the `eh` and
   `mvp` pairs are that package's `dist/` wasm and worker files, served
   as they are, the wasm as `application/wasm`. A pair counts only when
@@ -245,7 +245,7 @@ import that isn't served to the language service is still an error
   jsDelivr. Current browsers all run `eh`, so mapping `eh` is enough,
   and `mvp` alone never takes effect there. If DuckDB's worker can't
   load (offline, with the files neither mapped nor cached), the query
-  fails with that error, and the next `jupyter.sql` call tries again.
+  fails with that error, and the next `ganymede.sql` call tries again.
 - Typed completion, tooltips, type errors and signature help, definition
   and rename, when the page opts in ([TypeScript language
   service](#typescript-language-service)).
@@ -257,7 +257,7 @@ import that isn't served to the language service is still an error
   [Without a debugger](debugger.md#without-a-debugger)).
 - Interrupt. A cell waiting on a promise is abandoned and the Worker keeps
   its state, as on workerd, and
-  [`jupyter.signal`](jupyter-api.md#stopping-on-interrupt-jupyter-signal)
+  [`ganymede.signal`](ganymede-api.md#stopping-on-interrupt-ganymede-signal)
   is aborted. A busy cell can't be stopped in place, so the
   Worker is terminated and a new one starts on the next cell, without the
   earlier cells' state. The stderr note it prints carries metadata a
@@ -274,7 +274,7 @@ import that isn't served to the language service is still an error
   without CDP.
 - `Deno.*` and Node's builtins, beyond what esm.sh polyfills for `node:`
   imports.
-- Files: `jupyter.image(path)` has no file system to read.
+- Files: `ganymede.image(path)` has no file system to read.
 - A frontend of its own. The kernel speaks the message protocol; a page
   still needs something to show it.
   [ganymede-ui](https://github.com/tlockney/ganymede-ui) is one: it wraps

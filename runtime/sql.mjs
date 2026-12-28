@@ -1,8 +1,8 @@
 // @ts-self-types="./sql.d.mts"
-// jupyter.sql (cdp-kernel#477, ganymede#747): a tagged template over an
+// ganymede.sql (cdp-kernel#477, ganymede#747): a tagged template over an
 // in-memory DuckDB, whose results show as table output (table.mjs).
 //
-//   const rows = await jupyter.sql`select * from trips where riders > ${min}`;
+//   const rows = await ganymede.sql`select * from trips where riders > ${min}`;
 //
 // Template values become bound parameters, never query text; sql.raw()
 // is the explicit way to put text in. One database per kernel, opened on
@@ -193,13 +193,13 @@ export function inlineParams(text, params) {
       out += text.slice(i, stop);
       i = stop - 1;
     } else if (c === "?") {
-      if (next >= params.length) throw new RangeError("jupyter.sql: more ? placeholders than parameters");
+      if (next >= params.length) throw new RangeError("ganymede.sql: more ? placeholders than parameters");
       // A space after a quote, so 'a'? doesn't read as one string 'a''x'.
       if (out.endsWith("'") || out.endsWith('"')) out += " ";
       out += sqlLiteral(params[next++]);
     } else out += c;
   }
-  if (next < params.length) throw new RangeError("jupyter.sql: more parameters than ? placeholders");
+  if (next < params.length) throw new RangeError("ganymede.sql: more parameters than ? placeholders");
   return out;
 }
 
@@ -255,21 +255,21 @@ export function createSql({ importModule, mapped, signal, openEngine }) {
 
   function sql(strings, ...values) {
     if (!Array.isArray(strings) || !Array.isArray(strings.raw)) {
-      return Promise.reject(new TypeError("jupyter.sql is a tag: jupyter.sql`select ...`; for a string, use jupyter.sql.query(text, params)"));
+      return Promise.reject(new TypeError("ganymede.sql is a tag: ganymede.sql`select ...`; for a string, use ganymede.sql.query(text, params)"));
     }
     const { text, params } = compose(strings, values);
     return run(text, params);
   }
 
   sql.query = (text, params = []) => {
-    if (typeof text !== "string") return Promise.reject(new TypeError("jupyter.sql.query: text must be a string"));
+    if (typeof text !== "string") return Promise.reject(new TypeError("ganymede.sql.query: text must be a string"));
     return run(text, params.map(toParam));
   };
 
   sql.raw = (text) => ({ [RAW]: String(text) });
 
   sql.load = async (name, source) => {
-    if (typeof name !== "string" || name === "") throw new TypeError("jupyter.sql.load: name must be a non-empty string");
+    if (typeof name !== "string" || name === "") throw new TypeError("ganymede.sql.load: name must be a non-empty string");
     const table = quoteIdent(name);
     if (typeof source === "string") {
       await run(`create or replace table ${table} as select * from ${quoteString(source)}`, []);
@@ -277,7 +277,7 @@ export function createSql({ importModule, mapped, signal, openEngine }) {
     }
     const { structure, json } = rowsAsJson(source);
     if (structure === null) {
-      throw new TypeError("jupyter.sql.load: the rows have no columns");
+      throw new TypeError("ganymede.sql.load: the rows have no columns");
     }
     await run(
       `create or replace table ${table} as select unnest(from_json(?, ?), recursive := true)`,
@@ -308,7 +308,7 @@ function loadValue(value, type, depth = 0) {
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
   if (typeof value !== "object") return value;
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
-  if (depth > 64) throw new TypeError("jupyter.sql.load: a value is nested more than 64 levels deep");
+  if (depth > 64) throw new TypeError("ganymede.sql.load: a value is nested more than 64 levels deep");
   if (ArrayBuffer.isView(value) && !(value instanceof DataView) && value.BYTES_PER_ELEMENT === 1) {
     // Bytes as base64 text: JSON has no binary.
     let text = "";
@@ -354,7 +354,7 @@ function hasNativeRuntime() {
 async function defaultEngine(importModule, mapped) {
   if (hasNativeRuntime()) return nativeEngine(importModule);
   if (inWorker() && typeof Worker === "function") return wasmEngine(importModule, mapped);
-  throw new Error("jupyter.sql needs Node, Deno, Bun or the browser target; workerd has no DuckDB");
+  throw new Error("ganymede.sql needs Node, Deno, Bun or the browser target; workerd has no DuckDB");
 }
 
 async function nativeEngine(importModule) {
@@ -400,7 +400,7 @@ async function wasmEngine(importModule, mapped) {
   const failed = new Promise((_, reject) => {
     onError = (event) => {
       event.preventDefault?.();
-      reject(new Error(`jupyter.sql: DuckDB's worker failed to load: ${event.message || "no details"}`));
+      reject(new Error(`ganymede.sql: DuckDB's worker failed to load: ${event.message || "no details"}`));
     };
     worker.addEventListener("error", onError);
   });

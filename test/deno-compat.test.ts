@@ -308,7 +308,7 @@ test("explainMissing names a member the shim lacks, and leaves the rest alone (#
   assert.ok(!("serve" in deno), "feature checks still see no Deno.serve");
   assert.match(
     explainMissing("Deno.serve is not a function", deno),
-    /^Deno\.serve is not a function: Deno\.serve is not implemented by cdp-kernel's --deno-compat namespace \(see https:\/\/cdp-kernel\.org\/docs\/jupyter-api#notebooks-written-for-deno\)$/,
+    /^Deno\.serve is not a function: Deno\.serve is not implemented by cdp-kernel's --deno-compat namespace \(see https:\/\/cdp-kernel\.org\/docs\/ganymede-api#notebooks-written-for-deno\)$/,
   );
   assert.match(explainMissing("TypeError: Deno.Command is not a constructor\n    at <anonymous>", deno), /Deno\.Command is not implemented/);
   for (const message of ["Deno.cwd is not a function", "Deno.env.nope is not a function", "x is not a function"]) {

@@ -22,11 +22,11 @@ Guides for day-to-day use, once you've run a first notebook.
   tslab or IJavascript, or Python.
 - [Writing notebooks](notebooks.md): imports, `npm:` and `jsr:` packages,
   the lockfile, Deno projects, interrupt and inspection.
-- [The `jupyter` namespace](jupyter-api.md): rich output (Markdown, HTML,
+- [The `ganymede` object](ganymede-api.md): rich output (Markdown, HTML,
   SVG, images, charts, tables), custom display, `prompt` and `confirm`,
   and running notebooks written for Deno.
 - [Chart gallery](charts.md): Vega-Lite, Vega, Observable Plot and Plotly
-  charts drawn by `jupyter.chart`, with their code and output.
+  charts drawn by `ganymede.chart`, with their code and output.
 - [Choosing a runtime](runtimes.md): what differs between the runtimes,
   and Workers projects.
 - [Widgets and comms](widgets.md): interactive [anywidget](https://github.com/manzt/anywidget)-style widgets and
@@ -36,11 +36,11 @@ Guides for day-to-day use, once you've run a first notebook.
 
 Reference pages to look things up in:
 
-- [`jupyter` reference](jupyter-reference.md): every member of `jupyter`,
+- [`ganymede` reference](ganymede-reference.md): every member of `ganymede`,
   and `prompt` and `confirm`, with arguments, return values and examples.
 - [Widgets and comms reference](widgets-reference.md): the widget model
-  and `jupyter.comm`, the same way.
-- [Editor types](editor-types.md): stop your editor flagging `jupyter`,
+  and `ganymede.comm`, the same way.
+- [Editor types](editor-types.md): stop your editor flagging `ganymede`,
   `prompt` and `confirm` as unknown names, and get completion for them.
 - [Known gaps](known-gaps.md): what doesn't work yet, per runtime.
 - [Troubleshooting](troubleshooting.md): a missing kernel, startup

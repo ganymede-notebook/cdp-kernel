@@ -16,7 +16,7 @@ export interface CommSendOptions {
   buffers?: Uint8Array[];
 }
 
-/** One end of a Jupyter comm channel, from `jupyter.comm.open` or a target handler. */
+/** One end of a Jupyter comm channel, from `ganymede.comm.open` or a target handler. */
 export interface Comm {
   /** The comm id, shared with the frontend's end. */
   readonly id: string;
@@ -31,7 +31,7 @@ export interface Comm {
    * @param options Metadata and binary buffers.
    * @example
    * ```ts
-   * const comm = jupyter.comm.open("my.target");
+   * const comm = ganymede.comm.open("my.target");
    * comm.send({ ping: true }, { buffers: [new Uint8Array([1, 2, 3])] });
    * ```
    */
@@ -44,7 +44,7 @@ export interface Comm {
    * @param options Metadata and binary buffers.
    * @example
    * ```ts
-   * const comm = jupyter.comm.open("my.target");
+   * const comm = ganymede.comm.open("my.target");
    * comm.close({ reason: "done" });
    * ```
    */
@@ -56,7 +56,7 @@ export interface Comm {
    * @param handler Called with each message; may be async.
    * @example
    * ```ts
-   * const comm = jupyter.comm.open("my.target");
+   * const comm = ganymede.comm.open("my.target");
    * comm.onMsg(({ data, buffers }) => console.log(data, buffers.length));
    * ```
    */
@@ -67,14 +67,14 @@ export interface Comm {
    * @param handler Called with the close message; may be async.
    * @example
    * ```ts
-   * const comm = jupyter.comm.open("my.target");
+   * const comm = ganymede.comm.open("my.target");
    * comm.onClose(() => console.log("closed"));
    * ```
    */
   onClose(handler: (msg: CommMessage) => void | Promise<void>): void;
 }
 
-/** `jupyter.comm`: open comms, and accept comms the frontend opens. */
+/** `ganymede.comm`: open comms, and accept comms the frontend opens. */
 export interface CommApi {
   /**
    * Open a comm to a target the frontend registered.
@@ -85,7 +85,7 @@ export interface CommApi {
    * @returns The kernel's end of the comm.
    * @example
    * ```ts
-   * const comm = jupyter.comm.open("my.target", { hello: 1 });
+   * const comm = ganymede.comm.open("my.target", { hello: 1 });
    * comm.onMsg((m) => console.log(m.data));
    * ```
    */
@@ -98,7 +98,7 @@ export interface CommApi {
    * @param handler Called with the new comm and its open message.
    * @example
    * ```ts
-   * jupyter.comm.registerTarget("echo", (comm) => comm.onMsg((m) => comm.send(m.data)));
+   * ganymede.comm.registerTarget("echo", (comm) => comm.onMsg((m) => comm.send(m.data)));
    * ```
    */
   registerTarget(targetName: string, handler: (comm: Comm, msg: CommMessage) => void | Promise<void>): void;
@@ -108,7 +108,7 @@ export interface CommApi {
    * @param targetName The target to remove.
    * @example
    * ```ts
-   * jupyter.comm.unregisterTarget("echo");
+   * ganymede.comm.unregisterTarget("echo");
    * ```
    */
   unregisterTarget(targetName: string): void;

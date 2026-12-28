@@ -17,20 +17,20 @@ cdp-kernel kernel installed ([Getting started](getting-started.md)).
   Node with the Deno compatibility shim (`cdp-node-deno`).
 - [One package's numbers](example-package-stats.md): a notebook that
   runs as a program. A package name comes in as a parameter
-  (`jupyter.params`), and its latest version, release count and
-  downloads go out as named results (`jupyter.result`). Runs on
+  (`ganymede.params`), and its latest version, release count and
+  downloads go out as named results (`ganymede.result`). Runs on
   `cdp-node` under [Ganymede](https://ganymede-notebook.com/docs/programs),
   or on its own with a default.
 - [Comparing packages](example-compare-packages.md): runs the notebook
   above for four packages from another notebook, through Ganymede's
-  `jupyter.host()`, then tabulates and charts the results.
-- [Tables, SQL and charts](example-data-output.md): `jupyter.table`,
-  `jupyter.sql` and `jupyter.chart` on Jupiter's moons and a CSV of
+  `ganymede.host()`, then tabulates and charts the results.
+- [Tables, SQL and charts](example-data-output.md): `ganymede.table`,
+  `ganymede.sql` and `ganymede.chart` on Jupiter's moons and a CSV of
   Seattle weather: tables, DuckDB queries over rows and a file on the
   web, and Vega-Lite and Observable Plot charts drawn as SVG. Runs on
   `cdp-node`.
 
-For one example of each kind of chart `jupyter.chart` draws, see the
+For one example of each kind of chart `ganymede.chart` draws, see the
 [chart gallery](charts.md).
 
 Ganymede's site also shows two

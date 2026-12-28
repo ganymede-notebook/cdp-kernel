@@ -25,7 +25,7 @@ export type { LanguageInit } from "./language-worker.ts";
 export { BrowserTarget, type BrowserTargetOptions, type HostHandler, type HostRequest, type WorkerLike } from "./target.ts";
 
 /**
- * The packages `jupyter.chart` imports, as it writes them: map them in
+ * The packages `ganymede.chart` imports, as it writes them: map them in
  * `modules` to copies the page serves, and charts draw offline. The page
  * serves ES modules that export what the packages do. Same as
  * runtime/chart.mjs's VEGA, VEGA_LITE and LINKEDOM.
@@ -37,7 +37,7 @@ export const CHART_MODULES = {
 } as const;
 
 /**
- * What `jupyter.sql` loads, as it writes them: map them in `modules` to
+ * What `ganymede.sql` loads, as it writes them: map them in `modules` to
  * copies the page serves, and SQL runs offline. `duckdb` is an ES module
  * that exports what @duckdb/duckdb-wasm does; the others are that
  * package's own dist files, served as they are. A page may map only the

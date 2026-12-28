@@ -88,9 +88,9 @@ const kernelVersion = isDeno ? Deno.env.get("CDPK_VERSION") : process.env.CDPK_V
 
 const jupyter = createJupyter({
   inspect: (value) => inspect(value),
-  // jupyter.params (#456): the kernel's environment reaches the target.
+  // ganymede.params (#456): the kernel's environment reaches the target.
   params: () => (isDeno ? Deno.env.get("GANYMEDE_PARAMS") : process.env.GANYMEDE_PARAMS),
-  // jupyter.version and jupyter.runtime (#531): the version rides in the
+  // ganymede.version and ganymede.runtime (#531): the version rides in the
   // environment like params; the runtime tells its own name and version.
   version: () => kernelVersion,
   runtime: () =>
@@ -114,7 +114,7 @@ const jupyter = createJupyter({
     if (reply.interrupted === true) {
       // Interrupted while waiting for the answer: unwind the cell, as
       // KeyboardInterrupt does in Python's input() (#121). The host
-      // doesn't interrupt the target then, so abort jupyter.signal here.
+      // doesn't interrupt the target then, so abort ganymede.signal here.
       jupyter.abortSignal(reply.cell !== false);
       const err = new Error("Execution interrupted");
       err.name = "Interrupted";
@@ -271,7 +271,7 @@ globalThis.__cdpk = {
   broadcastResult: jupyter.broadcastResult,
   // execute_request's user_expressions (#340).
   formatJson: async (value) => JSON.stringify(await jupyter.namespace.format(value)),
-  // jupyter.signal (#418, #421): a new one as each cell starts; the host
+  // ganymede.signal (#418, #421): a new one as each cell starts; the host
   // aborts the running ones on interrupt.
   startCell: jupyter.startCell,
   abortSignal: jupyter.abortSignal,

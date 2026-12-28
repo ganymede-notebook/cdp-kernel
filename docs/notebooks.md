@@ -5,17 +5,17 @@ are in [Choosing a runtime](runtimes.md) and [Known gaps](known-gaps.md).
 
 ## Display
 
-A cell's last expression is shown as its result. The global `jupyter`
+A cell's last expression is shown as its result. The global `ganymede`
 renders richer output: Markdown, HTML, SVG, images, charts and tables, and
 updates to output already shown.
 
 ```ts
-await jupyter.display(jupyter.md`# Hello, **notebook**`);
+await ganymede.display(ganymede.md`# Hello, **notebook**`);
 ```
 
 It's ported from Deno's `Deno.jupyter`, and on Deno targets `Deno.jupyter`
 is the same object.
-[The `jupyter` namespace](jupyter-api.md) explains it with examples,
+[The `ganymede` object](ganymede-api.md) explains it with examples,
 along with `prompt()`, `confirm()` and running notebooks written for Deno.
 
 ## Language and imports
@@ -147,7 +147,7 @@ For Workers projects, see [Choosing a runtime](runtimes.md#workers-projects).
 your variables, except for a busy cell on Bun or workerd, which
 restarts the runtime (see [Choosing a runtime](runtimes.md)). Code that
 waits on something the interrupt can't reach, such as a comm reply, can
-watch [`jupyter.signal`](jupyter-api.md#stopping-on-interrupt-jupyter-signal)
+watch [`ganymede.signal`](ganymede-api.md#stopping-on-interrupt-ganymede-signal)
 to stop.
 
 ## Errors

@@ -6,9 +6,9 @@
  * `/// <reference types="@ganymede-notebook/cdp-kernel/globals" />`. It ships in the
  * npm package only: Deno notebooks use `Deno.jupyter`, which Deno types.
  *
- * A custom display is a class with a `[jupyter.$display]()` method returning
+ * A custom display is a class with a `[ganymede.$display]()` method returning
  * a media bundle. At runtime that key is `Symbol.for("Jupyter.display")`, but
- * only `jupyter.$display` carries the precise type.
+ * only `ganymede.$display` carries the precise type.
  *
  * @module
  */
@@ -57,7 +57,7 @@ declare global {
    * ```ts
    * const apiKey = prompt("API key", "", { password: true });
    * ```
-   * @see jupyter-api.md#asking-for-input-prompt-and-confirm
+   * @see ganymede-api.md#asking-for-input-prompt-and-confirm
    */
   function prompt(message?: string, defaultValue?: string, options?: PromptOptions): string | null;
 
@@ -72,7 +72,7 @@ declare global {
    * ```ts
    * if (confirm("Delete the cache?")) console.log("deleting");
    * ```
-   * @see jupyter-api.md#asking-for-input-prompt-and-confirm
+   * @see ganymede-api.md#asking-for-input-prompt-and-confirm
    */
   function confirm(message?: string): boolean;
 }

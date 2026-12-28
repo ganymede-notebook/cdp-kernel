@@ -2,71 +2,72 @@
 outline: [2, 4]
 ---
 
-# The `jupyter` namespace
+# The `ganymede` object
 
-Every cell can use a global named `jupyter`. It decides how values appear in
+Every cell can use a global named `ganymede`. It decides how values appear in
 the notebook: as Markdown, HTML, SVG, images, charts or tables instead of
 plain text. It is a port of `Deno.jupyter`, the API that Deno's built-in
 kernel (`deno jupyter`) gives notebooks, so notebooks and examples written
 for Deno work here, and what you learn here applies there.
 
-`ganymede` is another name for the same object: `ganymede.md` and
-`jupyter.md` are one function. A cell that declares its own `ganymede` hides
-or replaces the kernel's, and `jupyter` keeps working. cdp-kernel 0.20.1 and
-earlier have only `jupyter`. This page writes `jupyter`.
+`jupyter` is an older name for the same object: `jupyter.md` and
+`ganymede.md` are one function, and notebooks that use `jupyter` keep
+working. cdp-kernel 0.20.1 and earlier have only `jupyter`. A cell that
+declares its own `ganymede` hides or replaces the kernel's, and `jupyter`
+still works there.
 
 This page assumes no experience with Deno. The output shown is what the
 examples produced on the `cdp-node` kernel when the docs were built.
 Differences on other runtimes are noted where they exist, and summarized
 at the end.
 
-<!-- notebook: public/notebooks/jupyter-api.ipynb -->
+<!-- notebook: public/notebooks/ganymede-api.ipynb -->
 
 **Showing output**
 
 | Member | What it does |
 | --- | --- |
-| [`jupyter.display(value, options?)`](#showing-output-with-display) | Show a value now, in the middle of a cell, or update one shown earlier. |
-| [`jupyter.md`, `jupyter.html`, `jupyter.svg`](#markdown-html-and-svg) | Tagged templates that turn a string into rendered Markdown, HTML or SVG. |
-| [`` jupyter.tex`...` ``, `jupyter.tex.inline`](#math-tex) | Display math written in TeX as rendered math, with the TeX as the text version. cdp-kernel addition, not in `deno jupyter`. |
-| [`jupyter.image(pathOrBytes)`](#images) | Show a PNG or JPEG from a file or from bytes. |
-| [`jupyter.$display`](#custom-display-for-your-own-classes) | The symbol a class implements to choose how its instances appear. |
-| [`jupyter.format(value)`](#getting-a-bundle-with-format) | Compute the output for a value without showing it. |
-| [`jupyter.broadcast(type, content)`](#raw-messages-with-broadcast) | Send a raw Jupyter message, for things the helpers don't cover. |
+| [`ganymede.display(value, options?)`](#showing-output-with-display) | Show a value now, in the middle of a cell, or update one shown earlier. |
+| [`ganymede.md`, `ganymede.html`, `ganymede.svg`](#markdown-html-and-svg) | Tagged templates that turn a string into rendered Markdown, HTML or SVG. |
+| [`` ganymede.tex`...` ``, `ganymede.tex.inline`](#math-tex) | Display math written in TeX as rendered math, with the TeX as the text version. cdp-kernel addition, not in `deno jupyter`. |
+| [`ganymede.image(pathOrBytes)`](#images) | Show a PNG or JPEG from a file or from bytes. |
+| [`ganymede.$display`](#custom-display-for-your-own-classes) | The symbol a class implements to choose how its instances appear. |
+| [`ganymede.format(value)`](#getting-a-bundle-with-format) | Compute the output for a value without showing it. |
+| [`ganymede.broadcast(type, content)`](#raw-messages-with-broadcast) | Send a raw Jupyter message, for things the helpers don't cover. |
 
 **Data**
 
 | Member | What it does |
 | --- | --- |
-| [`jupyter.table(value, options?)`](#tables) | Show rows as a table that every frontend can display, with a text summary for agents. cdp-kernel addition, not in `deno jupyter`. |
-| [`` jupyter.sql`...` ``](#sql-with-duckdb) | Run SQL on an in-memory DuckDB database; results show as tables. cdp-kernel addition, not in `deno jupyter`. |
-| [`jupyter.chart(chart, options?)`](#charts) | Draw a Vega-Lite spec or an Observable Plot chart as one SVG, or send a Plotly figure, with a text summary. cdp-kernel addition, not in `deno jupyter`. |
+| [`ganymede.table(value, options?)`](#tables) | Show rows as a table that every frontend can display, with a text summary for agents. cdp-kernel addition, not in `deno jupyter`. |
+| [`` ganymede.sql`...` ``](#sql-with-duckdb) | Run SQL on an in-memory DuckDB database; results show as tables. cdp-kernel addition, not in `deno jupyter`. |
+| [`ganymede.chart(chart, options?)`](#charts) | Draw a Vega-Lite spec or an Observable Plot chart as one SVG, or send a Plotly figure, with a text summary. cdp-kernel addition, not in `deno jupyter`. |
 
 **Asking and interrupting**
 
 | Member | What it does |
 | --- | --- |
-| [`jupyter.signal`](#stopping-on-interrupt-jupyter-signal) | An `AbortSignal` that an interrupt aborts, so a waiting cell can stop. cdp-kernel addition, not in `deno jupyter`. |
+| [`ganymede.signal`](#stopping-on-interrupt-ganymede-signal) | An `AbortSignal` that an interrupt aborts, so a waiting cell can stop. cdp-kernel addition, not in `deno jupyter`. |
 | [`prompt()`, `confirm()`](#asking-for-input-prompt-and-confirm) | Globals, not members: ask for a line of input or a yes/no answer, and wait for it. |
-| `jupyter.controls` | Ready-made widget controls (`slider`, `dropdown`, `checkbox`, `color`, `text`) and `interact`: see [Ready-made controls](widgets.md#ready-made-controls). cdp-kernel addition, not in `deno jupyter`. |
-| `jupyter.comm`, `jupyter.widget` | Comms, and interactive [anywidget](https://anywidget.dev) widgets: see [Widgets and comms](widgets.md) and the [widget model](widgets-reference.md#widget-model). cdp-kernel addition, not in `deno jupyter`. |
+| `ganymede.controls` | Ready-made widget controls (`slider`, `dropdown`, `checkbox`, `color`, `text`) and `interact`: see [Ready-made controls](widgets.md#ready-made-controls). cdp-kernel addition, not in `deno jupyter`. |
+| `ganymede.comm`, `ganymede.widget` | Comms, and interactive [anywidget](https://anywidget.dev) widgets: see [Widgets and comms](widgets.md) and the [widget model](widgets-reference.md#widget-model). cdp-kernel addition, not in `deno jupyter`. |
 
 **Notebooks as programs**
 
 | Member | What it does |
 | --- | --- |
-| [`jupyter.params`, `jupyter.result(name, value)`](#parameters-and-named-results) | A run's parameters, and values published by name for whoever ran the notebook. cdp-kernel addition, not in `deno jupyter`. |
-| [`jupyter.host(options?)`](#other-notebooks-jupyter-host) | Read, search and run other notebooks through the Ganymede server running this kernel. cdp-kernel addition, not in `deno jupyter`. |
-| [`jupyter.HostError`](#other-notebooks-jupyter-host) | The class a failed host call rejects with, for `instanceof`. cdp-kernel addition, not in `deno jupyter`. |
-| [`jupyter.device(options?)`](#the-device-jupyter-device) | The device that shows this notebook, where an app answers for it. cdp-kernel addition, not in `deno jupyter`. |
+| [`ganymede.params`, `ganymede.result(name, value)`](#parameters-and-named-results) | A run's parameters, and values published by name for whoever ran the notebook. cdp-kernel addition, not in `deno jupyter`. |
+| [`ganymede.host(options?)`](#other-notebooks-ganymede-host) | Read, search and run other notebooks through the Ganymede server running this kernel. cdp-kernel addition, not in `deno jupyter`. |
+| [`ganymede.HostError`](#other-notebooks-ganymede-host) | The class a failed host call rejects with, for `instanceof`. cdp-kernel addition, not in `deno jupyter`. |
+| [`ganymede.device(options?)`](#the-device-ganymede-device) | The device that shows this notebook, where an app answers for it. cdp-kernel addition, not in `deno jupyter`. |
 
 **The kernel**
 
 | Member | What it does |
 | --- | --- |
-| [`jupyter.version`, `jupyter.runtime`](#version-and-runtime) | The cdp-kernel version running the cell, and the runtime's name and version. cdp-kernel addition, not in `deno jupyter`. |
+| [`ganymede.version`, `ganymede.runtime`](#version-and-runtime) | The cdp-kernel version running the cell, and the runtime's name and version. cdp-kernel addition, not in `deno jupyter`. |
 
-The [`jupyter` reference](jupyter-reference.md) lists every member's
+The [`ganymede` reference](ganymede-reference.md) lists every member's
 arguments and return value.
 
 ## Showing output
@@ -89,7 +90,7 @@ languages.map((name) => name.toUpperCase());   // the cell's result
   shown under the cell (here `[ 'TYPESCRIPT', 'RUST', 'GO' ]`). A trailing
   semicolon doesn't hide it. A cell that ends with a declaration, such as
   `const total = 42;`, has no result.
-- `jupyter.display()` shows a value at any point in the cell, as many times
+- `ganymede.display()` shows a value at any point in the cell, as many times
   as you call it.
 
 A result or displayed value isn't just text. Jupyter output is a **MIME
@@ -103,11 +104,11 @@ would print.
 
 ### Markdown, HTML and SVG
 
-`jupyter.md`, `jupyter.html` and `jupyter.svg` are
+`ganymede.md`, `ganymede.html` and `ganymede.svg` are
 [tagged templates](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Template_literals#tagged_templates):
 write them directly before a template literal, with no parentheses. The
 result is an object that renders as that media type, either as the cell's
-result or passed to `jupyter.display`.
+result or passed to `ganymede.display`.
 
 #### Markdown
 
@@ -121,7 +122,7 @@ const rows = Object.entries(scores)
   .join("\n");
 const average = Object.values(scores).reduce((a, b) => a + b) / 3;
 
-jupyter.md`
+ganymede.md`
 ## Quiz results
 
 | Name | Score |
@@ -134,7 +135,7 @@ Average: **${average.toFixed(1)}**
 
 This renders a heading, a three-row table, and the average in bold.
 JupyterLab and VS Code also render LaTeX math in Markdown output, such as
-`` jupyter.md`$e^{i\pi} + 1 = 0$` ``.
+`` ganymede.md`$e^{i\pi} + 1 = 0$` ``.
 
 #### HTML
 
@@ -147,12 +148,12 @@ const comment = `<script>alert("hi")</script> & more`;
 const escapeHTML = (s: string) =>
   s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-jupyter.html`<p>Unsafe: ${comment}</p>
+ganymede.html`<p>Unsafe: ${comment}</p>
 <p>Safe: ${escapeHTML(comment)}</p>`;
 ```
 
 The second paragraph shows the comment as literal text. The same applies
-to `jupyter.md` and `jupyter.svg`.
+to `ganymede.md` and `ganymede.svg`.
 
 #### SVG
 
@@ -168,7 +169,7 @@ const bars = data.map((v, i) => {
     <text x="${i * 30 + 12}" y="125" font-size="10" text-anchor="middle">${v}</text>`;
 }).join("");
 
-jupyter.svg`<svg xmlns="http://www.w3.org/2000/svg" width="180" height="130">${bars}</svg>`;
+ganymede.svg`<svg xmlns="http://www.w3.org/2000/svg" width="180" height="130">${bars}</svg>`;
 ```
 
 This draws a labeled bar chart. Include the `xmlns` attribute: some
@@ -176,35 +177,35 @@ frontends render SVG output as an image, which requires it.
 
 #### Math (TeX)
 
-`jupyter.tex` displays math written in TeX. It takes a template literal, or
+`ganymede.tex` displays math written in TeX. It takes a template literal, or
 a plain call with one string or one value that has a `toTeX()` method.
 Interpolated values are inserted as is, without escaping. The template's raw
 text is used, so write `\frac` with one backslash. A value with a `toTeX()`
 method, such as a [nerdamer](https://nerdamer.com) expression, is inserted
-as its TeX, and `jupyter.tex(expression)` shows one by itself.
-`jupyter.tex.inline` takes the same forms and wraps the TeX in `$...$` for
+as its TeX, and `ganymede.tex(expression)` shows one by itself.
+`ganymede.tex.inline` takes the same forms and wraps the TeX in `$...$` for
 math in a line of text, instead of `$$...$$`.
 
 ```ts cell
 const root = String.raw`\sqrt{b^2 - 4ac}`;
-await jupyter.display(jupyter.tex`x = \frac{-b \pm ${root}}{2a}`);
-await jupyter.display(jupyter.tex.inline(String.raw`e^{i\pi} + 1 = 0`));
+await ganymede.display(ganymede.tex`x = \frac{-b \pm ${root}}{2a}`);
+await ganymede.display(ganymede.tex.inline(String.raw`e^{i\pi} + 1 = 0`));
 ```
 
 The output has two representations: `text/latex`, which JupyterLab and the
 Ganymede apps render as math, and `text/plain`, the TeX source, which
-agents and frontends without a math renderer show. `jupyter.tex` is a
+agents and frontends without a math renderer show. `ganymede.tex` is a
 cdp-kernel addition: `deno jupyter` doesn't have it.
 
 ### Showing output with display
 
-`await jupyter.display(value, options?)` shows `value` immediately. Use it
+`await ganymede.display(value, options?)` shows `value` immediately. Use it
 to show more than one thing from a cell, or to show progress while a cell
 is still running.
 
 ```ts cell
 for (const step of ["fetch", "parse", "summarize"]) {
-  await jupyter.display(jupyter.md`Finished **${step}**`);
+  await ganymede.display(ganymede.md`Finished **${step}**`);
 }
 "all done";
 ```
@@ -227,12 +228,12 @@ progress bars, counters and live status lines:
 ```ts cell
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const bar = (pct: number) =>
-  jupyter.html`<progress value="${pct}" max="100"></progress> ${pct}%`;
+  ganymede.html`<progress value="${pct}" max="100"></progress> ${pct}%`;
 
-await jupyter.display(bar(0), { display_id: "download" });
+await ganymede.display(bar(0), { display_id: "download" });
 for (let pct = 25; pct <= 100; pct += 25) {
   await sleep(500);
-  await jupyter.display(bar(pct), { display_id: "download", update: true });
+  await ganymede.display(bar(pct), { display_id: "download", update: true });
 }
 ```
 
@@ -248,7 +249,7 @@ than being formatted. Use it for media types the helpers don't produce:
 
 ```ts cell
 const user = { name: "Ada", roles: ["admin", "dev"], active: true };
-await jupyter.display(
+await ganymede.display(
   {
     "application/json": user,
     "text/plain": JSON.stringify(user),
@@ -263,16 +264,16 @@ types are `text/latex`, `application/geo+json` (with an extension), and
 frontends that can't render the rich type.
 
 Without `raw: true`, the same object is formatted like any other value, so
-`jupyter.display({ "text/html": "<b>hi</b>" })` shows the object's text,
+`ganymede.display({ "text/html": "<b>hi</b>" })` shows the object's text,
 not bold text.
 
 ### Images
 
-`jupyter.image` shows a PNG or JPEG. Pass a file path, relative to the
+`ganymede.image` shows a PNG or JPEG. Pass a file path, relative to the
 notebook's directory:
 
 ```ts
-jupyter.image("./chart.png");
+ganymede.image("./chart.png");
 ```
 
 or the image's bytes as a `Uint8Array`:
@@ -280,20 +281,20 @@ or the image's bytes as a `Uint8Array`:
 ```ts cell
 const response = await fetch("https://www.python.org/static/img/python-logo.png");
 const logo = new Uint8Array(await response.arrayBuffer());
-jupyter.image(logo);
+ganymede.image(logo);
 ```
 
 The format is detected from the bytes, not the file name. Anything other
-than PNG or JPEG throws a `TypeError`; for SVG use `jupyter.svg`. On
+than PNG or JPEG throws a `TypeError`; for SVG use `ganymede.svg`. On
 workerd there is no file system, so pass bytes.
 
 A `Uint8Array` holding a PNG or JPEG is shown as an image without
-`jupyter.image` too (see [Values shown richly](#values-shown-richly-without-any-code)).
+`ganymede.image` too (see [Values shown richly](#values-shown-richly-without-any-code)).
 
 ### Custom display for your own classes
 
 A class can choose how its instances appear by implementing a method keyed
-by the `jupyter.$display` symbol. The method returns a MIME bundle:
+by the `ganymede.$display` symbol. The method returns a MIME bundle:
 
 ```ts cell
 class Temperature {
@@ -301,7 +302,7 @@ class Temperature {
   constructor(celsius: number) {
     this.celsius = celsius;
   }
-  [jupyter.$display]() {
+  [ganymede.$display]() {
     const color = this.celsius >= 30 ? "crimson" : this.celsius <= 5 ? "steelblue" : "seagreen";
     const fahrenheit = (this.celsius * 9) / 5 + 32;
     return {
@@ -315,14 +316,14 @@ new Temperature(34);
 ```
 
 The result is a red "34°C (93.2°F)". The method is used wherever the
-object is shown: as a cell's result, through `jupyter.display`, or through
-`jupyter.format`. It is not used for objects nested inside other values:
+object is shown: as a cell's result, through `ganymede.display`, or through
+`ganymede.format`. It is not used for objects nested inside other values:
 `[new Temperature(2), new Temperature(20)]` shows as plain text. Display
 each one instead:
 
 ```ts cell
 for (const t of [new Temperature(2), new Temperature(20)]) {
-  await jupyter.display(t);
+  await ganymede.display(t);
 }
 ```
 
@@ -334,7 +335,7 @@ class Weather {
   constructor(city: string) {
     this.city = city;
   }
-  async [jupyter.$display]() {
+  async [ganymede.$display]() {
     const forecast = await Promise.resolve("18°C, light rain"); // e.g. a fetch
     return { "text/markdown": `**${this.city}**: ${forecast}` };
   }
@@ -345,9 +346,9 @@ new Weather("Portland");
 
 #### In a library
 
-`jupyter.$display` is `Symbol.for("Jupyter.display")`. Code in a module,
+`ganymede.$display` is `Symbol.for("Jupyter.display")`. Code in a module,
 which might also run outside a notebook, should use that form, so it
-doesn't depend on the `jupyter` global:
+doesn't depend on the `ganymede` global:
 
 ```ts
 // matrix.ts
@@ -367,7 +368,7 @@ Outside a notebook the method is never called. A library written this way
 displays the same in `deno jupyter`.
 
 For type checking, see [Editor types](editor-types.md): only
-`jupyter.$display` carries the precise method type.
+`ganymede.$display` carries the precise method type.
 
 ### Display math from a symbolic library
 
@@ -375,7 +376,7 @@ A symbolic library such as [nerdamer](https://nerdamer.com) returns
 expression objects that have a `toTeX()` method. Give their shared prototype a
 `[Symbol.for("Jupyter.display")]` method (see
 [Custom display for your own classes](#custom-display-for-your-own-classes))
-that returns the same bundle `jupyter.tex` makes, and an expression shows as
+that returns the same bundle `ganymede.tex` makes, and an expression shows as
 math wherever it is a cell's result. The nerdamer 2.1 bundle has calculus
 built in; `nerdamer.diff` needs no extra import. This `ts` block is not run
 in the notebook, which doesn't install nerdamer:
@@ -395,20 +396,20 @@ nerdamer.diff("(x^2+1)^3", "x");
 
 The last line shows `6 \cdot x \cdot \left(x^{2}+1\right)^{2}` as math, with
 that TeX as the text version. Without the prototype method,
-`jupyter.tex(expression)` shows one expression as math, and
-`` jupyter.tex`f'(x) = ${e}` `` shows it with a label, with the expression
+`ganymede.tex(expression)` shows one expression as math, and
+`` ganymede.tex`f'(x) = ${e}` `` shows it with a label, with the expression
 as `e`.
 
 ### Values shown richly without any code
 
-A cell's result, or a value passed to `jupyter.display`, gets a rich
+A cell's result, or a value passed to `ganymede.display`, gets a rich
 output when it looks like one of the objects below. The checks are by
 shape (duck typing), so they work with any library that produces such
 objects, without a dependency on it. They are checked in this order:
 
 | Value | Shown as | Detected by |
 | --- | --- | --- |
-| Object with a `[jupyter.$display]()` method | whatever it returns | the method |
+| Object with a `[ganymede.$display]()` method | whatever it returns | the method |
 | Canvas | PNG image | a `toDataURL()` method |
 | Vega or Vega-Lite chart | interactive chart | a `toSpec()` method returning a spec with `$schema` |
 | Arrow table, Polars DataFrame, DuckDB result | [table](#tables) | Arrow: `schema.fields`, `numRows`, `getChild()`; Polars: `schema`, `head()`, `toRecords()`; DuckDB: `columnNames()`, `columnTypes()`, `getRowsJS()`, `currentRowCount` (a reader, from `runAndReadAll()`) |
@@ -501,29 +502,29 @@ buffers; that is not supported here.
 
 ### Getting a bundle with format
 
-`await jupyter.format(value)` returns the MIME bundle that displaying
+`await ganymede.format(value)` returns the MIME bundle that displaying
 `value` would send, without showing anything. Use it to check a custom
 display, or to reuse the rendered output elsewhere:
 
 ```ts cell
-const bundle = await jupyter.format(new Temperature(12));
+const bundle = await ganymede.format(new Temperature(12));
 Object.keys(bundle);  // [ 'text/plain', 'text/html' ]
 ```
 
 ```ts
 import { writeFileSync } from "node:fs";
 
-const report = await jupyter.format(jupyter.md`# Weekly report`);
+const report = await ganymede.format(ganymede.md`# Weekly report`);
 writeFileSync("report.md", report["text/markdown"] as string);
 ```
 
 For plain values the `text/plain` entry contains terminal color codes,
-as the notebook shows them: `await jupyter.format(42)` returns
+as the notebook shows them: `await ganymede.format(42)` returns
 `{ "text/plain": "\x1b[33m42\x1b[39m" }`.
 
 ### Raw messages with broadcast
 
-`jupyter.broadcast(msgType, content, { metadata?, buffers? })` sends a
+`ganymede.broadcast(msgType, content, { metadata?, buffers? })` sends a
 message of any type on the kernel's output channel (IOPub), as a reply to
 the running cell. The helpers above are built on it. Use it for message
 types they don't cover; the [Jupyter messaging spec](https://jupyter-client.readthedocs.io/en/stable/messaging.html#messages-on-the-iopub-pub-sub-channel)
@@ -537,11 +538,11 @@ flicker:
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 for (const n of [3, 2, 1]) {
-  jupyter.broadcast("clear_output", { wait: true });
-  await jupyter.display(jupyter.md`Launching in **${n}**…`);
+  ganymede.broadcast("clear_output", { wait: true });
+  await ganymede.display(ganymede.md`Launching in **${n}**…`);
   await sleep(1000);
 }
-jupyter.broadcast("clear_output", { wait: true });
+ganymede.broadcast("clear_output", { wait: true });
 "🚀";
 ```
 
@@ -559,7 +560,7 @@ Tables, SQL and charts, each with a text summary that agents and consoles read. 
 
 ### Tables
 
-`jupyter.table(value, options?)` shows rows and columns as a table. It
+`ganymede.table(value, options?)` shows rows and columns as a table. It
 takes an array of row objects, an array of arrays (named with
 `columns`), an Arrow table, a Polars DataFrame or a `@duckdb/node-api`
 result:
@@ -571,7 +572,7 @@ const moons = [
   { moon: "Ganymede", radius_km: 2634.1, discovered: new Date("1610-01-07") },
   { moon: "Callisto", radius_km: 2410.3, discovered: new Date("1610-01-07") },
 ];
-jupyter.table(moons, { title: "Galilean moons" });
+ganymede.table(moons, { title: "Galilean moons" });
 ```
 
 The output has three parts, so each frontend shows what it can:
@@ -635,16 +636,16 @@ the source when it declares them (Arrow, Polars, DuckDB), and otherwise
 from the rows embedded. An Arrow table, Polars DataFrame or DuckDB result
 shows as a table without the call when it is a cell's value. For DuckDB,
 that is a reader from `runAndReadAll()`: a `run()` result loads its rows
-asynchronously, so `jupyter.table` refuses it.
+asynchronously, so `ganymede.table` refuses it.
 
 ### SQL with DuckDB
 
-`jupyter.sql` runs SQL on an in-memory [DuckDB](https://duckdb.org)
+`ganymede.sql` runs SQL on an in-memory [DuckDB](https://duckdb.org)
 database, as a tagged template. The result shows as a [table](#tables):
 
 ```ts cell
 const min = 2000;
-await jupyter.sql`
+await ganymede.sql`
   select moon, radius_km
   from (values ('Io', 1821.6), ('Ganymede', 2634.1), ('Callisto', 2410.3)) as m(moon, radius_km)
   where radius_km > ${min}
@@ -655,14 +656,14 @@ A `${value}` can't change the query, whatever it holds: it becomes a
 bound parameter, or in the browser target a quoted literal (so that an
 interrupt can stop the query). `Date`s go in as ISO strings,
 objects and arrays as JSON. For text that has to be part of the query, a
-table name or a file path built in code, use `jupyter.sql.raw(text)`,
+table name or a file path built in code, use `ganymede.sql.raw(text)`,
 and never with text from outside the notebook.
 
 The result has `columns` (name and DuckDB type) and `rows` (plain
 objects), for code that goes on with the data:
 
 ```ts cell
-const { rows } = await jupyter.sql`select range as n from range(3)`;
+const { rows } = await ganymede.sql`select range as n from range(3)`;
 rows.map((r) => r.n);  // [ 0, 1, 2 ]
 ```
 
@@ -673,17 +674,17 @@ suffix: the second `id` is `id_1`.
 
 DuckDB reads CSV, Parquet and JSON files by path or URL, and Parquet over
 HTTP in ranges, fetching only the columns a query needs.
-`jupyter.sql.load(name, source)` makes a table from a file, or from
+`ganymede.sql.load(name, source)` makes a table from a file, or from
 data the notebook already has: an array of row objects, an Arrow table
 or a Polars DataFrame. Rows go in whole; bytes become base64 text.
 
 ```ts cell
-await jupyter.sql.load("weather", "https://raw.githubusercontent.com/vega/vega-datasets/v2.11.0/data/seattle-weather.csv");
-await jupyter.sql.load("moons", [
+await ganymede.sql.load("weather", "https://raw.githubusercontent.com/vega/vega-datasets/v2.11.0/data/seattle-weather.csv");
+await ganymede.sql.load("moons", [
   { moon: "Io", radius_km: 1821.6, discovered: new Date("1610-01-08") },
   { moon: "Ganymede", radius_km: 2634.1, discovered: new Date("1610-01-07") },
 ]);
-await jupyter.sql`select year(date) as year, round(avg(temp_max), 1) as avg_high from weather group by year order by year`;
+await ganymede.sql`select year(date) as year, round(avg(temp_max), 1) as avg_high from weather group by year order by year`;
 ```
 
 The database opens on the first query, which loads DuckDB: the
@@ -691,15 +692,15 @@ The database opens on the first query, which loads DuckDB: the
 like any `npm:` import), and DuckDB's WebAssembly build from a CDN in the
 browser target and the Ganymede apps, unless the page serves its own
 copies ([`SQL_MODULES`](integration-browser.md)). It lasts until the kernel restarts
-or `await jupyter.sql.close()`. Interrupting the kernel stops a running
-query. `await jupyter.sql.connection()` returns DuckDB's own connection
+or `await ganymede.sql.close()`. Interrupting the kernel stops a running
+query. `await ganymede.sql.connection()` returns DuckDB's own connection
 for anything the tag doesn't cover. workerd has no DuckDB.
 
 ### Charts
 
 For a wide range of charts, each with its code and output, see the [chart gallery](charts.md).
 
-`jupyter.chart` draws a chart in the kernel and shows it as one SVG, with
+`ganymede.chart` draws a chart in the kernel and shows it as one SVG, with
 its title and legend inside, plus a text summary for readers that can't
 see it (an agent, `jupyter console`, a notebook converted to text). The
 SVG shows the same in the Ganymede apps, JupyterLab, VS Code and a
@@ -713,7 +714,7 @@ Both are 2D; for a surface, pass a Plotly figure: see [3D plots](#3d-plots).
 Pass a [Vega-Lite](https://vega.github.io/vega-lite/) spec:
 
 ```ts cell
-jupyter.chart({
+ganymede.chart({
   title: "Galilean moons",
   data: { values: [
     { moon: "Io", radius_km: 1821.6 },
@@ -731,7 +732,7 @@ jupyter.chart({
 
 A Vega spec, or a [vega-lite-api](https://github.com/vega/vega-lite-api)
 chart, works the same. A spec's own `config` wins over the defaults.
-`jupyter.chart(spec, { spec: true })` also keeps the spec, under
+`ganymede.chart(spec, { spec: true })` also keeps the spec, under
 `application/vnd.vegalite.v5+json`, for a frontend that draws Vega
 itself.
 
@@ -747,7 +748,7 @@ const moons = [
   { moon: "Ganymede", radius_km: 2634.1, group: "outer" },
   { moon: "Callisto", radius_km: 2410.3, group: "outer" },
 ];
-jupyter.chart(Plot, {
+ganymede.chart(Plot, {
   title: "Galilean moons",
   color: { legend: true },
   marks: [Plot.barY(moons, { x: "moon", y: "radius_km", fill: "group" }), Plot.ruleY([0])],
@@ -755,7 +756,7 @@ jupyter.chart(Plot, {
 ```
 
 Plot draws a title, caption and categorical legend as HTML beside its
-SVG, which a reader that shows only images drops. `jupyter.chart` draws
+SVG, which a reader that shows only images drops. `ganymede.chart` draws
 `title`, `subtitle`, `caption` and the color legend into the SVG
 instead: `color: { legend: true }` draws swatches for categories and a
 ramp for a continuous scale, and `legend: "swatches"` or `"ramp"` picks
@@ -767,8 +768,8 @@ vega and vega-lite (version 6), and [linkedom](https://github.com/WebReflection/
 for Plot where there is no DOM, load through the cell's import on first
 use, so a notebook that draws no chart loads none of them. A chart past
 2 MB of SVG logs a warning, as every point is in the notebook: aggregate
-or sample the data first, for example with `jupyter.sql`. workerd
-bundles a cell's imports before it runs, so `jupyter.chart` can't
+or sample the data first, for example with `ganymede.sql`. workerd
+bundles a cell's imports before it runs, so `ganymede.chart` can't
 draw Vega-Lite or Plot there; a Plotly figure loads nothing in the kernel
 and works on every runtime.
 
@@ -776,7 +777,7 @@ and works on every runtime.
 
 Vega-Lite and Observable Plot draw in two dimensions. For a surface, such
 as a function of two variables f(x, y) = 2x^3 + 3y^3 or a loss surface,
-pass `jupyter.chart` a [Plotly](https://plotly.com/javascript/) figure,
+pass `ganymede.chart` a [Plotly](https://plotly.com/javascript/) figure,
 the `{ data, layout }` object you would give `Plotly.newPlot`:
 
 ```ts cell
@@ -786,13 +787,13 @@ const linspace = (a: number, b: number, n: number) =>
 const xs = linspace(-2, 2, 25);
 const ys = linspace(-2, 2, 25);
 const z = ys.map((y) => xs.map((x) => 2 * x ** 3 + 3 * y ** 3));
-jupyter.chart({
+ganymede.chart({
   data: [{ type: "surface", x: xs, y: ys, z }],
   layout: { title: { text: "f(x, y) = 2x³ + 3y³" } },
 });
 ```
 
-`jupyter.chart` takes an object as a Plotly figure when its `data` is an
+`ganymede.chart` takes an object as a Plotly figure when its `data` is an
 array of objects (the traces) and it has none of the keys a Vega-Lite or
 Vega spec has (`$schema`, `mark`, `marks`, `layer`, `concat`, `hconcat`,
 `vconcat`, `facet`, `repeat`, `spec`). A Vega-Lite spec's `data` is an
@@ -835,8 +836,8 @@ Where each form shows:
 
 To choose the forms yourself, for example to write your own summary or
 load plotly.js from somewhere else, send the bundle with
-[`jupyter.display`](#sending-a-mime-bundle-directly) and `{ raw: true }`.
-This is what `jupyter.chart` sends, with the summary written by hand:
+[`ganymede.display`](#sending-a-mime-bundle-directly) and `{ raw: true }`.
+This is what `ganymede.chart` sends, with the summary written by hand:
 
 ```ts
 function plotly(figure: { data: unknown[]; layout?: object }, summary: string) {
@@ -874,7 +875,7 @@ function plotly(figure: { data: unknown[]; layout?: object }, summary: string) {
   };
 }
 
-await jupyter.display(
+await ganymede.display(
   plotly(
     { data: [{ type: "surface", x: xs, y: ys, z }] },
     "Surface plot of f(x, y) = 2x^3 + 3y^3 for x and y in [-2, 2], on a 25 x 25 grid.",
@@ -883,7 +884,7 @@ await jupyter.display(
 );
 ```
 
-For a flat view of the same function, `jupyter.chart` can draw a heatmap
+For a flat view of the same function, `ganymede.chart` can draw a heatmap
 or contour plot with Observable Plot's `Plot.raster` or `Plot.contour`.
 
 ## Asking and interrupting
@@ -936,17 +937,17 @@ When nothing can answer, `prompt` returns `null` and `confirm` returns
 headless runners, such as `nbconvert --execute`), and always on
 workerd. Code meant to run unattended should handle `null`.
 
-### Stopping on interrupt: `jupyter.signal`
+### Stopping on interrupt: `ganymede.signal`
 
 An interrupt ends the running cell, but it can't settle a promise the cell
 is waiting on. The kernel stops waiting for the cell; the cell's own
 `await` stays pending. When only your code can end the wait, such as a
-reply over a [comm](widgets.md#comms), pass it `jupyter.signal` so it can
+reply over a [comm](widgets.md#comms), pass it `ganymede.signal` so it can
 give up and clean up:
 
 ```ts
-const ask = jupyter.comm.open("my.app", { question: "ready?" });
-const signal = jupyter.signal;
+const ask = ganymede.comm.open("my.app", { question: "ready?" });
+const signal = ganymede.signal;
 const answer = await new Promise((resolve, reject) => {
   ask.onMsg((m) => resolve(m.data));
   signal.addEventListener("abort", () => {
@@ -956,9 +957,9 @@ const answer = await new Promise((resolve, reject) => {
 });
 ```
 
-`jupyter.signal` is an ordinary `AbortSignal`, so APIs that take one
-accept it as is: `fetch(url, { signal: jupyter.signal })`,
-`addEventListener(type, listener, { signal: jupyter.signal })`, or
+`ganymede.signal` is an ordinary `AbortSignal`, so APIs that take one
+accept it as is: `fetch(url, { signal: ganymede.signal })`,
+`addEventListener(type, listener, { signal: ganymede.signal })`, or
 `setTimeout` from `node:timers/promises`.
 
 - Each cell gets its own signal, and an interrupt aborts only the running
@@ -971,7 +972,7 @@ accept it as is: `fetch(url, { signal: jupyter.signal })`,
   runs during a cell (on a kernel subshell) shares the cell's.
 - Read it once, when the work starts, and keep it. The kernel can't tell
   which cell a timer callback or a later `await` belongs to, so reading
-  `jupyter.signal` there gets the signal of whatever started last.
+  `ganymede.signal` there gets the signal of whatever started last.
 - It behaves the same on every runtime. It matters most on Bun, workerd
   and the browser target, where an interrupted cell's pending work
   keeps running.
@@ -991,24 +992,24 @@ from the run's outputs by name, without parsing them. With
 ganymede execute fremont.ipynb -p counter="2nd Ave" -p days=7 --results
 ```
 
-`jupyter.params` holds the parameters, a frozen object. Take defaults with
+`ganymede.params` holds the parameters, a frozen object. Take defaults with
 destructuring, so the notebook still runs on its own:
 
 ```ts cell
-const { counter = "Fremont", days = 30 } = jupyter.params as { counter?: string; days?: number };
+const { counter = "Fremont", days = 30 } = ganymede.params as { counter?: string; days?: number };
 ```
 
-`jupyter.result(name, value)` publishes a value under a name:
+`ganymede.result(name, value)` publishes a value under a name:
 
 ```ts cell
-jupyter.result("weekday_drop", -0.19);
+ganymede.result("weekday_drop", -0.19);
 ```
 
 - Parameters arrive as a JSON object in the kernel's `GANYMEDE_PARAMS`
   environment variable, so any launcher can pass them, and any kernel
   can read them (`json.loads(os.environ.get("GANYMEDE_PARAMS", "{}"))` in
   Python). A value that isn't a JSON object makes reading
-  `jupyter.params` throw a `TypeError`. The browser target takes them
+  `ganymede.params` throw a `TypeError`. The browser target takes them
   from its `params` option instead.
 - A result is a `display_data` output with the MIME type
   `application/vnd.ganymede.result+json`, holding `{ "name": ..., "value":
@@ -1018,15 +1019,15 @@ jupyter.result("weekday_drop", -0.19);
 - When a name is published more than once, readers take the last output,
   as Python's scrapbook does. Ganymede also reads scrapbook's own outputs.
 
-### Other notebooks: `jupyter.host()`
+### Other notebooks: `ganymede.host()`
 
 Under a [Ganymede](https://ganymede-notebook.com) server, a cell can read
 and search the other notebooks under the server's root, through the
-server's host API. `jupyter.host()` resolves to the server, or to `null`
+server's host API. `ganymede.host()` resolves to the server, or to `null`
 when there is none, as under plain Jupyter:
 
 ```ts
-const host = await jupyter.host();
+const host = await ganymede.host();
 if (host) {
   host.notebook; // "journal/2026-11-11-quakes.ipynb": this notebook
   const { hits } = await host.notebooks.search({ query: "weekday drop", dir: "journal" });
@@ -1041,14 +1042,14 @@ if (host) {
   `[host]` table; a notebook always reads itself. `host.methods` lists
   the methods this notebook may call, and `host.has(method)` checks one.
   A call outside what is allowed rejects with a `HostError` whose `code`
-  is `denied`. `err instanceof jupyter.HostError` tells such an error from
+  is `denied`. `err instanceof ganymede.HostError` tells such an error from
   others; branch on `err.code`. cdp-kernel 0.20.1 and earlier have no
-  `jupyter.HostError`: check `err.name === "HostError"` there.
-- Every call takes `{ signal }`, by default `jupyter.signal`, so an
+  `ganymede.HostError`: check `err.name === "HostError"` there.
+- Every call takes `{ signal }`, by default `ganymede.signal`, so an
   interrupt cancels it (`code` `cancelled`). Other codes are
   `unavailable` (no such method on this server), `failed`, `timeout` and
   `disconnected` (the comm closed, such as on a server restart).
-- With no server, the first `jupyter.host()` waits up to its `timeout`
+- With no server, the first `ganymede.host()` waits up to its `timeout`
   (1 s by default) and resolves `null`; later calls answer `null` at
   once. An interrupt ends the wait.
 - Ganymede 0.8.0 or later answers every call its grant allows: `notebooks.list`,
@@ -1063,20 +1064,20 @@ if (host) {
 - Other notebooks' outputs are data someone else wrote: don't run code
   found in them.
 
-### The device: `jupyter.device()`
+### The device: `ganymede.device()`
 
-`jupyter.device()` is the device that shows the notebook, for its
+`ganymede.device()` is the device that shows the notebook, for its
 clipboard, dialogs, files and more, where an app answers for it. It always
 resolves to a device, never `null`:
 
 ```ts
-const device = await jupyter.device();
+const device = await ganymede.device();
 if (device.has("clipboard.writeText")) await device.clipboard.writeText("from a cell");
 ```
 
 - cdp-kernel has no device code of its own. A
   [preload module](install.md) that reaches an app replaces
-  `jupyter.device`, by assigning to it.
+  `ganymede.device`, by assigning to it.
 - [Ganymede](https://ganymede-notebook.com)'s apps don't replace it yet
   ([ganymede#1369](https://github.com/ganymede-notebook/ganymede/issues/1369)).
   Cells there use the `device` global, whose
@@ -1092,9 +1093,9 @@ if (device.has("clipboard.writeText")) await device.clipboard.writeText("from a 
 ### Notebooks written for Deno
 
 Notebooks written for `deno jupyter` use `Deno.jupyter` rather than
-`jupyter`. Both names refer to the same object where `Deno` exists:
+`ganymede`. Both names refer to the same object where `Deno` exists:
 
-| Kernel | `jupyter` | `Deno.jupyter` |
+| Kernel | `ganymede`, `jupyter` | `Deno.jupyter` |
 | --- | --- | --- |
 | `cdp-deno` | yes | yes |
 | `cdp-node-deno` | yes | yes, through the Deno compatibility shim |
@@ -1102,7 +1103,7 @@ Notebooks written for `deno jupyter` use `Deno.jupyter` rather than
 | `cdp-bun`, `cdp-workerd` | yes | no |
 
 On a Deno target, Deno's own `Deno.jupyter` throws outside `deno jupyter`,
-so the kernel wraps the `Deno` namespace: `Deno.jupyter` returns `jupyter`,
+so the kernel wraps the `Deno` namespace: `Deno.jupyter` returns `ganymede`,
 and everything else is Deno's.
 
 To run an existing Deno notebook on Node, install the `cdp-node-deno`
@@ -1130,18 +1131,18 @@ separate kernel rather than the default because libraries detect Deno
 with `typeof Deno`, and would take Deno code paths that call APIs the
 shim doesn't cover.
 
-New notebooks should use `jupyter`, which works on every kernel.
+New notebooks should use `ganymede`, which works on every kernel.
 
 ### Version and runtime
 
-`jupyter.version` is the version of cdp-kernel running the cell, as
-`cdp-kernel version` prints it. `jupyter.runtime` is a frozen
+`ganymede.version` is the version of cdp-kernel running the cell, as
+`cdp-kernel version` prints it. `ganymede.runtime` is a frozen
 `{ name, version }` for the target the cell runs on, so a notebook that
 has to behave differently on one can check:
 
 ```ts cell
-const { name, version } = jupyter.runtime; // "node", "22.12.0"
-`cdp-kernel ${jupyter.version} on ${name} ${version}`;
+const { name, version } = ganymede.runtime; // "node", "22.12.0"
+`cdp-kernel ${ganymede.version} on ${name} ${version}`;
 ```
 
 `name` is `"node"`, `"deno"`, `"bun"`, `"workerd"` or
@@ -1155,12 +1156,12 @@ Everything on this page works on every runtime, except:
 
 | | Node, Deno | Bun | workerd |
 | --- | --- | --- | --- |
-| `jupyter.image(path)` | yes | yes | no file system: pass bytes |
+| `ganymede.image(path)` | yes | yes | no file system: pass bytes |
 | `prompt`, `confirm` | yes | yes | return `null` / `false` |
 | `Deno.jupyter` | Deno, or Node with `--deno-compat` | no | no |
 | Native-add-on packages (Polars, canvas) | yes | yes | no |
-| `jupyter.sql` | yes | yes | no |
-| `jupyter.chart` | yes | yes | Plotly figures only |
+| `ganymede.sql` | yes | yes | no |
+| `ganymede.chart` | yes | yes | Plotly figures only |
 
 What counts as a cell's result also differs slightly on Bun and workerd:
 only an expression statement at the very end of the cell is a

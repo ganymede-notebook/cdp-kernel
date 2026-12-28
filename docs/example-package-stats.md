@@ -19,6 +19,6 @@ Any launcher can pass parameters, as a JSON object in the kernel's
 `GANYMEDE_PARAMS` environment variable; run by hand, the notebook
 reports on `express`. [Comparing packages](example-compare-packages.md)
 runs it from another notebook. See
-[Parameters and named results](jupyter-api.md#parameters-and-named-results).
+[Parameters and named results](ganymede-api.md#parameters-and-named-results).
 
 @[notebook](../examples/package-stats.hono.ipynb)
