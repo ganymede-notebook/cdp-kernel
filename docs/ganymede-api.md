@@ -1098,9 +1098,11 @@ if (device.has("clipboard.writeText")) await device.clipboard.writeText("from a 
 - cdp-kernel has no device code of its own. A
   [preload module](install.md) that reaches an app replaces
   `ganymede.device`, by assigning to it.
-- [Ganymede](https://ganymede-notebook.com)'s apps don't replace it yet
-  ([ganymede#1369](https://github.com/ganymede-notebook/ganymede/issues/1369)).
-  Cells there use the `device` global, whose
+- [Ganymede](https://ganymede-notebook.com)'s apps do so in their
+  own TypeScript kernel, in releases after 0.25.0. In 0.25.0 and earlier,
+  use the `device` global there. For a kernel on a server,
+  [Ganymede's docs](https://ganymede-notebook.com/docs/ganymede-ui/device#the-same-call-in-a-server-kernel)
+  name the module to install it with. The device's
   [reference](https://ganymede-notebook.com/docs/cell-api/device) lists
   what an app answers.
 - With no such preload, `device.available` is `false`, `device.has()`

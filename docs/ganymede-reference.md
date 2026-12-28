@@ -704,7 +704,8 @@ device(options?: DeviceOptions): Promise<KernelDevice>;
 
 The device that shows this notebook, where an app answers for it: its
 clipboard, dialogs, files and more. It always resolves to a device.
-Ganymede's apps don't answer it yet: use their `device` global there.
+In the Ganymede apps' own kernel it is the app's device, in releases
+after 0.25.0. Before that, use the `device` global there.
 With no app answering, `available` is `false`, `has()` is `false`, and
 every call rejects with a `DeviceError` whose `code` is `unavailable`.
 
