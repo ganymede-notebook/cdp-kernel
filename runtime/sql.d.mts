@@ -25,8 +25,8 @@ export interface SqlColumn {
 
 /**
  * A query's result. It shows as a table (the same output as
- * `jupyter.table`) when it is a cell's value or passed to
- * `jupyter.display`.
+ * `ganymede.table`) when it is a cell's value or passed to
+ * `ganymede.display`.
  */
 export interface SqlResult extends Displayable {
   /** The result's columns, in order. */
@@ -43,13 +43,13 @@ export const SqlResult: new (columns: SqlColumn[], rows: Record<string, unknown>
   toTableSource(names?: string[]): import("./table.d.mts").TableSource;
 };
 
-/** Text that `jupyter.sql` puts into the query as written: see `sql.raw`. */
+/** Text that `ganymede.sql` puts into the query as written: see `sql.raw`. */
 export interface SqlFragment {
   readonly __sqlRaw: never;
 }
 
 /**
- * `jupyter.sql`: a tagged template that runs SQL on the kernel's DuckDB.
+ * `ganymede.sql`: a tagged template that runs SQL on the kernel's DuckDB.
  * Each `${value}` becomes a bound parameter.
  */
 export interface Sql {
@@ -58,7 +58,7 @@ export interface Sql {
    *
    * @example
    * ```ts cell
-   * await jupyter.sql`select ${"Ganymede"} as moon`;
+   * await ganymede.sql`select ${"Ganymede"} as moon`;
    * ```
    */
   (strings: TemplateStringsArray, ...values: unknown[]): Promise<SqlResult>;
@@ -71,7 +71,7 @@ export interface Sql {
    * @example
    * ```ts cell
    * const op = ">";
-   * await jupyter.sql.query(`select 2 ${op} ? as answer`, [1]);
+   * await ganymede.sql.query(`select 2 ${op} ? as answer`, [1]);
    * ```
    */
   query(text: string, params?: unknown[]): Promise<SqlResult>;
@@ -84,7 +84,7 @@ export interface Sql {
    * @example
    * ```ts
    * const table = "moons";
-   * await jupyter.sql`select count(*) as n from ${jupyter.sql.raw(table)}`;
+   * await ganymede.sql`select count(*) as n from ${ganymede.sql.raw(table)}`;
    * ```
    */
   raw(text: string): SqlFragment;
@@ -100,11 +100,11 @@ export interface Sql {
    * @throws {TypeError} `name` is empty, or the rows have no columns.
    * @example
    * ```ts cell
-   * await jupyter.sql.load("moons", [
+   * await ganymede.sql.load("moons", [
    *   { moon: "Io", radius_km: 1821.6 },
    *   { moon: "Ganymede", radius_km: 2634.1 },
    * ]);
-   * await jupyter.sql`select moon from moons order by radius_km desc`;
+   * await ganymede.sql`select moon from moons order by radius_km desc`;
    * ```
    */
   load(name: string, source: unknown): Promise<void>;
@@ -114,7 +114,7 @@ export interface Sql {
    *
    * @example
    * ```ts
-   * await jupyter.sql.close();
+   * await ganymede.sql.close();
    * ```
    */
   close(): Promise<void>;
@@ -125,7 +125,7 @@ export interface Sql {
    *
    * @example
    * ```ts
-   * const conn = await jupyter.sql.connection();
+   * const conn = await ganymede.sql.connection();
    * ```
    */
   connection(): Promise<unknown>;

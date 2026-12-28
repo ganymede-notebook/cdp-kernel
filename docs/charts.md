@@ -4,7 +4,7 @@ outline: [2, 3]
 
 # Chart gallery
 
-`jupyter.chart` draws a chart from a spec or a few options and shows it in
+`ganymede.chart` draws a chart from a spec or a few options and shows it in
 the notebook. It takes a [Vega-Lite](https://vega.github.io/vega-lite/) or
 [Vega](https://vega.github.io/vega/) spec, the
 [Observable Plot](https://observablehq.com/plot/) module with its options,
@@ -12,7 +12,10 @@ or a [Plotly](https://plotly.com/javascript/) figure. This page shows a
 wide range of charts, each with the code that makes it, so you can start
 from the one closest to what you need. The rules (what loads, what a
 chart's output holds, what differs by runtime) are in
-[the `jupyter` namespace](jupyter-api.md#charts).
+[the `ganymede` object](ganymede-api.md#charts).
+
+cdp-kernel 0.20.1 and earlier, which Ganymede 0.25.0 and earlier include,
+have only the object's older name: write `jupyter.chart` there.
 
 Each output is the real output from the `cdp-node` kernel when these docs
 were built. Vega-Lite, Vega and Plot charts are one SVG, drawn in the
@@ -54,7 +57,7 @@ const day = (start: string, n: number) => new Date(Date.parse(start) + n * 864e5
 
 A Vega-Lite spec is a JSON object that says what data to draw, which
 mark to draw it with, and how fields map to position, color and size.
-Pass it to `jupyter.chart`. The [Vega-Lite
+Pass it to `ganymede.chart`. The [Vega-Lite
 gallery](https://vega.github.io/vega-lite/examples/) has many more.
 
 ### Sorted bar
@@ -63,7 +66,7 @@ Compare one number across a few categories, with the longest bar first.
 Long labels read better on a horizontal bar.
 
 ```ts cell
-jupyter.chart({
+ganymede.chart({
   title: "Mass of the Galilean moons",
   data: { values: [
     { moon: "Io", mass: 8.93 },
@@ -85,7 +88,7 @@ Compare a number across categories for each of a few groups, side by side.
 `xOffset` places the bars of one category next to each other.
 
 ```ts cell
-jupyter.chart({
+ganymede.chart({
   title: "Issues closed per quarter",
   data: { values: [
     { quarter: "Q1", team: "Kernel", closed: 31 }, { quarter: "Q1", team: "Docs", closed: 18 },
@@ -111,7 +114,7 @@ with a color field.
 ```ts cell
 const severities = ["low", "medium", "high"];
 const months = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-jupyter.chart({
+ganymede.chart({
   title: "Bug reports by severity",
   data: { values: months.flatMap((month, i) =>
     severities.map((severity, k) => ({ month, severity, rank: k, reports: Math.round(14 - 2 * k + 4 * Math.sin(i + k * 2)) }))) },
@@ -139,7 +142,7 @@ const dailyObservations = Array.from({ length: 30 }, (_, i) => i).flatMap((i) =>
     telescope,
     observations: Math.round(120 / (k + 1) + 3 * i / (k + 1) + normal(0, 6)),
   })));
-jupyter.chart({
+ganymede.chart({
   title: "Observations per night",
   data: { values: dailyObservations },
   mark: { type: "line", strokeWidth: 2 },
@@ -157,7 +160,7 @@ Show how a total over time divides between its parts.
 
 ```ts cell
 const sources = ["search", "docs links", "social"];
-jupyter.chart({
+ganymede.chart({
   title: "Site visits by source, 2026",
   data: { values: Array.from({ length: 12 }, (_, m) => m).flatMap((m) =>
     sources.map((source, k) => ({
@@ -191,7 +194,7 @@ const planets = Array.from({ length: 36 }, (_, i) => {
     mass: round(Math.exp(normal(1 + methods.indexOf(method), 0.8)), 1),
   };
 });
-jupyter.chart({
+ganymede.chart({
   title: "Exoplanets",
   data: { values: planets },
   mark: { type: "circle", opacity: 0.75 },
@@ -211,7 +214,7 @@ Show how values spread. `bin` groups a number into ranges and an
 
 ```ts cell
 const responseTimes = Array.from({ length: 400 }, () => ({ ms: round(Math.exp(normal(4.6, 0.45)), 0) }));
-jupyter.chart({
+ganymede.chart({
   title: "Response time",
   data: { values: responseTimes },
   mark: "bar",
@@ -235,7 +238,7 @@ const commits = weekdays.flatMap((weekday, d) =>
     hour,
     commits: Math.max(0, Math.round((d < 5 ? 9 : 2) * Math.exp(-((hour - 14) ** 2) / 30) + normal(0, 0.8))),
   })));
-jupyter.chart({
+ganymede.chart({
   title: "Commits by weekday and hour",
   data: { values: commits },
   mark: "rect",
@@ -255,7 +258,7 @@ the points beyond.
 ```ts cell
 const readoutTimes = ["Camera A", "Camera B", "Camera C", "Camera D"].flatMap((camera, k) =>
   Array.from({ length: 24 }, () => ({ camera, seconds: round(Math.exp(normal(3.2 - 0.25 * k, 0.25 + 0.05 * k)), 1) })));
-jupyter.chart({
+ganymede.chart({
   title: "Readout time by camera",
   data: { values: readoutTimes },
   mark: { type: "boxplot", extent: 1.5 },
@@ -274,7 +277,7 @@ Show parts of a whole, when there are only a few parts. An `arc` mark with
 an `innerRadius` leaves the hole.
 
 ```ts cell
-jupyter.chart({
+ganymede.chart({
   title: "Where the observing time goes",
   data: { values: [
     { use: "Survey", hours: 540 },
@@ -300,7 +303,7 @@ it spans the chart.
 const buildMinutes = [
   7.2, 6.8, 7.5, 9.1, 8.4, 6.9, 6.5, 7.8, 10.2, 8.8, 7.1, 6.6, 7.3, 6.4,
 ].map((minutes, i) => ({ date: day("2026-12-01", i), minutes }));
-jupyter.chart({
+ganymede.chart({
   title: "CI time per day",
   data: { values: buildMinutes },
   layer: [
@@ -329,7 +332,7 @@ Draw the same chart once for each value of a field, on shared axes.
 `facet` with `columns` wraps the panels.
 
 ```ts cell
-jupyter.chart({
+ganymede.chart({
   title: "Observations per night, by telescope",
   data: { values: dailyObservations },
   facet: { field: "telescope", type: "nominal", columns: 3, title: null },
@@ -355,7 +358,7 @@ const trial = Array.from({ length: 40 }, (_, i) => {
   const dose = round(0.5 + (i * 9.5) / 39, 2);
   return { dose, response: round(12 + 6.5 * Math.log(dose + 1) * 2 + normal(0, 2.2), 1) };
 });
-jupyter.chart({
+ganymede.chart({
   title: "Response against dose, with a fitted line",
   data: { values: trial },
   layer: [
@@ -383,7 +386,7 @@ jupyter.chart({
 Print each bar's value on it, with a text layer over the bars.
 
 ```ts cell
-jupyter.chart({
+ganymede.chart({
   title: "Orbital period of the Galilean moons",
   data: { values: [
     { moon: "Io", days: 1.77 },
@@ -408,7 +411,7 @@ jupyter.chart({
 view has its own encoding; the data is shared.
 
 ```ts cell
-jupyter.chart({
+ganymede.chart({
   data: { values: planets },
   hconcat: [
     {
@@ -438,8 +441,8 @@ jupyter.chart({
 
 ## Observable Plot
 
-Pass `jupyter.chart` the Plot module and the options you would give
-`Plot.plot`. Import it once; the cells below share it. `jupyter.chart`
+Pass `ganymede.chart` the Plot module and the options you would give
+`Plot.plot`. Import it once; the cells below share it. `ganymede.chart`
 draws `title`, `subtitle`, `caption` and the color legend into the SVG,
 where Plot would put them in HTML beside it.
 
@@ -462,7 +465,7 @@ const stars = Array.from({ length: 70 }, () => {
     age: round(Math.abs(normal(4, 2.5)), 1),
   };
 });
-jupyter.chart(Plot, {
+ganymede.chart(Plot, {
   title: "Stars by temperature and luminosity",
   color: { legend: true, scheme: "viridis", label: "Age (billion years)" },
   x: { type: "log", label: "Surface temperature (K)" },
@@ -480,7 +483,7 @@ chart of changes needs.
 let level = 0;
 const drift = Array.from({ length: 60 }, (_, i) => ({ week: i + 1, change: round((level += normal(0, 1.2) - 0.05), 2) }));
 const low = drift.reduce((a, b) => (b.change < a.change ? b : a));
-jupyter.chart(Plot, {
+ganymede.chart(Plot, {
   title: "Change in open issues since the start of the year",
   x: { label: "Week" },
   y: { label: "Issues", grid: true },
@@ -499,7 +502,7 @@ jupyter.chart(Plot, {
 [3D surface](#plotly). Give it a function and the area to sample.
 
 ```ts cell
-jupyter.chart(Plot, {
+ganymede.chart(Plot, {
   title: "f(x, y) = sin(x) · cos(y) + x / 4",
   color: { legend: true, scheme: "rdbu", label: "f", type: "diverging" },
   x: { label: "x" },
@@ -526,7 +529,7 @@ const blobs = Array.from({ length: 500 }, (_, i) =>
   i % 3 === 0
     ? { x: round(normal(2, 0.7), 2), y: round(normal(3, 0.8), 2) }
     : { x: round(normal(-1, 1.1), 2), y: round(normal(0, 1), 2) });
-jupyter.chart(Plot, {
+ganymede.chart(Plot, {
   title: "Where the observations fall",
   color: { legend: true, scheme: "ylgnbu", label: "Density" },
   marks: [
@@ -542,7 +545,7 @@ jupyter.chart(Plot, {
 which keeps the size of the picture the same however many points there are.
 
 ```ts cell
-jupyter.chart(Plot, {
+ganymede.chart(Plot, {
   title: "Hexbin of the same observations",
   color: { legend: true, scheme: "magma", label: "Observations" },
   marks: [Plot.hexagon(blobs, Plot.hexbin({ fill: "count" }, { x: "x", y: "y", binWidth: 22 }))],
@@ -560,7 +563,7 @@ const activity = Array.from({ length: 26 * 7 }, (_, i) => ({
   weekday: i % 7,
   commits: Math.max(0, Math.round((i % 7 < 5 ? 5 : 1) * (1 + Math.sin(i / 20)) + normal(0, 1.5))),
 }));
-jupyter.chart(Plot, {
+ganymede.chart(Plot, {
   title: "Commits per day, 26 weeks",
   height: 240,
   marginLeft: 40,
@@ -585,7 +588,7 @@ const apertures = [
   { telescope: "Scope E", cm: 27, kind: "refractor" },
   { telescope: "Scope F", cm: 22, kind: "refractor" },
 ];
-jupyter.chart(Plot, {
+ganymede.chart(Plot, {
   title: "Aperture of each telescope",
   color: { legend: "swatches", domain: ["reflector", "refractor"] },
   x: { label: null },
@@ -599,12 +602,12 @@ jupyter.chart(Plot, {
 
 ### Title, subtitle and caption
 
-Plot draws these beside its SVG, as HTML. `jupyter.chart` draws them
+Plot draws these beside its SVG, as HTML. `ganymede.chart` draws them
 into the SVG instead, so they travel with the chart.
 
 ```ts cell
 const exports_ = Array.from({ length: 24 }, (_, i) => ({ month: i, tonnes: round(40 + 1.8 * i + 6 * Math.sin(i / 2) + normal(0, 1.5), 1) }));
-jupyter.chart(Plot, {
+ganymede.chart(Plot, {
   title: "Regolith shipped to the orbital depot",
   subtitle: "Monthly, over two years, in tonnes",
   caption: "Source: made-up figures for this gallery.",
@@ -620,14 +623,14 @@ jupyter.chart(Plot, {
 ## Vega
 
 A [Vega](https://vega.github.io/vega/) spec is the lower level under
-Vega-Lite: you write the scales, axes and marks yourself. `jupyter.chart`
+Vega-Lite: you write the scales, axes and marks yourself. `ganymede.chart`
 tells it by its `$schema`, which a Vega spec needs
 (`https://vega.github.io/schema/vega/v5.json`).
 
 ### A bar chart in Vega
 
 ```ts cell
-jupyter.chart({
+ganymede.chart({
   $schema: "https://vega.github.io/schema/vega/v5.json",
   width: 360,
   height: 200,
@@ -669,7 +672,7 @@ A [Plotly](https://plotly.com/javascript/) figure is the `{ data, layout }`
 object you would give `Plotly.newPlot`. The kernel loads nothing for it:
 the figure goes out as JSON, and the frontend draws it with plotly.js, so
 these charts are interactive where plotly.js runs (drag a 3D plot to turn
-it, hover for values). [3D plots](jupyter-api.md#3d-plots) lists which
+it, hover for values). [3D plots](ganymede-api.md#3d-plots) lists which
 frontends draw them. Keep grids small, since the notebook saves every
 point.
 
@@ -679,7 +682,7 @@ A function of two variables, as a surface.
 
 ```ts cell
 const grid = linspace(-3, 3, 30);
-jupyter.chart({
+ganymede.chart({
   data: [{
     type: "surface",
     x: grid,
@@ -697,7 +700,7 @@ Points in space, here a helix of measurements with a color for the height.
 
 ```ts cell
 const turns = linspace(0, 6 * Math.PI, 120);
-jupyter.chart({
+ganymede.chart({
   data: [{
     type: "scatter3d",
     mode: "markers",
@@ -717,7 +720,7 @@ The flat view of a surface: lines of equal value, filled.
 ```ts cell
 const field = linspace(-3, 3, 40);
 const peak = (x: number, y: number, cx: number, cy: number, w: number) => Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / w);
-jupyter.chart({
+ganymede.chart({
   data: [{
     type: "contour",
     x: field,
@@ -737,7 +740,7 @@ A radar chart, with one value on each axis around a circle.
 
 ```ts cell
 const axes = ["Range", "Power", "Mass", "Resilience", "Cost", "Range"];
-jupyter.chart({
+ganymede.chart({
   data: [
     { type: "scatterpolar", name: "Probe A", fill: "toself", r: [3, 4, 3, 5, 5, 3], theta: axes },
     { type: "scatterpolar", name: "Probe B", fill: "toself", r: [5, 5, 4, 3, 3, 5], theta: axes },
@@ -755,7 +758,7 @@ jupyter.chart({
 Nested parts of a whole, as rings. The same data works as a `treemap`.
 
 ```ts cell
-jupyter.chart({
+ganymede.chart({
   data: [{
     type: "sunburst",
     labels: ["Mission", "Spacecraft", "Ground", "Science", "Bus", "Power", "Comms", "Operations", "Imager", "Spectrometer"],
@@ -769,13 +772,13 @@ jupyter.chart({
 
 ## Tips
 
-**Keep the spec.** `jupyter.chart(spec, { spec: true })` also sends the
+**Keep the spec.** `ganymede.chart(spec, { spec: true })` also sends the
 Vega-Lite or Vega spec, as `application/vnd.vegalite.v5+json` or
 `application/vnd.vega.v5+json`, for a frontend that draws Vega itself
 (JupyterLab does, with its Vega renderer). The SVG is still sent.
 
 ```ts cell
-jupyter.chart({
+ganymede.chart({
   data: { values: [{ a: "x", b: 3 }, { a: "y", b: 5 }] },
   mark: "bar",
   width: { step: 60 },
@@ -788,12 +791,12 @@ jupyter.chart({
 
 **Aggregate before you chart.** Every point of a chart is in the notebook,
 and a chart past 2 MB of SVG logs a warning. Let DuckDB do the counting
-with [`jupyter.sql`](jupyter-api.md#sql-with-duckdb), and chart what comes
+with [`ganymede.sql`](ganymede-api.md#sql-with-duckdb), and chart what comes
 back: 200,000 events become 24 bars. These events are made by a formula, so
 they are the same on every build, and they bunch around midday.
 
 ```ts cell
-const { rows: perHour } = await jupyter.sql`
+const { rows: perHour } = await ganymede.sql`
   select cast(floor(24 * (u1 + u2) / 2) as integer) as hour, count(*) as events
   from (
     select (range * 7919 % 10007) / 10007.0 as u1,
@@ -801,7 +804,7 @@ const { rows: perHour } = await jupyter.sql`
     from range(200000))
   group by hour
   order by hour`;
-jupyter.chart({
+ganymede.chart({
   title: "200,000 events, by hour of day",
   data: { values: perHour },
   mark: "bar",
@@ -813,10 +816,10 @@ jupyter.chart({
 ```
 
 **Shorter calls.** The helpers don't depend on `this`, so you can take them
-off `jupyter` once and call them by name:
+off `ganymede` once and call them by name:
 
 ```ts cell
-const { chart, table, sql, md } = jupyter;
+const { chart, table, sql, md } = ganymede;
 chart({
   title: "Same chart, shorter call",
   data: { values: [{ moon: "Io", km: 1821.6 }, { moon: "Europa", km: 1560.8 }] },

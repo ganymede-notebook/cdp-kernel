@@ -13,8 +13,8 @@
 //   Deno.readFileSync               -> host.readFile
 //   op_jupyter_broadcast            -> host.send
 // WebGPU texture/buffer display depends on Deno's wgpu bindings and is
-// omitted. Comms, widgets, tables, SQL and charts (jupyter.comm,
-// jupyter.widget, jupyter.table, jupyter.sql, jupyter.chart) are additions
+// omitted. Comms, widgets, tables, SQL and charts (ganymede.comm,
+// ganymede.widget, ganymede.table, ganymede.sql, ganymede.chart) are additions
 // Deno doesn't have; see comm.mjs, widget.mjs, table.mjs, sql.mjs and
 // chart.mjs.
 
@@ -364,7 +364,7 @@ export function createJupyter(host) {
     };
   }
 
-  // jupyter.tex (#586): display math as text/latex, with the TeX as text/plain.
+  // ganymede.tex (#586): display math as text/latex, with the TeX as text/plain.
   function texFunction(delimiter, name) {
     const texOf = (value) => (value === undefined ? "" : typeof value?.toTeX === "function" ? value.toTeX() : String(value));
     return (first, ...values) => {
@@ -394,11 +394,11 @@ export function createJupyter(host) {
     if (isJpg(obj)) return { [$display]: () => ({ "image/jpeg": host.base64(obj) }) };
     if (isPng(obj)) return { [$display]: () => ({ "image/png": host.base64(obj) }) };
     throw new TypeError(
-      "Object is not a valid image or a path to an image. `jupyter.image` supports displaying JPG or PNG images.",
+      "Object is not a valid image or a path to an image. `ganymede.image` supports displaying JPG or PNG images.",
     );
   }
 
-  // jupyter.table (#475): rows and columns as Ganymede's table output,
+  // ganymede.table (#475): rows and columns as Ganymede's table output,
   // built now so a bad value fails the call, not the display.
   function table(value, options = {}) {
     const bundle = tableBundle(tableSource(value, options), options);
@@ -452,7 +452,7 @@ export function createJupyter(host) {
     return answer === "" ? defaultValue : answer;
   }
 
-  // jupyter.params (cdp-kernel#456): the run's parameters, which the host
+  // ganymede.params (cdp-kernel#456): the run's parameters, which the host
   // (ganymede execute -p) passes as JSON in GANYMEDE_PARAMS. Parsed on first
   // read, so a bad value fails the cell that reads it, not the kernel.
   let params;
@@ -472,7 +472,7 @@ export function createJupyter(host) {
     return (params = deepFreeze(value));
   }
 
-  // jupyter.version and jupyter.runtime (cdp-kernel#531): what the host
+  // ganymede.version and ganymede.runtime (cdp-kernel#531): what the host
   // says this kernel and its runtime are. Read lazily, since workerd and the
   // browser get them when the driver is installed, and cached so the frozen
   // object is the same on every read.
@@ -483,18 +483,18 @@ export function createJupyter(host) {
     return (runtime = Object.freeze({ name: String(info?.name ?? ""), version: String(info?.version ?? "") }));
   }
 
-  // jupyter.result (cdp-kernel#456): a named value as an output of
+  // ganymede.result (cdp-kernel#456): a named value as an output of
   // Ganymede's result type, which a run's caller reads without parsing
   // outputs. JSON only, so every reader sees the same value.
   function result(name, value) {
-    if (typeof name !== "string" || name === "") throw new TypeError("jupyter.result: name must be a non-empty string");
+    if (typeof name !== "string" || name === "") throw new TypeError("ganymede.result: name must be a non-empty string");
     let text;
     try {
       text = JSON.stringify(value);
     } catch (err) {
-      throw new TypeError(`jupyter.result: ${name} is not JSON: ${err instanceof Error ? err.message : err}`);
+      throw new TypeError(`ganymede.result: ${name} is not JSON: ${err instanceof Error ? err.message : err}`);
     }
-    if (text === undefined) throw new TypeError(`jupyter.result: ${name} is not JSON (${typeof value})`);
+    if (text === undefined) throw new TypeError(`ganymede.result: ${name} is not JSON (${typeof value})`);
     const json = JSON.parse(text);
     broadcast("display_data", {
       data: { [RESULT_MIME]: { name, value: json }, "text/plain": `${name} = ${text}` },
@@ -504,36 +504,36 @@ export function createJupyter(host) {
   }
 
   // The cell's own import, so npm: resolution and the browser target's CDN
-  // apply to the packages jupyter.sql and jupyter.chart load.
+  // apply to the packages ganymede.sql and ganymede.chart load.
   const cellImport = (what) => (specifier) => {
     const load = globalThis.__cdpk?.import;
     if (typeof load !== "function") return Promise.reject(new Error(`${what}: no module loader in this runtime`));
     return load(specifier);
   };
 
-  // jupyter.sql (#477): DuckDB, loaded on the first query; an interrupt
-  // (jupyter.signal) interrupts the query.
+  // ganymede.sql (#477): DuckDB, loaded on the first query; an interrupt
+  // (ganymede.signal) interrupts the query.
   const sql = createSql({
-    importModule: cellImport("jupyter.sql"),
+    importModule: cellImport("ganymede.sql"),
     mapped: (specifier) => globalThis.__cdpk?.mapped?.(specifier) ?? null,
     signal: () => current.signal,
   });
 
-  // jupyter.chart (#479): vega, vega-lite or linkedom, loaded on first use.
-  const chart = createChart({ importModule: cellImport("jupyter.chart"), summarizeSpec: summarizeChart });
+  // ganymede.chart (#479): vega, vega-lite or linkedom, loaded on first use.
+  const chart = createChart({ importModule: cellImport("ganymede.chart"), summarizeSpec: summarizeChart });
 
   const comms = createComms((msgType, content, metadata, buffers) => host.send(msgType, content, metadata, buffers));
   // Tables cut by the cap page through the kernel over a comm (ganymede#747).
   pager = createTablePager(comms.api);
 
-  // jupyter.signal (#418): aborted when the kernel is interrupted, so cell
+  // ganymede.signal (#418): aborted when the kernel is interrupted, so cell
   // code can stop waiting on what the interrupt can't reach, such as a comm
   // reply. Each cell gets its own, as does a comm handler that starts while
   // no cell runs; a handler during a cell shares the cell's. An interrupt
   // aborts only those of the cell and handlers running (#421).
   /** The last cell's controller. */
   let cell = new AbortController();
-  /** What jupyter.signal returns: that of whatever started last. */
+  /** What ganymede.signal returns: that of whatever started last. */
   let current = cell;
   /** Controllers of running comm handlers, with how many handlers use each. */
   const handlers = new Map();
@@ -547,9 +547,9 @@ export function createJupyter(host) {
     for (const controller of handlers.keys()) controller.abort(reason);
     handlers.clear();
   }
-  // jupyter.host() (#461): Ganymede's host API. Registers its comm target
+  // ganymede.host() (#461): Ganymede's host API. Registers its comm target
   // now, so the comm the server opens at kernel start finds it. A call
-  // without a signal watches the jupyter.signal of whatever started it.
+  // without a signal watches the ganymede.signal of whatever started it.
   const hostApi = createHost(comms.api, () => current.signal);
 
   async function commDispatch(msgType, content, metadata, buffers, ownSignal = false) {
@@ -593,7 +593,7 @@ export function createJupyter(host) {
       md: taggedTemplate("text/markdown"),
       html: taggedTemplate("text/html"),
       svg: taggedTemplate("image/svg+xml"),
-      tex: Object.assign(texFunction("$$", "jupyter.tex"), { inline: texFunction("$", "jupyter.tex.inline") }),
+      tex: Object.assign(texFunction("$$", "ganymede.tex"), { inline: texFunction("$", "ganymede.tex.inline") }),
       image,
       $display,
       comm: comms.api,

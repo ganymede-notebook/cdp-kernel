@@ -54,7 +54,7 @@ What changes:
 - **The `Deno` namespace on Node is partial.** `Deno.serve`,
   `Deno.Command`, `Deno.open`, `Deno.openKv` and other members outside the
   shim are `undefined`, and `Deno.version.deno` is `"0.0.0-cdp-kernel"`.
-  [Notebooks written for Deno](jupyter-api.md#notebooks-written-for-deno)
+  [Notebooks written for Deno](ganymede-api.md#notebooks-written-for-deno)
   lists what's there.
 - **Formatting.** On Node, results are formatted by `util.inspect`, so
   strings are quoted `'…'` rather than `"…"`
@@ -63,7 +63,7 @@ What changes:
 
 What you gain: [widgets](widgets.md) (`deno jupyter` has none),
 JupyterLab's [debugger](debugger.md) on Node and Deno, and the other
-[runtimes](runtimes.md). New notebooks should use `jupyter` rather than
+[runtimes](runtimes.md). New notebooks should use `ganymede` rather than
 `Deno.jupyter`, so they run on every kernel.
 
 ## From tslab or IJavascript
@@ -87,9 +87,9 @@ What cdp-kernel adds:
 - `npm:` and `jsr:` imports that install on first use, with an optional
   lockfile ([Language and imports](notebooks.md#language-and-imports)).
 - TypeScript and TSX through esbuild, with no `tsconfig.json`.
-- Rich output through the [`jupyter` namespace](jupyter-api.md), the same
+- Rich output through the [`ganymede` object](ganymede-api.md), the same
   API as `deno jupyter`. Code that called a kernel-specific display
-  helper needs to call `jupyter.display` or `jupyter.html` instead.
+  helper needs to call `ganymede.display` or `ganymede.html` instead.
 - Interactive [widgets](widgets.md), JupyterLab's
   [debugger](debugger.md), typed completion and inspection
   ([Inspection, completion and history](notebooks.md#inspection-completion-and-history)),
@@ -111,14 +111,14 @@ starting point, not a drop-in replacement.
 
 | In Python | In cdp-kernel | Where to read |
 | --- | --- | --- |
-| pandas | `npm:nodejs-polars` DataFrames display as tables; `npm:arquero` is another option | [Tables with Polars](jupyter-api.md#values-shown-richly-without-any-code), [MoMA's collection](example-moma.md) |
-| matplotlib, seaborn | Observable Plot (`npm:@observablehq/plot`, with linkedom as its DOM on Node), Vega-Lite (`npm:vega-lite-api`), or a canvas (`npm:@napi-rs/canvas`) | [Charts with Vega-Lite](jupyter-api.md#values-shown-richly-without-any-code), [MoMA's collection](example-moma.md) |
-| `IPython.display.display`, `HTML`, `Markdown`, `SVG` | `jupyter.display`, and the `jupyter.html`, `jupyter.md`, `jupyter.svg` tags | [The `jupyter` namespace](jupyter-api.md) |
-| `IPython.display.Math`, `Latex` (what SymPy shows for an expression) | `jupyter.tex` and `jupyter.tex.inline`; a nerdamer expression has `toTeX()`, so `jupyter.tex(expression)` works | [Math (TeX)](jupyter-api.md#math-tex), [Display math from a symbolic library](jupyter-api.md#display-math-from-a-symbolic-library) |
-| `display(..., display_id=...)` and `update_display` | `jupyter.display(value, { display_id, update: true })` | [Updating output in place](jupyter-api.md#updating-output-in-place) |
-| `_repr_html_` on a class | a `[jupyter.$display]()` method | [Custom display](jupyter-api.md#custom-display-for-your-own-classes) |
-| `input()` | `prompt()` and `confirm()` | [Asking for input](jupyter-api.md#asking-for-input-prompt-and-confirm) |
-| ipywidgets | `jupyter.widget`, [anywidget](https://github.com/manzt/anywidget)-style. `jupyter.controls` has a slider, dropdown, checkbox, color picker, text field and `interact`; other controls you build from HTML | [Widgets and comms](widgets.md) |
+| pandas | `npm:nodejs-polars` DataFrames display as tables; `npm:arquero` is another option | [Tables with Polars](ganymede-api.md#values-shown-richly-without-any-code), [MoMA's collection](example-moma.md) |
+| matplotlib, seaborn | Observable Plot (`npm:@observablehq/plot`, with linkedom as its DOM on Node), Vega-Lite (`npm:vega-lite-api`), or a canvas (`npm:@napi-rs/canvas`) | [Charts with Vega-Lite](ganymede-api.md#values-shown-richly-without-any-code), [MoMA's collection](example-moma.md) |
+| `IPython.display.display`, `HTML`, `Markdown`, `SVG` | `ganymede.display`, and the `ganymede.html`, `ganymede.md`, `ganymede.svg` tags | [The `ganymede` object](ganymede-api.md) |
+| `IPython.display.Math`, `Latex` (what SymPy shows for an expression) | `ganymede.tex` and `ganymede.tex.inline`; a nerdamer expression has `toTeX()`, so `ganymede.tex(expression)` works | [Math (TeX)](ganymede-api.md#math-tex), [Display math from a symbolic library](ganymede-api.md#display-math-from-a-symbolic-library) |
+| `display(..., display_id=...)` and `update_display` | `ganymede.display(value, { display_id, update: true })` | [Updating output in place](ganymede-api.md#updating-output-in-place) |
+| `_repr_html_` on a class | a `[ganymede.$display]()` method | [Custom display](ganymede-api.md#custom-display-for-your-own-classes) |
+| `input()` | `prompt()` and `confirm()` | [Asking for input](ganymede-api.md#asking-for-input-prompt-and-confirm) |
+| ipywidgets | `ganymede.widget`, [anywidget](https://github.com/manzt/anywidget)-style. `ganymede.controls` has a slider, dropdown, checkbox, color picker, text field and `interact`; other controls you build from HTML | [Widgets and comms](widgets.md) |
 | `pip install` | `import pl from "npm:nodejs-polars@0.18"` installs on first use | [Language and imports](notebooks.md#language-and-imports) |
 
 Widgets still need `pip install anywidget` in the Python environment that

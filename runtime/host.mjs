@@ -1,5 +1,5 @@
 // @ts-self-types="./host.d.mts"
-// jupyter.host() (#461): the client for a Ganymede server's host API, which
+// ganymede.host() (#461): the client for a Ganymede server's host API, which
 // lets a cell read, search and (when granted) run other notebooks. The
 // server opens a comm to target `ganymede.host.v1` when the kernel starts,
 // with its `hello` as the open's data. Calls go out as comm messages
@@ -52,7 +52,7 @@ function helloOf(data) {
 /**
  * @param {import("./comm.d.mts").CommApi} comms
  * @param {() => AbortSignal | undefined} [defaultSignal] the signal a call
- *   watches when it is given none: jupyter.signal.
+ *   watches when it is given none: ganymede.signal.
  */
 export function createHost(comms, defaultSignal = () => undefined) {
   /** The open host comm: { comm, hello, host, pending }, or null. */
@@ -61,7 +61,7 @@ export function createHost(comms, defaultSignal = () => undefined) {
   const waiters = new Set();
   /**
    * A comm this runtime opened went unanswered: no server. Remembered, so
-   * each `jupyter.host()` after the first answers null at once, until a
+   * each `ganymede.host()` after the first answers null at once, until a
    * server opens the comm itself.
    */
   let noServer = false;
@@ -171,7 +171,7 @@ export function createHost(comms, defaultSignal = () => undefined) {
 
   async function host({ timeout = 1000 } = {}) {
     if (link?.host) return link.host;
-    // The wait for a server watches jupyter.signal, so an interrupt ends it.
+    // The wait for a server watches ganymede.signal, so an interrupt ends it.
     const signal = defaultSignal();
     if (signal?.aborted) throw abortError(signal.reason);
     if (noServer) return null;

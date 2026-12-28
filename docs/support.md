@@ -82,8 +82,8 @@ with what to do about it.
 
 From least to most likely to change:
 
-1. **The `jupyter` namespace** in notebooks (`jupyter.display`,
-   `jupyter.md`, `jupyter.html`, `jupyter.widget`, …). It follows the API
+1. **The `ganymede` object** in notebooks (`ganymede.display`,
+   `ganymede.md`, `ganymede.html`, `ganymede.widget`, …). It follows the API
    of `deno jupyter`, and notebooks written for one should keep working on
    the other, so changes here are rare and follow Deno's.
 2. **Kernelspec names** (`cdp-node`, `cdp-deno`, …). Notebooks record the
@@ -96,7 +96,7 @@ From least to most likely to change:
    passes to the kernel is part of this: its runtime, options, and the
    modules it preloads on Node and Deno (`--preload`, see
    [Install options](install.md#install-options)), which run once per
-   runtime start, before the first cell, with `jupyter` in scope.
+   runtime start, before the first cell, with `ganymede` in scope.
 4. **The library API**: what `@ganymede-notebook/cdp-kernel` exports for embedding
    the kernel in another program (`Kernel`, `parseConnectionInfo`, the
    type-stripper and transform options), and what

@@ -1,11 +1,11 @@
-/** Options for `jupyter.device()`. */
+/** Options for `ganymede.device()`. */
 export interface DeviceOptions {
   /** How long to wait for an app to answer, in ms. With no app to ask, the answer is immediate. */
   timeout?: number;
 }
 
 /**
- * The device that shows this notebook, from `jupyter.device()`. Where an
+ * The device that shows this notebook, from `ganymede.device()`. Where an
  * app answers, it has the app's namespaces, such as `clipboard`: see the
  * [reference](https://ganymede-notebook.com/docs/cell-api/device).
  */
@@ -23,5 +23,5 @@ export interface KernelDevice {
   readonly [name: string]: any;
 }
 
-/** `jupyter.device()` in a kernel no app answers: `available` is `false`, and calls fail `unavailable`. */
+/** `ganymede.device()` in a kernel no app answers: `available` is `false`, and calls fail `unavailable`. */
 export function unavailableDevice(options?: DeviceOptions): Promise<KernelDevice>;

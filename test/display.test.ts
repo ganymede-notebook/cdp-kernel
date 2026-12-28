@@ -361,9 +361,9 @@ test("tex: template, plain call, inline, toTeX values, undefined and trimming", 
   assert.deepEqual(await format(tex.inline("z")), bundle("z", "$"));
   for (const bad of [42, undefined, null, { toTeX: "x" }, ["a"]]) {
     // @ts-expect-error not a string or a template
-    assert.throws(() => tex(bad), { name: "TypeError", message: /jupyter\.tex/ });
+    assert.throws(() => tex(bad), { name: "TypeError", message: /ganymede\.tex/ });
     // @ts-expect-error not a string or a template
-    assert.throws(() => tex.inline(bad), { name: "TypeError", message: /jupyter\.tex\.inline/ });
+    assert.throws(() => tex.inline(bad), { name: "TypeError", message: /ganymede\.tex\.inline/ });
   }
 });
 

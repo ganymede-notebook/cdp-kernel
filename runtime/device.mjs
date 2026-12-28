@@ -1,5 +1,5 @@
 // @ts-self-types="./device.d.mts"
-// jupyter.device() (#631) in a kernel no app answers. The kernel has no
+// ganymede.device() (#631) in a kernel no app answers. The kernel has no
 // device code: a preload that reaches an app replaces `device` on the
 // namespace (Ganymede's apps are to do so, ganymede#1369). This one stands
 // in elsewhere, so a cell can ask `available` or `has()` on any kernel, and
@@ -10,7 +10,7 @@ const DISPLAY = Symbol.for("Jupyter.display");
 
 /** What a call answers: a rejected promise that can also be read as a stream. */
 function unavailable(method) {
-  const error = Object.assign(new Error(`device.${method} isn't available: no app answers jupyter.device() in this kernel`), {
+  const error = Object.assign(new Error(`device.${method} isn't available: no app answers ganymede.device() in this kernel`), {
     name: "DeviceError",
     code: "unavailable",
   });
@@ -49,7 +49,7 @@ function standIn(target, path) {
 
 /** `device.on(event, handler)` answers at once with a function that removes the handler. */
 function on(event) {
-  console.error(`device.on(${JSON.stringify(event)}): no app answers jupyter.device() in this kernel, so the handler never runs`);
+  console.error(`device.on(${JSON.stringify(event)}): no app answers ganymede.device() in this kernel, so the handler never runs`);
   return () => {};
 }
 

@@ -7,7 +7,7 @@ in the kernel and the button updates. Ordinary output is a one-way
 snapshot; a widget is live.
 
 `deno jupyter` has no widgets. cdp-kernel supports them on every runtime
-(Node, Deno, Bun and workerd) through `jupyter.widget`, which
+(Node, Deno, Bun and workerd) through `ganymede.widget`, which
 follows the [anywidget](https://anywidget.dev) format: you write the view
 as a small JavaScript module, and the kernel and the frontend keep a shared
 state object in sync.
@@ -65,7 +65,7 @@ Downloads**. To allow it up front, add this to your VS Code settings:
 
 Python users may know the ready-made ipywidgets controls (`IntSlider`,
 `Dropdown` and so on). Those are Python classes and aren't available here,
-but [`jupyter.controls`](#ready-made-controls) has a few of the same
+but [`ganymede.controls`](#ready-made-controls) has a few of the same
 kind. For anything else you build the control from plain HTML, as the
 examples show; most take a dozen lines.
 
@@ -73,7 +73,7 @@ examples show; most take a dozen lines.
 
 A widget has two halves:
 
-- The **model** lives in the kernel. `jupyter.widget()` creates it and
+- The **model** lives in the kernel. `ganymede.widget()` creates it and
   returns an object with `get`, `set` and `on`. Its state is a plain object
   of JSON values (and binary data).
 - The **view** is the JavaScript module you pass as `esm`. The frontend
@@ -89,12 +89,12 @@ The two halves talk over a Jupyter comm (see [Comms](#comms)). Creating the
 widget opens it, displaying the widget makes the frontend call `render`,
 and each change after that is one `comm_msg` carrying the changed keys:
 
-![The kernel's jupyter.widget() sends comm_open with the whole state, including the view module, and displaying the widget sends a widget-view display_data, so the frontend creates its copy of the model and calls render. A model.save_changes() in the view sends comm_msg update on the shell channel, which waits for a running cell and then runs the kernel's on("change:key") listeners. The kernel's set() sends comm_msg update on iopub straight away, even mid-cell, and every view redraws. Custom messages go both ways, and close() sends comm_close.](images/concepts/widget-comm-flow.svg)
+![The kernel's ganymede.widget() sends comm_open with the whole state, including the view module, and displaying the widget sends a widget-view display_data, so the frontend creates its copy of the model and calls render. A model.save_changes() in the view sends comm_msg update on the shell channel, which waits for a running cell and then runs the kernel's on("change:key") listeners. The kernel's set() sends comm_msg update on iopub straight away, even mid-cell, and every view redraws. Custom messages go both ways, and close() sends comm_close.](images/concepts/widget-comm-flow.svg)
 
 ## A first widget: a counter
 
 ```ts cell
-const counter = jupyter.widget({
+const counter = ganymede.widget({
   esm: `export default {
     render({ model, el }) {
       const button = document.createElement("button");
@@ -148,7 +148,7 @@ avoid the string altogether.
 ## Ready-made controls
 
 For a slider, a drop-down or a color picker you don't need to write a view:
-`jupyter.controls` has them ready. Each is a widget like the counter above:
+`ganymede.controls` has them ready. Each is a widget like the counter above:
 display it to show it, read it with `get("value")`, change it with
 `set("value", v)` and react with `on("change:value", (value, previous) => ...)`.
 They are plain HTML inputs that take the page's text color, so they follow a
@@ -156,11 +156,11 @@ light or dark theme.
 
 | Control | What it is | Options (default) |
 | --- | --- | --- |
-| `jupyter.controls.slider` | A number slider with a readout | `label`, `min` (0), `max` (100), `step` (1 for a whole-number range, else a hundredth of the range), `value` (`min`), `scale` (`"linear"` or `"log"`) |
-| `jupyter.controls.dropdown` | One choice from a list | `label`, `options` (required: strings, or `{ label, value }` objects with any JSON value), `value` (the first option's) |
-| `jupyter.controls.checkbox` | A boolean | `label`, `value` (`false`) |
-| `jupyter.controls.color` | A color picker | `label`, `value` (`"#000000"`, always `#rrggbb`) |
-| `jupyter.controls.text` | A one-line text field | `label`, `value` (`""`), `placeholder`, `continuous` (`false`: update on Enter or when the field loses focus; `true`: on every keystroke) |
+| `ganymede.controls.slider` | A number slider with a readout | `label`, `min` (0), `max` (100), `step` (1 for a whole-number range, else a hundredth of the range), `value` (`min`), `scale` (`"linear"` or `"log"`) |
+| `ganymede.controls.dropdown` | One choice from a list | `label`, `options` (required: strings, or `{ label, value }` objects with any JSON value), `value` (the first option's) |
+| `ganymede.controls.checkbox` | A boolean | `label`, `value` (`false`) |
+| `ganymede.controls.color` | A color picker | `label`, `value` (`"#000000"`, always `#rrggbb`) |
+| `ganymede.controls.text` | A one-line text field | `label`, `value` (`""`), `placeholder`, `continuous` (`false`: update on Enter or when the field loses focus; `true`: on every keystroke) |
 
 A bad option throws at once, naming the control: a `RangeError` for
 `min` not below `max`, a `step` of 0 or less or wider than the range, a log scale from 0 or below,
@@ -174,20 +174,20 @@ learning rate. Its value is rounded to a multiple of `step` if you give
 one, and to 4 significant digits if you don't.
 
 ```ts cell
-const samples = jupyter.controls.slider({ label: "Samples", min: 10, max: 1000, step: 10, value: 100 });
-const method = jupyter.controls.dropdown({ label: "Method", options: ["mean", "median"] });
+const samples = ganymede.controls.slider({ label: "Samples", min: 10, max: 1000, step: 10, value: 100 });
+const method = ganymede.controls.dropdown({ label: "Method", options: ["mean", "median"] });
 samples.on("change:value", (value, previous) => {
   method.set("label", `Method (was ${previous} samples, now ${value})`);
 });
-await jupyter.display(samples);
-await jupyter.display(method);
+await ganymede.display(samples);
+await ganymede.display(method);
 ```
 
 <!-- view sends for a slider move to 250: [{"method": "update", "state": {"value": 250}}] -->
 
 ### Rerunning a function: interact
 
-`jupyter.controls.interact(fn, controls)` shows the controls, then the result
+`ganymede.controls.interact(fn, controls)` shows the controls, then the result
 of `fn`, called with an object of the controls' values by name. When any
 control changes it calls `fn` again and replaces that output. `fn`'s result
 is shown like a cell's value (return `undefined` to show nothing), and an
@@ -212,8 +212,8 @@ rate of exactly 1 each step jumps to the far side of 3 and back, so x is
 diverge, but the slider stops at 1.)
 
 ```ts cell
-const learningRate = jupyter.controls.slider({ label: "Learning rate", min: 0.0001, max: 1, scale: "log", value: 0.1 });
-const iterations = jupyter.controls.slider({ label: "Iterations", min: 1, max: 200, value: 20 });
+const learningRate = ganymede.controls.slider({ label: "Learning rate", min: 0.0001, max: 1, scale: "log", value: 0.1 });
+const iterations = ganymede.controls.slider({ label: "Iterations", min: 1, max: 200, value: 20 });
 
 function descend(rate: number, steps: number) {
   let x = 0;
@@ -221,9 +221,9 @@ function descend(rate: number, steps: number) {
   return { x, loss: (x - 3) ** 2 };
 }
 
-const descent = await jupyter.controls.interact(({ learningRate, iterations }) => {
+const descent = await ganymede.controls.interact(({ learningRate, iterations }) => {
   const { x, loss } = descend(learningRate, iterations);
-  return jupyter.md`| Learning rate | Iterations | x | Loss |
+  return ganymede.md`| Learning rate | Iterations | x | Loss |
 | --- | --- | --- | --- |
 | ${learningRate} | ${iterations} | ${x.toPrecision(5)} | ${loss.toPrecision(3)} |`;
 }, { learningRate, iterations });
@@ -239,7 +239,7 @@ kernel sends, so any logic you can write in a cell can sit behind a
 control.
 
 ```ts cell
-const temperature = jupyter.widget({
+const temperature = ganymede.widget({
   esm: `export default {
     render({ model, el }) {
       const slider = document.createElement("input");
@@ -297,7 +297,7 @@ cell, so a widget makes a good progress indicator. This one also passes
 `css`, a stylesheet for the view.
 
 ```ts cell
-const progress = jupyter.widget({
+const progress = ganymede.widget({
   esm: `export default {
     render({ model, el }) {
       el.innerHTML =
@@ -322,7 +322,7 @@ const progress = jupyter.widget({
   `,
   state: { value: 0, message: "Starting" },
 });
-await jupyter.display(progress);
+await ganymede.display(progress);
 
 const files = ["january.csv", "february.csv", "march.csv", "april.csv", "may.csv"];
 for (const [i, file] of files.entries()) {
@@ -332,7 +332,7 @@ for (const [i, file] of files.entries()) {
 progress.set({ message: "Done", value: 1 });
 ```
 
-`await jupyter.display(progress)` shows the widget straight away, rather
+`await ganymede.display(progress)` shows the widget straight away, rather
 than as the cell's result at the end. `set({ ... })` changes several keys
 in one message.
 
@@ -347,7 +347,7 @@ redraws whenever the kernel sets `data`, so the same widget can show the
 result of each new computation.
 
 ```ts cell
-const chart = jupyter.widget({
+const chart = ganymede.widget({
   esm: `export default {
     render({ model, el }) {
       const draw = () => {
@@ -436,7 +436,7 @@ function pattern(t: number): Uint8Array {
   return pixels;
 }
 
-const canvas = jupyter.widget({
+const canvas = ganymede.widget({
   esm: `export default {
     render({ model, el }) {
       const size = model.get("size");
@@ -476,7 +476,7 @@ in the kernel, `widget.send(content)` goes to the view's
 `model.on("msg:custom")`.
 
 ```ts cell
-const dice = jupyter.widget({
+const dice = ganymede.widget({
   esm: `export default {
     render({ model, el }) {
       const button = document.createElement("button");
@@ -516,8 +516,8 @@ Displaying the same widget twice gives two views of one model. A change in
 either view, or from the kernel, shows in both:
 
 ```ts cell
-await jupyter.display(counter);
-await jupyter.display(counter);
+await ganymede.display(counter);
+await ganymede.display(counter);
 ```
 
 Here both read 10 because of the earlier `counter.set("count", 10)`.
@@ -555,7 +555,7 @@ Node, Deno and Bun:
 ```ts
 import { readFile } from "node:fs/promises";
 
-const fancy = jupyter.widget({
+const fancy = ganymede.widget({
   esm: await readFile("./fancy-widget.js", "utf8"),
   state: { count: 0 },
 });
@@ -566,7 +566,7 @@ string in the notebook.
 
 ## The kernel's widget API
 
-`jupyter.widget({ esm, css?, state? })` creates a model and returns it. The
+`ganymede.widget({ esm, css?, state? })` creates a model and returns it. The
 model has:
 
 | Member | What it does |
@@ -615,10 +615,10 @@ kernel and the frontend outside cell execution. The comm layer is available
 directly, for other comm-based protocols:
 
 ```ts
-const comm = jupyter.comm.open("my.target", { hello: 1 });
+const comm = ganymede.comm.open("my.target", { hello: 1 });
 comm.onMsg(({ data, buffers }) => console.log(data, buffers.length));
 comm.send({ ping: true });
-jupyter.comm.registerTarget("echo", (comm) => comm.onMsg((m) => comm.send(m.data)));
+ganymede.comm.registerTarget("echo", (comm) => comm.onMsg((m) => comm.send(m.data)));
 ```
 
 Comm handlers run like cells. Their output goes to the notebook as replies
@@ -634,12 +634,12 @@ the kernel does. A comm message on a subshell runs its handler while a
 cell awaits, so a cell can wait for the frontend's answer:
 
 ```ts
-const ask = jupyter.comm.open("my.app", { question: "ready?" });
+const ask = ganymede.comm.open("my.app", { question: "ready?" });
 const answer = await new Promise((resolve) => ask.onMsg((m) => resolve(m.data)));
 ```
 
 An interrupt doesn't settle that promise. To end the wait on interrupt,
-reject it when [`jupyter.signal`](jupyter-api.md#stopping-on-interrupt-jupyter-signal)
+reject it when [`ganymede.signal`](ganymede-api.md#stopping-on-interrupt-ganymede-signal)
 aborts.
 
 Handlers still share the cell's JavaScript thread: a cell that never

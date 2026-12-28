@@ -11,7 +11,7 @@ export function colorState(options?: ColorOptions): WidgetState;
 export function textState(options?: TextOptions): WidgetState;
 
 /**
- * A [widget](widgets-reference.md#widget-model) made by `jupyter.controls`,
+ * A [widget](widgets-reference.md#widget-model) made by `ganymede.controls`,
  * whose `value` key holds the control's current value.
  */
 export interface Control<T> extends Widget {
@@ -26,7 +26,7 @@ export interface Control<T> extends Widget {
   on(event: "msg:custom", listener: (content: unknown, buffers: Uint8Array[]) => void | Promise<void>): void;
 }
 
-/** Options for `jupyter.controls.slider`. Unknown keys are ignored. */
+/** Options for `ganymede.controls.slider`. Unknown keys are ignored. */
 export interface SliderOptions {
   /** Text beside the slider. Default none. */
   label?: string;
@@ -58,7 +58,7 @@ export interface DropdownChoice<T = JsonValue> {
   value: T;
 }
 
-/** Options for `jupyter.controls.dropdown`. Unknown keys are ignored. */
+/** Options for `ganymede.controls.dropdown`. Unknown keys are ignored. */
 export interface DropdownOptions<T = string> {
   /** Text beside the dropdown. Default none. */
   label?: string;
@@ -68,7 +68,7 @@ export interface DropdownOptions<T = string> {
   value?: T;
 }
 
-/** Options for `jupyter.controls.checkbox`. Unknown keys are ignored. */
+/** Options for `ganymede.controls.checkbox`. Unknown keys are ignored. */
 export interface CheckboxOptions {
   /** Text beside the checkbox. Default none. */
   label?: string;
@@ -76,7 +76,7 @@ export interface CheckboxOptions {
   value?: boolean;
 }
 
-/** Options for `jupyter.controls.color`. Unknown keys are ignored. */
+/** Options for `ganymede.controls.color`. Unknown keys are ignored. */
 export interface ColorOptions {
   /** Text beside the picker. Default none. */
   label?: string;
@@ -84,7 +84,7 @@ export interface ColorOptions {
   value?: string;
 }
 
-/** Options for `jupyter.controls.text`. Unknown keys are ignored. */
+/** Options for `ganymede.controls.text`. Unknown keys are ignored. */
 export interface TextOptions {
   /** Text beside the field. Default none. */
   label?: string;
@@ -99,7 +99,7 @@ export interface TextOptions {
   continuous?: boolean;
 }
 
-/** What `jupyter.controls.interact` returns. */
+/** What `ganymede.controls.interact` returns. */
 export interface Interaction<V = { readonly [name: string]: unknown }> {
   /** The controls' current values, by name. */
   readonly values: Readonly<V>;
@@ -112,7 +112,7 @@ export interface Interaction<V = { readonly [name: string]: unknown }> {
 /**
  * Ready-made [widget](widgets-reference.md#widget-model) controls and
  * `interact`, which reruns a function as they change. Each control is a
- * `jupyter.widget` with a built-in plain-DOM view, so `get("value")`,
+ * `ganymede.widget` with a built-in plain-DOM view, so `get("value")`,
  * `set("value", v)` and `on("change:value", ...)` work, and displaying it
  * (or ending the cell with it) shows it.
  */
@@ -127,15 +127,15 @@ export interface Controls {
    *   `0` or is more than `max - min`, a number is not finite, `scale` is unknown, or a log scale has
    *   `min` of `0` or less.
    * @throws {TypeError} An option has the wrong type.
-   * @availability Wherever [`jupyter.widget`](widgets-reference.md#widget-model) works.
+   * @availability Wherever [`ganymede.widget`](widgets-reference.md#widget-model) works.
    * @example
    * ```ts cell
-   * const rate = jupyter.controls.slider({ label: "Learning rate", min: 0.0001, max: 1, scale: "log", value: 0.01 });
+   * const rate = ganymede.controls.slider({ label: "Learning rate", min: 0.0001, max: 1, scale: "log", value: 0.01 });
    * rate.get("value"); // 0.01
    * ```
    * @example
    * ```ts cell
-   * const count = jupyter.controls.slider({ label: "Samples", min: 10, max: 1000, step: 10, value: 100 });
+   * const count = ganymede.controls.slider({ label: "Samples", min: 10, max: 1000, step: 10, value: 100 });
    * count;
    * ```
    * <!-- view sends for a slider move to 250: [{"method": "update", "state": {"value": 250}}] -->
@@ -150,10 +150,10 @@ export interface Controls {
    * @throws {RangeError} `options` is empty, two options share a value, or
    *   `value` is not one of them.
    * @throws {TypeError} `options` is missing or an option has the wrong shape.
-   * @availability Wherever [`jupyter.widget`](widgets-reference.md#widget-model) works.
+   * @availability Wherever [`ganymede.widget`](widgets-reference.md#widget-model) works.
    * @example
    * ```ts cell
-   * const loss = jupyter.controls.dropdown({
+   * const loss = ganymede.controls.dropdown({
    *   label: "Loss",
    *   options: [{ label: "Squared error", value: "l2" }, { label: "Absolute error", value: "l1" }],
    * });
@@ -168,10 +168,10 @@ export interface Controls {
    * @param options A label and the starting state.
    * @returns The widget; `get("value")` is a boolean.
    * @throws {TypeError} An option has the wrong type.
-   * @availability Wherever [`jupyter.widget`](widgets-reference.md#widget-model) works.
+   * @availability Wherever [`ganymede.widget`](widgets-reference.md#widget-model) works.
    * @example
    * ```ts cell
-   * const shuffle = jupyter.controls.checkbox({ label: "Shuffle", value: true });
+   * const shuffle = ganymede.controls.checkbox({ label: "Shuffle", value: true });
    * shuffle.get("value"); // true
    * ```
    * @see widgets.md#ready-made-controls
@@ -184,10 +184,10 @@ export interface Controls {
    * @returns The widget; `get("value")` is a lower-case `#rrggbb` string.
    * @throws {RangeError} `value` is not `#rrggbb`.
    * @throws {TypeError} An option has the wrong type.
-   * @availability Wherever [`jupyter.widget`](widgets-reference.md#widget-model) works.
+   * @availability Wherever [`ganymede.widget`](widgets-reference.md#widget-model) works.
    * @example
    * ```ts cell
-   * const background = jupyter.controls.color({ label: "Background", value: "#3366cc" });
+   * const background = ganymede.controls.color({ label: "Background", value: "#3366cc" });
    * background.get("value"); // "#3366cc"
    * ```
    * @see widgets.md#ready-made-controls
@@ -199,10 +199,10 @@ export interface Controls {
    * @param options A label, starting text, placeholder, and when to update.
    * @returns The widget; `get("value")` is a string.
    * @throws {TypeError} An option has the wrong type.
-   * @availability Wherever [`jupyter.widget`](widgets-reference.md#widget-model) works.
+   * @availability Wherever [`ganymede.widget`](widgets-reference.md#widget-model) works.
    * @example
    * ```ts cell
-   * const name = jupyter.controls.text({ label: "Name", placeholder: "type here", continuous: true });
+   * const name = ganymede.controls.text({ label: "Name", placeholder: "type here", continuous: true });
    * name.get("value"); // ""
    * ```
    * @see widgets.md#ready-made-controls
@@ -224,13 +224,13 @@ export interface Controls {
    *   and `close`. A cell that ends with this call shows that object, so
    *   keep it in a variable, as the example does.
    * @throws {TypeError} `fn` is not a function, or a control is not a widget.
-   * @availability Wherever [`jupyter.widget`](widgets-reference.md#widget-model) works.
+   * @availability Wherever [`ganymede.widget`](widgets-reference.md#widget-model) works.
    * @example
    * ```ts cell
-   * const base = jupyter.controls.slider({ label: "Base", min: 2, max: 10, value: 2 });
-   * const power = jupyter.controls.slider({ label: "Power", min: 0, max: 16, value: 8 });
-   * const powers = await jupyter.controls.interact(
-   *   ({ base, power }) => jupyter.md`${base} ^ ${power} = **${base ** power}**`,
+   * const base = ganymede.controls.slider({ label: "Base", min: 2, max: 10, value: 2 });
+   * const power = ganymede.controls.slider({ label: "Power", min: 0, max: 16, value: 8 });
+   * const powers = await ganymede.controls.interact(
+   *   ({ base, power }) => ganymede.md`${base} ^ ${power} = **${base ** power}**`,
    *   { base, power },
    * );
    * ```

@@ -12,6 +12,11 @@ Issue and pull request numbers refer to
   its calls fail `unavailable`; a preload module that reaches an app
   replaces it
   ([#631](https://github.com/ganymede-notebook/cdp-kernel/issues/631)).
+- The docs, doc comments and error messages use `ganymede` where they used
+  `jupyter`, which stays another name for the same object. The reference is
+  `docs/ganymede-reference.md` in the npm package; the export
+  `docs/jupyter-reference.md` still resolves to it
+  ([#633](https://github.com/ganymede-notebook/cdp-kernel/issues/633)).
 - The container image is `ghcr.io/ganymede-notebook/cdp-kernel` from 0.21.0.
   `ghcr.io/tlockney/cdp-kernel` stays at 0.20.1
   ([#626](https://github.com/ganymede-notebook/cdp-kernel/issues/626)).

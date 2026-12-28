@@ -90,7 +90,7 @@ adds two lines:
 ```
 
 `startCell()` gives the cell its own
-[`jupyter.signal`](jupyter-api.md#stopping-on-interrupt-jupyter-signal).
+[`ganymede.signal`](ganymede-api.md#stopping-on-interrupt-ganymede-signal).
 It then sends:
 
 ```json
@@ -198,7 +198,7 @@ keeps running, and every earlier cell's state survives, whether the cell
 was busy or waiting.
 
 Then it calls `__cdpk.abortSignal()`, which aborts
-[`jupyter.signal`](jupyter-api.md#stopping-on-interrupt-jupyter-signal), so
+[`ganymede.signal`](ganymede-api.md#stopping-on-interrupt-ganymede-signal), so
 code waiting on a promise only it can settle can stop. If the termination
 is still pending and ends that call, the host calls it once more. Each
 cell's prelude calls `__cdpk.startCell()`, which gives it a new signal.

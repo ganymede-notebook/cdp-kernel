@@ -59,7 +59,7 @@
   <text class="m" x="680" y="220" text-anchor="middle">runtime/bootstrap.mjs</text>
   <text class="m" x="680" y="244" text-anchor="middle">globalThis.__cdpk</text>
   <text class="l" x="680" y="266" text-anchor="middle">tick · import · barrier · hold · broadcastResult</text>
-  <text class="l" x="680" y="290" text-anchor="middle">jupyter namespace (display.mjs)</text>
+  <text class="l" x="680" y="290" text-anchor="middle">ganymede object (display.mjs)</text>
   <text class="l" x="680" y="310" text-anchor="middle">Node: resolve hooks (node-hooks.mjs)</text>
   <text class="l" x="680" y="330" text-anchor="middle">Deno: Deno.jupyter proxy, project config</text>
   <!-- Channels -->

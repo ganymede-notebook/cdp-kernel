@@ -49,7 +49,7 @@ runtime evaluating cells can be something other than Deno.
 - **The target** is the runtime your cells run in. The host starts it as a
   child process as soon as the host itself starts, and talks to it through a
   `KernelTarget` (below). The target loads a small set of runtime modules
-  from `runtime/`: the `jupyter` display namespace, comms, widgets and
+  from `runtime/`: the `ganymede` object, comms, widgets and
   introspection helpers, and a per-runtime entry point.
 
 The host and the target can be different runtimes. A kernel installed from
@@ -224,7 +224,7 @@ that is only waiting (on a timer, `fetch`, a promise) is abandoned in place:
 whatever it started keeps running, and its later output still appears.
 
 Once the cell is stopped or abandoned, the host aborts
-[`jupyter.signal`](jupyter-api.md#stopping-on-interrupt-jupyter-signal) in
+[`ganymede.signal`](ganymede-api.md#stopping-on-interrupt-ganymede-signal) in
 the target, so cell code still waiting can stop: `__cdpk.abortSignal()`
 over `Runtime.callFunctionOn` on Node and Deno, an `abort` request on the
 others. It does so after rejecting the cell's request, so the reply of a

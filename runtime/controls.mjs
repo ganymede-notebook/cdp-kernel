@@ -1,9 +1,9 @@
 // @ts-self-types="./controls.d.mts"
-// Ready-made widget controls (#588): jupyter.controls.slider, dropdown,
-// checkbox, color and text, each a jupyter.widget with a built-in view, and
-// jupyter.controls.interact, which reruns a function when a control moves.
+// Ready-made widget controls (#588): ganymede.controls.slider, dropdown,
+// checkbox, color and text, each a ganymede.widget with a built-in view, and
+// ganymede.controls.interact, which reruns a function when a control moves.
 //
-//   const lr = jupyter.controls.slider({ label: "Learning rate", min: 0.0001, max: 1, scale: "log" });
+//   const lr = ganymede.controls.slider({ label: "Learning rate", min: 0.0001, max: 1, scale: "log" });
 //   lr.get("value"); lr.on("change:value", (value, previous) => ...);
 //
 // The views are plain DOM, written below as source text and sent to the
@@ -299,7 +299,7 @@ function jsonEqual(a, b) {
 }
 
 function fail(Type, control, message) {
-  throw new Type(`jupyter.controls.${control}: ${message}`);
+  throw new Type(`ganymede.controls.${control}: ${message}`);
 }
 
 /** `options` as an object; a missing one is `{}` unless the control needs it. */
@@ -437,22 +437,22 @@ function errorText(err) {
 }
 
 /**
- * @param {Function} widget `jupyter.widget`
- * @param {(value: unknown, options?: object) => Promise<void>} display `jupyter.display`
+ * @param {Function} widget `ganymede.widget`
+ * @param {(value: unknown, options?: object) => Promise<void>} display `ganymede.display`
  */
 export function createControls(widget, display) {
   const control = (name, state) => widget({ esm: VIEWS[name], css: CSS, state });
 
   async function interact(fn, controls) {
-    if (typeof fn !== "function") throw new TypeError("jupyter.controls.interact: the first argument must be a function");
+    if (typeof fn !== "function") throw new TypeError("ganymede.controls.interact: the first argument must be a function");
     if (controls === null || typeof controls !== "object" || Array.isArray(controls)) {
-      throw new TypeError("jupyter.controls.interact: controls must be an object of name -> control");
+      throw new TypeError("ganymede.controls.interact: controls must be an object of name -> control");
     }
     const names = Object.keys(controls);
     for (const name of names) {
       const c = controls[name];
       if (c === null || typeof c !== "object" || typeof c.get !== "function" || typeof c.on !== "function" || typeof c.off !== "function") {
-        throw new TypeError(`jupyter.controls.interact: controls.${name} is not a widget`);
+        throw new TypeError(`ganymede.controls.interact: controls.${name} is not a widget`);
       }
     }
     const displayId = `cdpk-interact-${Date.now().toString(36)}-${(interactions++).toString(36)}`;
@@ -518,7 +518,7 @@ export function createControls(widget, display) {
     const listener = () => {
       rerun().catch((err) => {
         // Even showing the error failed: the person sees it in the stderr stream.
-        console.error(`jupyter.controls.interact: ${errorText(err)}`);
+        console.error(`ganymede.controls.interact: ${errorText(err)}`);
       });
     };
     for (const name of names) {

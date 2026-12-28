@@ -11,7 +11,7 @@ export interface TableColumn {
   declared?: string;
 }
 
-/** Columns and random access to rows, which `jupyter.table` reads from. */
+/** Columns and random access to rows, which `ganymede.table` reads from. */
 export interface TableSource {
   columns: TableColumn[];
   total: number;

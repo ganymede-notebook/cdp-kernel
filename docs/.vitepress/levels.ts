@@ -42,7 +42,7 @@ export function groups(site: string): Group[] {
       items: [
         { text: "Switching to cdp-kernel", link: "/switching" },
         { text: "Writing notebooks", link: "/notebooks" },
-        { text: "The jupyter namespace", link: "/jupyter-api" },
+        { text: "The ganymede object", link: "/ganymede-api" },
         { text: "Chart gallery", link: "/charts" },
         { text: "Choosing a runtime", link: "/runtimes" },
         { text: "Widgets and comms", link: "/widgets" },
@@ -66,7 +66,7 @@ export function groups(site: string): Group[] {
       text: "Reference",
       level: "reference",
       items: [
-        { text: "jupyter reference", link: "/jupyter-reference" },
+        { text: "ganymede reference", link: "/ganymede-reference" },
         { text: "Widgets and comms reference", link: "/widgets-reference" },
         { text: "Editor types", link: "/editor-types" },
         { text: "Known gaps", link: "/known-gaps" },

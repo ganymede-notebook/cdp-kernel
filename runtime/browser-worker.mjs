@@ -65,9 +65,9 @@ const jupyter = createJupyter({
   // A synchronous prompt would need SharedArrayBuffer and Atomics.wait, so
   // a cross-origin isolated page; until then, as with no stdin.
   input: () => null,
-  // jupyter.params (#456): the target's `params` option, sent with info.
+  // ganymede.params (#456): the target's `params` option, sent with info.
   params: () => paramsText,
-  // jupyter.version and jupyter.runtime (#531): the version arrives with
+  // ganymede.version and ganymede.runtime (#531): the version arrives with
   // info; a page's browser version isn't passed, so it stays "".
   version: () => versionText,
   runtime: () => ({ name: "browser", version: "" }),
@@ -77,7 +77,7 @@ let versionText;
 
 // --- Modules ----------------------------------------------------------------
 let cdn = DEFAULT_CDN;
-/** Specifiers the page serves itself, such as jupyter.chart's libraries in the Ganymede apps. */
+/** Specifiers the page serves itself, such as ganymede.chart's libraries in the Ganymede apps. */
 let modules;
 
 
@@ -169,7 +169,7 @@ function install({ base, cdn: cdnBase, modules: moduleMap, params, version }) {
   globalThis.__cdpk = {
     import: (specifier, options) => import(resolveSpecifier(specifier, url, cdn, modules), options),
     meta: { url, resolve: (specifier) => resolveSpecifier(specifier, url, cdn, modules) },
-    // The URL `modules` maps a specifier to, or null: jupyter.sql's DuckDB
+    // The URL `modules` maps a specifier to, or null: ganymede.sql's DuckDB
     // files load from the page this way.
     mapped: (specifier) => (modules && Object.hasOwn(modules, specifier) ? new URL(modules[specifier], url).href : null),
     // inspect_request (#10): by descriptor, so nothing runs.
@@ -185,7 +185,7 @@ function install({ base, cdn: cdnBase, modules: moduleMap, params, version }) {
       const bundle = jupyter.formatNow(value);
       return JSON.stringify(typeof bundle?.then === "function" ? { "text/plain": inspect(value, { depth: 2 }) } : bundle);
     },
-    // jupyter.signal (#418, #421): a new one as each cell starts; the host
+    // ganymede.signal (#418, #421): a new one as each cell starts; the host
     // aborts the running ones on interrupt.
     startCell: jupyter.startCell,
     abortSignal: jupyter.abortSignal,

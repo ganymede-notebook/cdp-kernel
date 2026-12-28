@@ -26,7 +26,7 @@ host connects:
 1. It checks a per-launch token, from the `x-cdpk-token` header, against
    its `TOKEN` binding, and answers 403 if they differ.
 2. It answers anything that isn't a WebSocket upgrade with 426.
-3. On the first connection it installs the `__cdpk` shim, the `jupyter`
+3. On the first connection it installs the `__cdpk` shim, the `ganymede`
    namespace, `prompt`/`confirm` and `env`. (`console.log`,
    `console.error` and the rest were already replaced when the module
    loaded, with functions that send their text over the session.)
@@ -42,7 +42,7 @@ sends on it is handled inside the request's I/O context, so:
 
 The driver's other bindings, `TOKEN`, `META` (the notebook's `import.meta`
 values), `CDPK_PARAMS` (the run's
-[parameters](jupyter-api.md#parameters-and-named-results)), `CDPK_VERSION`
+[parameters](ganymede-api.md#parameters-and-named-results)), `CDPK_VERSION`
 and `UNSAFE`, are removed from what cells see, so a project can't use those
 names for its own bindings. Everything else becomes the global `env`, since
 a cell has no `fetch(request, env)` of its own to receive it.
@@ -211,7 +211,7 @@ As on Bun, nothing can stop JavaScript that's running, so the host sends a
   abandons the cell's request and the cell ends as interrupted. The
   session, its I/O objects and every global stay, and whatever the cell
   started keeps running. The host then sends `abort`, which aborts
-  [`jupyter.signal`](jupyter-api.md#stopping-on-interrupt-jupyter-signal),
+  [`ganymede.signal`](ganymede-api.md#stopping-on-interrupt-ganymede-signal),
   so code that watches it can stop.
 - If not, the cell is busy. The host stops the runtime (`SIGKILL` for
   workerd, `dispose()` for Miniflare) and the next cell starts a new one
@@ -224,7 +224,7 @@ See [Interrupts](integrations.md#interrupts) for a diagram.
 - **`prompt()` and `confirm()` return `null`.** A request can't block
   waiting for the frontend, so they behave as when the frontend has no
   stdin.
-- **No file system.** `jupyter.image(path)` throws; pass the image's bytes
+- **No file system.** `ganymede.image(path)` throws; pass the image's bytes
   instead.
 - **Packages must bundle for Workers.** Anything with native code, or that
   needs Node APIs Workers lacks, won't load.

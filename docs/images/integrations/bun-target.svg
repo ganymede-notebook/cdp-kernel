@@ -59,7 +59,7 @@
   <rect class="inner" x="535" y="190" width="290" height="160" rx="4"/>
   <text class="m" x="680" y="214" text-anchor="middle">runtime/bootstrap.mjs</text>
   <text class="m" x="680" y="236" text-anchor="middle">globalThis.__cdpk</text>
-  <text class="l" x="680" y="260" text-anchor="middle">jupyter namespace (display.mjs)</text>
+  <text class="l" x="680" y="260" text-anchor="middle">ganymede object (display.mjs)</text>
   <text class="l" x="680" y="280" text-anchor="middle">npm: and jsr: via bun add</text>
   <text class="l" x="680" y="300" text-anchor="middle">bare names from the notebook directory</text>
   <text class="l" x="680" y="320" text-anchor="middle">prompt() blocks on a stdin read</text>

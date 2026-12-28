@@ -370,9 +370,9 @@ export class RawWorkerd implements WorkerHost {
     writeFileSync(join(dir, "config.capnp"), workerdConfig({ socket, compatibilityDate }));
     const token = randomBytes(32).toString("hex");
     const env: Record<string, string | undefined> = { ...process.env, CDPK_TOKEN: token, CDPK_META: JSON.stringify(cellMeta(cwd)),
-      // jupyter.params (#456); always set, so the binding exists.
+      // ganymede.params (#456); always set, so the binding exists.
       CDPK_PARAMS: process.env.GANYMEDE_PARAMS ?? "",
-      CDPK_VERSION: VERSION, // jupyter.version (#531)
+      CDPK_VERSION: VERSION, // ganymede.version (#531)
     };
     // --experimental: the UnsafeEval binding.
     const child = spawn(workerd, ["serve", "config.capnp", "--experimental"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env });
@@ -458,7 +458,7 @@ export class WorkerdTarget implements KernelTarget {
   #nextId = 0;
   /** Counts interrupt() calls: a call that saw one start during it was interrupted (#417). */
   #interrupts = 0;
-  /** Cells running: a comm handler that starts with none gets its own jupyter.signal (#421). */
+  /** Cells running: a comm handler that starts with none gets its own ganymede.signal (#421). */
   #cells = 0;
   #stopNote: string | undefined;
   #stopReason: ExitReason | undefined;
@@ -618,7 +618,7 @@ export class WorkerdTarget implements KernelTarget {
   /**
    * A cell that's waiting on something leaves the driver free: it answers a
    * ping, and the cell is abandoned with the session intact (its pending
-   * work still runs, as on Bun, and jupyter.signal tells it to stop). A busy
+   * work still runs, as on Bun, and ganymede.signal tells it to stop). A busy
    * cell can't be reached, so workerd is stopped and restarts on the next
    * cell.
    */

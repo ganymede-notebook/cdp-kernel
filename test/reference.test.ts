@@ -97,10 +97,10 @@ test("the widgets page keeps the anchors other pages link to", () => {
     "widget-send-content-buffers",
     "widget-close",
     "widget-fullstate",
-    "jupyter-comm",
-    "jupyter-comm-open-targetname-data-options",
-    "jupyter-comm-registertarget-targetname-handler",
-    "jupyter-comm-unregistertarget-targetname",
+    "ganymede-comm",
+    "ganymede-comm-open-targetname-data-options",
+    "ganymede-comm-registertarget-targetname-handler",
+    "ganymede-comm-unregistertarget-targetname",
     "comm",
     "comm-send-data-options",
     "comm-close-data-options",
@@ -185,6 +185,20 @@ test("relativeImages finds markdown and HTML images while skipping code and exte
   ]);
 });
 
+test("the older names of the pages still lead to them (#633)", () => {
+  const read = (file: string) => readFileSync(join(root, file), "utf8");
+  const pkg = JSON.parse(read("package.json")) as { exports: Record<string, unknown>; files: string[] };
+  assert.equal(pkg.exports["./docs/jupyter-reference.md"], "./docs/ganymede-reference.md");
+  assert.ok(pkg.files.includes("docs/ganymede-reference.md"));
+  for (const page of ["api", "reference"]) {
+    assert.ok(existsSync(join(root, `docs/ganymede-${page}.md`)));
+    // On the site, headings included, and on GitHub.
+    const redirect = read(`docs/public/jupyter-${page}.html`);
+    assert.ok(redirect.includes(`location.replace("ganymede-${page}" + location.hash.replaceAll("jupyter", "ganymede"))`));
+    assert.ok(read(`docs/jupyter-${page}.md`).includes(`](ganymede-${page}.md)`));
+  }
+});
+
 test("package.json ships and exports the reference pages and widget images (ganymede-ui#423)", () => {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
     name: string;
@@ -252,8 +266,8 @@ test("npm pack includes only the reference pages and widget images from docs/ (g
   const unrelatedDocs = [
     "docs/install.md",
     "docs/widgets.md",
-    "docs/jupyter-api.md",
-    "docs/public/notebooks/jupyter-reference.ipynb",
+    "docs/ganymede-api.md",
+    "docs/public/notebooks/ganymede-reference.ipynb",
   ];
   for (const file of unrelatedDocs) {
     assert.ok(existsSync(join(work, ...file.split("/"))), `expected staged ${file}`);

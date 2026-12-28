@@ -27,7 +27,7 @@ TypeScript (`deno jupyter`). cdp-kernel is that kernel taken out of Deno so
 that notebook code can run on Node, Bun and other runtimes as well as Deno.
 You don't need Deno installed, or any knowledge of it, to use cdp-kernel
 with Node. Where Deno's notebook docs or blog posts show `Deno.jupyter`,
-cdp-kernel offers the same API as a global named `jupyter`.
+cdp-kernel offers the same API as a global named `ganymede`.
 
 The *cdp* in the name is the Chrome DevTools Protocol, the protocol behind
 `--inspect` and Chrome's DevTools. It is how the kernel drives the Node or
@@ -108,11 +108,11 @@ Then, in the next cell:
 ```ts cell
 console.log(greeting.length);
 await new Promise((resolve) => setTimeout(resolve, 500));
-jupyter.md`**${greeting}** from a _Markdown_ result`
+ganymede.md`**${greeting}** from a _Markdown_ result`
 ```
 
 `greeting` is still defined, `console.log` prints under the cell, `await`
-works at the top level, and `jupyter.md` renders Markdown instead of a
+works at the top level, and `ganymede.md` renders Markdown instead of a
 string. A few things worth knowing early:
 
 - **Order matters, not position.** State comes from the cells you ran, in
@@ -127,9 +127,9 @@ string. A few things worth knowing early:
 - **Tab** completes names and members, from declared types as well as
   values. **Shift-Tab** on a name shows what it is: its type, a function's
   signature and documentation, a preview of its value.
-- **Rich output.** `jupyter.md`, `jupyter.html`, `jupyter.svg` and
-  `jupyter.image` render their content, and `jupyter.display(...)` shows
-  something without ending the cell. See [The jupyter namespace](jupyter-api.md)
+- **Rich output.** `ganymede.md`, `ganymede.html`, `ganymede.svg` and
+  `ganymede.image` render their content, and `ganymede.display(...)` shows
+  something without ending the cell. See [The `ganymede` object](ganymede-api.md)
   for the full API.
 
 Save the notebook and its outputs are saved with it, so someone opening it
@@ -278,7 +278,7 @@ frontend can also ask the kernel for them as you type
   API, reshape it, chart it and summarize it, in six cells.
 - [Switching to cdp-kernel](switching.md): if you're coming from
   `deno jupyter`, tslab, IJavascript or Python.
-- [The jupyter namespace](jupyter-api.md): rich output, updating output
+- [The `ganymede` object](ganymede-api.md): rich output, updating output
   in place, and custom display for your own classes.
 - [Writing notebooks](notebooks.md): imports, pinning package versions
   with a lockfile, and Deno projects.

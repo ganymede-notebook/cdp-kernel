@@ -52,7 +52,7 @@
     </div>
     <figure class="hero-shot">
       <img src="images/widgets/counter.png" width="1300" height="834"
-        alt="A JupyterLab cell that creates a counter widget with jupyter.widget. Below the code, the output is a button reading &quot;count is 3&quot; after three clicks.">
+        alt="A JupyterLab cell that creates a counter widget with jupyter.widget, the older name of ganymede.widget. Below the code, the output is a button reading &quot;count is 3&quot; after three clicks.">
       <figcaption>A cell in JupyterLab on the Node target. Its output is a
         <a href="docs/widgets">widget</a>: each click updates the count in the kernel.</figcaption>
     </figure>
@@ -87,8 +87,8 @@ docker run --rm -p 8888:8888 ghcr.io/ganymede-notebook/cdp-kernel</code></pre>
       <p>Each install writes a kernelspec (<code>cdp-node</code>, <code>cdp-deno</code>,
         <code>cdp-bun</code>, …). Choose it in JupyterLab or VS Code and write TypeScript.
         Imports from npm and JSR install on first use.</p>
-      <p>Cells display rich output through a global <code>jupyter</code>:
-        <code>jupyter.display</code>, <code>md</code>, <code>html</code>, <code>svg</code>,
+      <p>Cells display rich output through a global <code>ganymede</code>:
+        <code>ganymede.display</code>, <code>md</code>, <code>html</code>, <code>svg</code>,
         <code>image</code>, and <code>Symbol.for("Jupyter.display")</code> for your own types.
         It is ported from Deno's <code>Deno.jupyter</code>, which is the same object on
         <code>cdp-deno</code>.</p>
@@ -98,8 +98,8 @@ docker run --rm -p 8888:8888 ghcr.io/ganymede-notebook/cdp-kernel</code></pre>
       <pre><code><span class="k">import</span> { format } <span class="k">from</span> <span class="s">"npm:date-fns@4"</span>;
 
 <span class="k">const</span> now: <span class="t">Date</span> = <span class="k">new</span> <span class="t">Date</span>();
-<span class="k">await</span> jupyter.display(
-  jupyter.md<span class="s">`**Today** is ${</span>format(now, <span class="s">"PPPP"</span>)<span class="s">}`</span>,
+<span class="k">await</span> ganymede.display(
+  ganymede.md<span class="s">`**Today** is ${</span>format(now, <span class="s">"PPPP"</span>)<span class="s">}`</span>,
 );</code></pre></div>
       <div class="nb-out"><strong>Today</strong> is Friday, October 16th, 2026</div>
       <figcaption>The cell's output: Markdown rendered under the cell, and saved with the notebook.</figcaption>
@@ -121,7 +121,7 @@ docker run --rm -p 8888:8888 ghcr.io/ganymede-notebook/cdp-kernel</code></pre>
       <a class="path" href="docs/notebooks">
         <span class="lvl guide">Guide</span>
         <h3>Using cdp-kernel</h3>
-        <p>Imports and packages, rich output with the <code>jupyter</code> namespace, choosing a
+        <p>Imports and packages, rich output with the <code>ganymede</code> object, choosing a
           runtime, widgets and the debugger.</p>
       </a>
       <a class="path" href="docs/architecture">
@@ -161,9 +161,9 @@ docker run --rm -p 8888:8888 ghcr.io/ganymede-notebook/cdp-kernel</code></pre>
           stepping, the call stack, scopes and variables, mapped back to your TypeScript.</p>
       </article>
       <article>
-        <h3><a href="docs/jupyter-api#data">Tables, SQL and charts</a></h3>
-        <p><code>jupyter.table</code> for rows, Arrow, Polars and DuckDB results,
-          <code>jupyter.sql</code> over an in-memory DuckDB, and <code>jupyter.chart</code> for
+        <h3><a href="docs/ganymede-api#data">Tables, SQL and charts</a></h3>
+        <p><code>ganymede.table</code> for rows, Arrow, Polars and DuckDB results,
+          <code>ganymede.sql</code> over an in-memory DuckDB, and <code>ganymede.chart</code> for
           Vega-Lite, Vega or Plot as one SVG, each with a text summary. SQL and charts run on every
           target but workerd.</p>
       </article>
@@ -217,7 +217,7 @@ docker run --rm -p 8888:8888 ghcr.io/ganymede-notebook/cdp-kernel</code></pre>
       <ul>
         <li>run in the Mac, iPad and iPhone apps, on the device.
           <a href="https://ganymede-notebook.com/docs/app">Apps</a></li>
-        <li>run like a program: <code>jupyter.params</code> in, <code>jupyter.result()</code> out,
+        <li>run like a program: <code>ganymede.params</code> in, <code>ganymede.result()</code> out,
           from the command line, a link, a Shortcut or another notebook.
           <a href="https://ganymede-notebook.com/docs/programs">Notebooks as programs</a></li>
         <li>be the record an agent keeps as it works, open live in JupyterLab beside you.

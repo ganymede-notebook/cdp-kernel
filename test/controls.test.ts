@@ -76,7 +76,7 @@ test("slider validation names the control", () => {
   const bad = (options: object, type: ErrorConstructor, pattern: RegExp) =>
     assert.throws(() => controls.slider(options as never), (err: Error) => {
       assert.equal(err.constructor, type);
-      assert.match(err.message, /^jupyter\.controls\.slider: /);
+      assert.match(err.message, /^ganymede\.controls\.slider: /);
       assert.match(err.message, pattern);
       return true;
     });
@@ -110,7 +110,7 @@ test("dropdown: strings, { label, value } objects with JSON values, default and 
   const bad = (options: unknown, type: ErrorConstructor, pattern: RegExp) =>
     assert.throws(() => controls.dropdown(options as never), (err: Error) => {
       assert.equal(err.constructor, type);
-      assert.match(err.message, /^jupyter\.controls\.dropdown: /);
+      assert.match(err.message, /^ganymede\.controls\.dropdown: /);
       assert.match(err.message, pattern);
       return true;
     });

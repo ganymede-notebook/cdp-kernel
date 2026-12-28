@@ -51,7 +51,7 @@
   <text class="l" x="406" y="60">shell</text>
 
   <!-- 1. comm_open -->
-  <text class="m" x="20" y="106">jupyter.widget({...})</text>
+  <text class="m" x="20" y="106">ganymede.widget({...})</text>
   <text class="s" x="20" y="124">opens the comm</text>
   <line class="ln" x1="250" y1="112" x2="608" y2="112" marker-end="url(#a)"/>
   <text class="m" x="430" y="104" text-anchor="middle">comm_open</text>
@@ -61,7 +61,7 @@
 
   <!-- 2. display_data -->
   <text class="s" x="20" y="172">The widget is the cell's</text>
-  <text class="s" x="20" y="190">result, or jupyter.display()</text>
+  <text class="s" x="20" y="190">result, or ganymede.display()</text>
   <line class="ln" x1="250" y1="178" x2="608" y2="178" marker-end="url(#a)"/>
   <text class="m" x="430" y="170" text-anchor="middle">display_data</text>
   <text class="lm" x="430" y="194" text-anchor="middle">application/vnd.jupyter.widget-view+json</text>

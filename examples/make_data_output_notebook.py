@@ -1,5 +1,5 @@
 """Builds examples/data-output.ipynb: tables, SQL and charts with
-jupyter.table, jupyter.sql and jupyter.chart.
+ganymede.table, ganymede.sql and ganymede.chart.
 
     uv run --with nbformat python examples/make_data_output_notebook.py
     uv run --with nbclient --with nbformat python examples/run_notebook.py --nb data-output node
@@ -32,11 +32,11 @@ W = "https://raw.githubusercontent.com/vega/vega-datasets/v2.11.0/data/seattle-w
 nb.cells = [
 md("""# Tables, SQL and charts in a TypeScript notebook
 
-Three calls on the `jupyter` namespace turn data into output that every reader can show: the Ganymede apps, JupyterLab, VS Code, a published page, and an agent reading the notebook as text.
+Three calls on the `ganymede` object turn data into output that every reader can show: the Ganymede apps, JupyterLab, VS Code, a published page, and an agent reading the notebook as text.
 
-- `jupyter.table` shows rows as a table.
-- `` jupyter.sql`...` `` runs SQL on an in-memory DuckDB database; results show as tables.
-- `jupyter.chart` draws a Vega-Lite spec or an Observable Plot chart as one SVG.
+- `ganymede.table` shows rows as a table.
+- `` ganymede.sql`...` `` runs SQL on an in-memory DuckDB database; results show as tables.
+- `ganymede.chart` draws a Vega-Lite spec or an Observable Plot chart as one SVG.
 
 Each output also carries a short text summary, which is what an agent or a terminal sees."""),
 md("""## Rows as a table
@@ -53,13 +53,13 @@ code("""const moons = [
   { moon: "Himalia", radius_km: 69.8, period_days: 250.56, discovered: new Date("1904-12-03"), group: "Irregular" },
   { moon: "Elara", radius_km: 43, period_days: 259.64, discovered: new Date("1905-01-05"), group: "Irregular" },
 ];
-jupyter.table(moons, { title: "Some moons of Jupiter" });"""),
+ganymede.table(moons, { title: "Some moons of Jupiter" });"""),
 md("""## SQL over the notebook's own rows
 
-`jupyter.sql.load` makes a DuckDB table from rows the notebook already has. In the tag, a `${value}` can't change the query: it is a bound parameter (a quoted literal in the browser)."""),
-code("""await jupyter.sql.load("moons", moons);
+`ganymede.sql.load` makes a DuckDB table from rows the notebook already has. In the tag, a `${value}` can't change the query: it is a bound parameter (a quoted literal in the browser)."""),
+code("""await ganymede.sql.load("moons", moons);
 const minRadius = 1000;
-await jupyter.sql`
+await ganymede.sql`
   select moon, radius_km, round(radius_km / 1737.4, 2) as moon_radii
   from moons
   where radius_km > ${minRadius}
@@ -67,8 +67,8 @@ await jupyter.sql`
 md("""## SQL over a file on the web
 
 DuckDB reads CSV, Parquet and JSON by path or URL. This is four years of Seattle weather from the Vega datasets."""),
-code(f"""await jupyter.sql.load("weather", "{W}");
-await jupyter.sql`
+code(f"""await ganymede.sql.load("weather", "{W}");
+await ganymede.sql`
   select weather, count(*) as days, round(avg(precipitation), 2) as avg_precip_mm
   from weather
   group by weather
@@ -76,13 +76,13 @@ await jupyter.sql`
 md("""## A chart from a query, with Vega-Lite
 
 A query's `rows` are plain objects, ready for a chart. The chart is drawn in the kernel, so the notebook holds an SVG that shows anywhere, with no chart library in the reader."""),
-code("""const monthly = await jupyter.sql`
+code("""const monthly = await ganymede.sql`
   select month(date) as month, year(date)::varchar as year, round(avg(temp_max), 1) as avg_high_c
   from weather
   group by all
   order by year, month`;
 
-jupyter.chart({
+ganymede.chart({
   title: "Average daily high, Seattle",
   width: 520,
   height: 260,
@@ -99,13 +99,13 @@ md("""## The same data with Observable Plot
 Pass the Plot module and the options you would give `Plot.plot`. The title, subtitle and legend are drawn into the SVG, so they survive where a reader shows only images."""),
 code("""import * as Plot from "npm:@observablehq/plot@0.6";
 
-const byMonth = await jupyter.sql`
+const byMonth = await ganymede.sql`
   select month(date) as month, weather, count(*) as days
   from weather
   group by all
   order by month, weather`;
 
-jupyter.chart(Plot, {
+ganymede.chart(Plot, {
   title: "What the weather was, by month",
   subtitle: "Days in 2012–2015",
   width: 640,
@@ -115,8 +115,8 @@ jupyter.chart(Plot, {
   marks: [Plot.barY(byMonth.rows, { x: "month", y: "days", fill: "weather", order: ["sun", "fog", "drizzle", "rain", "snow"] }), Plot.ruleY([0])],
 });"""),
 md("""A continuous color scale gets a ramp instead of swatches:"""),
-code("""const days = await jupyter.sql`select date, temp_max, temp_min from weather where year(date) = 2015`;
-jupyter.chart(Plot, {
+code("""const days = await ganymede.sql`select date, temp_max, temp_min from weather where year(date) = 2015`;
+ganymede.chart(Plot, {
   title: "Daily high, 2015",
   width: 640,
   height: 260,
@@ -126,13 +126,13 @@ jupyter.chart(Plot, {
 });"""),
 md("""## Large results
 
-A result shows up to 1,000 rows and always says how many there are. `jupyter.table(result, { limit })` sets a different cap, up to 10,000. The apps page through the rows and sort by any column; a published page shows the first 100."""),
-code("""const all = await jupyter.sql`select * from weather order by date`;
-jupyter.table(all, { limit: 200, title: "Seattle weather, 2012–2015" });"""),
+A result shows up to 1,000 rows and always says how many there are. `ganymede.table(result, { limit })` sets a different cap, up to 10,000. The apps page through the rows and sort by any column; a published page shows the first 100."""),
+code("""const all = await ganymede.sql`select * from weather order by date`;
+ganymede.table(all, { limit: 200, title: "Seattle weather, 2012–2015" });"""),
 md("""## What an agent sees
 
 Every one of these outputs carries a `text/plain` summary: the column types and ranges for a table, the marks and scales for a chart. That is what an agent reads, and what `jupyter console` prints."""),
-code("""console.log((await jupyter.format(all))["text/plain"]);"""),
+code("""console.log((await ganymede.format(all))["text/plain"]);"""),
 ]
 
 nbf.write(nb, HERE / "data-output.ipynb")

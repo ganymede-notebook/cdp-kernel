@@ -5,7 +5,7 @@ export const WIDGET_PROTOCOL_VERSION: "2.1.0";
 
 export type WidgetState = { [key: string]: unknown };
 
-/** Options for `jupyter.widget`. */
+/** Options for `ganymede.widget`. */
 export interface WidgetOptions {
   /**
    * The [anywidget](https://anywidget.dev) view module, as source:
@@ -24,7 +24,7 @@ export interface WidgetOptions {
 }
 
 /**
- * An [anywidget](https://anywidget.dev) model, from `jupyter.widget`, synced with its frontend
+ * An [anywidget](https://anywidget.dev) model, from `ganymede.widget`, synced with its frontend
  * views. Display it to show a view; display it again for a second view of
  * the same model.
  */
@@ -40,7 +40,7 @@ export interface Widget {
    * @returns Its value, or `undefined`.
    * @example
    * ```ts cell
-   * const w = jupyter.widget({ esm: "export default {}", state: { count: 0 } });
+   * const w = ganymede.widget({ esm: "export default {}", state: { count: 0 } });
    * w.get("count"); // 0
    * ```
    */
@@ -56,13 +56,13 @@ export interface Widget {
    *   `value`.
    * @example
    * ```ts
-   * const w = jupyter.widget({ esm: "export default {}", state: { count: 0, label: "" } });
+   * const w = ganymede.widget({ esm: "export default {}", state: { count: 0, label: "" } });
    * w.set("count", 1);
    * w.set({ count: 2, label: "two" });
    * ```
    * @example
    * ```ts cell
-   * const progress = jupyter.widget({
+   * const progress = ganymede.widget({
    *   esm: `export default {
    *     render({ model, el }) {
    *       el.innerHTML =
@@ -87,7 +87,7 @@ export interface Widget {
    *   `,
    *   state: { value: 0, message: "Starting" },
    * });
-   * await jupyter.display(progress);
+   * await ganymede.display(progress);
    *
    * const files = ["january.csv", "february.csv", "march.csv", "april.csv", "may.csv"];
    * for (const [i, file] of files.entries()) {
@@ -108,13 +108,13 @@ export interface Widget {
    * @param listener Called for each event; may be async.
    * @example
    * ```ts
-   * const w = jupyter.widget({ esm: "export default {}", state: { count: 0 } });
+   * const w = ganymede.widget({ esm: "export default {}", state: { count: 0 } });
    * w.on("change:count", (value, previous) => console.log(previous, "->", value));
    * w.on("msg:custom", (content) => console.log("view sent", content));
    * ```
    * @example
    * ```ts cell
-   * const temperature = jupyter.widget({
+   * const temperature = ganymede.widget({
    *   esm: `export default {
    *     render({ model, el }) {
    *       const slider = document.createElement("input");
@@ -157,7 +157,7 @@ export interface Widget {
    * @param listener The same function.
    * @example
    * ```ts
-   * const w = jupyter.widget({ esm: "export default {}", state: { count: 0 } });
+   * const w = ganymede.widget({ esm: "export default {}", state: { count: 0 } });
    * const log = (value: unknown) => console.log(value);
    * w.on("change:count", log);
    * w.off("change:count", log);
@@ -171,12 +171,12 @@ export interface Widget {
    * @param buffers Binary buffers. Default `[]`.
    * @example
    * ```ts
-   * const w = jupyter.widget({ esm: "export default {}" });
+   * const w = ganymede.widget({ esm: "export default {}" });
    * w.send({ type: "reset" });
    * ```
    * @example
    * ```ts cell
-   * const dice = jupyter.widget({
+   * const dice = ganymede.widget({
    *   esm: `export default {
    *     render({ model, el }) {
    *       const button = document.createElement("button");
@@ -212,7 +212,7 @@ export interface Widget {
    *
    * @example
    * ```ts
-   * const w = jupyter.widget({ esm: "export default {}" });
+   * const w = ganymede.widget({ esm: "export default {}" });
    * w.close();
    * ```
    */
@@ -224,7 +224,7 @@ export interface Widget {
    * @returns Every state key and its value.
    * @example
    * ```ts cell
-   * const w = jupyter.widget({ esm: "export default {}", state: { count: 0 } });
+   * const w = ganymede.widget({ esm: "export default {}", state: { count: 0 } });
    * w.fullState(); // { _model_name: "AnyModel", _model_module: "anywidget", ..., count: 0 }
    * ```
    */

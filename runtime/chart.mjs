@@ -1,5 +1,5 @@
 // @ts-self-types="./chart.d.mts"
-// jupyter.chart (cdp-kernel#479, ganymede#747): a Vega-Lite (or Vega) spec,
+// ganymede.chart (cdp-kernel#479, ganymede#747): a Vega-Lite (or Vega) spec,
 // or Observable Plot options, drawn in the kernel as one SVG with its
 // legend and title inside, plus a text summary. An SVG shows the same in
 // every reader: the Ganymede apps, JupyterLab, VS Code, a published page,
@@ -9,7 +9,7 @@
 // HTML form and a summary: it needs nothing loaded in the kernel.
 //
 // vega, vega-lite and linkedom (Plot's DOM where there is none) load
-// through the cell's own import on first use, as jupyter.sql's DuckDB
+// through the cell's own import on first use, as ganymede.sql's DuckDB
 // does, so nothing loads for a notebook that draws no chart.
 //
 // No static imports: this file must load in every target.
@@ -17,7 +17,7 @@
 export const VEGA = "npm:vega@6";
 export const VEGA_LITE = "npm:vega-lite@6";
 export const LINKEDOM = "npm:linkedom@0.18";
-/** Past this much SVG, jupyter.chart warns: aggregate or sample first. */
+/** Past this much SVG, ganymede.chart warns: aggregate or sample first. */
 export const WARN_BYTES = 2_000_000;
 
 const $display = Symbol.for("Jupyter.display");
@@ -46,7 +46,7 @@ export function specOf(value) {
   const spec = isObject(value) && typeof value.toSpec === "function" ? value.toSpec() : value;
   if (!isObject(spec) || Array.isArray(spec) || !SPEC_KEYS.some((key) => key in spec)) {
     throw new TypeError(
-      "jupyter.chart takes a Vega-Lite or Vega spec, a Plotly figure, the Plot module and Plot options, or an SVG element",
+      "ganymede.chart takes a Vega-Lite or Vega spec, a Plotly figure, the Plot module and Plot options, or an SVG element",
     );
   }
   return spec;
@@ -467,7 +467,7 @@ export function createChart({ importModule, summarizeSpec, warn = (m) => console
   }
 
   async function renderPlot(Plot, options) {
-    if (!isObject(options)) throw new TypeError("jupyter.chart(Plot, options): options must be Plot's options object");
+    if (!isObject(options)) throw new TypeError("ganymede.chart(Plot, options): options must be Plot's options object");
     const { title, subtitle, caption, ...rest } = options;
     const color = isObject(rest.color) ? rest.color : undefined;
     const wantLegend = Boolean(color?.legend);
@@ -477,7 +477,7 @@ export function createChart({ importModule, summarizeSpec, warn = (m) => console
     // HTML figure, which a reader that shows only images drops.
     const others = OTHER_LEGENDS.filter((name) => isObject(rest[name]) && rest[name].legend);
     if (others.length) {
-      warn(`jupyter.chart draws only a color legend; the ${others.join(", ")} legend is left out`);
+      warn(`ganymede.chart draws only a color legend; the ${others.join(", ")} legend is left out`);
     }
     const element = Plot.plot(plotOptions);
     const inner = element.outerHTML;
@@ -496,7 +496,7 @@ export function createChart({ importModule, summarizeSpec, warn = (m) => console
       const size = JSON.stringify(bundle["application/vnd.plotly.v1+json"]).length;
       if (size > WARN_BYTES) {
         warn(
-          `jupyter.chart: the Plotly figure is ${(size / 1e6).toFixed(1)} MB, saved twice in the notebook; ` +
+          `ganymede.chart: the Plotly figure is ${(size / 1e6).toFixed(1)} MB, saved twice in the notebook; ` +
             "aggregate or sample the data first",
         );
       }
@@ -505,7 +505,7 @@ export function createChart({ importModule, summarizeSpec, warn = (m) => console
     // Checked now, so a wrong argument fails the call.
     const spec = isPlotModule(first) || isSvgElement(first) ? undefined : specOf(first);
     if (isPlotModule(first) && !isObject(second)) {
-      throw new TypeError("jupyter.chart(Plot, options): options must be Plot's options object");
+      throw new TypeError("ganymede.chart(Plot, options): options must be Plot's options object");
     }
     if (isSvgElement(first)) {
       const bundle = { "image/svg+xml": withNamespace(first.outerHTML) };
@@ -518,7 +518,7 @@ export function createChart({ importModule, summarizeSpec, warn = (m) => console
         const size = bundle["image/svg+xml"].length;
         if (size > WARN_BYTES) {
           warn(
-            `jupyter.chart: the SVG is ${(size / 1e6).toFixed(1)} MB, which makes the notebook large; ` +
+            `ganymede.chart: the SVG is ${(size / 1e6).toFixed(1)} MB, which makes the notebook large; ` +
               "aggregate or sample the data first",
           );
         }

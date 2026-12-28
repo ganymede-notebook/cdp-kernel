@@ -50,7 +50,7 @@ test("on() answers a function that removes the handler, and says it never runs",
   const device = await unavailableDevice();
   const off = device.on("appearance", () => {});
   assert.equal(off(), undefined);
-  assert.match(String(error.mock.calls[0]?.arguments[0]), /^device\.on\("appearance"\): no app answers/);
+  assert.match(String(error.mock.calls[0]?.arguments[0]), /^device\.on\("appearance"\): no app answers ganymede\.device\(\)/);
   assert.deepEqual(await unhandled(), []);
 });
 

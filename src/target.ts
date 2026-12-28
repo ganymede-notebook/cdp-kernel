@@ -370,7 +370,7 @@ export class Target implements KernelTarget {
   #undelivered = 0;
   /** Counts interrupt() calls: a call that saw one start during it was interrupted (#417). */
   #interrupts = 0;
-  /** Cells running: a comm handler that starts with none gets its own jupyter.signal (#421). */
+  /** Cells running: a comm handler that starts with none gets its own ganymede.signal (#421). */
   #cells = 0;
   #paused = false;
   /** What the debugger asked to pause on (#307), and how many kernel calls hold it off. */
@@ -437,7 +437,7 @@ export class Target implements KernelTarget {
       denoConfig: options.denoConfig,
     });
     const env: Record<string, string | undefined> = { ...process.env, FORCE_COLOR: "1" };
-    env.CDPK_VERSION = VERSION; // jupyter.version (#531)
+    env.CDPK_VERSION = VERSION; // ganymede.version (#531)
     if (options.denoCompat) env.CDPK_DENO_COMPAT = "1";
     if (runtime === "deno" && options.denoConfig !== undefined) env.CDPK_DENO_PROJECT = "1";
     const esbuild = runtime === "node" ? esbuildBinary() : null;
@@ -797,7 +797,7 @@ export class Target implements KernelTarget {
    * CDP equivalent is Runtime.terminateExecution, sent on a second session
    * because the shell session is the one blocked on the running evaluate.
    * Terminated code never settles the awaited promise, so the pending
-   * evaluate is abandoned here and the session stays usable; jupyter.signal
+   * evaluate is abandoned here and the session stays usable; ganymede.signal
    * tells code still waiting on such a promise to stop (#418).
    */
   async interrupt(): Promise<void> {
@@ -812,7 +812,7 @@ export class Target implements KernelTarget {
   }
 
   /**
-   * Aborts jupyter.signal (#418), once the cell is terminated: cell code
+   * Aborts ganymede.signal (#418), once the cell is terminated: cell code
    * waiting on a promise that only it can settle, such as a comm reply,
    * can then stop. A termination still pending would end the first call,
    * so it gets a second.
@@ -997,7 +997,7 @@ export class Target implements KernelTarget {
   }
 
   replyInput(value: string | null, interrupted = false): void {
-    // `cell`: an interrupted prompt aborts a cell's jupyter.signal only if one runs (#421).
+    // `cell`: an interrupted prompt aborts a cell's ganymede.signal only if one runs (#421).
     this.#child.stdin.write(JSON.stringify({ value, interrupted, cell: this.#cells > 0 }) + "\n");
   }
 

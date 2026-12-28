@@ -28,7 +28,7 @@ runtime versions and frontends are supported, and what may change before
 
 ## Features
 
-- The `Deno.jupyter` display API (`jupyter.display`, `md`, `html`, `svg`,
+- The `Deno.jupyter` display API (`ganymede.display`, `md`, `html`, `svg`,
   `image`, …) on every target.
 - TypeScript, TSX, top-level `await`, and `npm:`/`jsr:` imports, with an
   optional lockfile.
@@ -36,8 +36,8 @@ runtime versions and frontends are supported, and what may change before
   projects (`wrangler` bindings in `env`).
 - JupyterLab's visual debugger on Node and Deno targets.
 - [anywidget](https://github.com/manzt/anywidget)-style widgets and Jupyter comms.
-- [Tables, SQL and charts](https://cdp-kernel.org/docs/jupyter-api#data):
-  `jupyter.table`, `jupyter.sql` over DuckDB, and `jupyter.chart`, each
+- [Tables, SQL and charts](https://cdp-kernel.org/docs/ganymede-api#data):
+  `ganymede.table`, `ganymede.sql` over DuckDB, and `ganymede.chart`, each
   with a text summary agents and consoles can read (SQL and charts on
   every target but workerd).
 - `prompt()` and `confirm()`, interrupt that keeps state, Shift-Tab
@@ -86,7 +86,7 @@ docker run --rm -p 8888:8888 ghcr.io/ganymede-notebook/cdp-kernel
 import { format } from "npm:date-fns@4";
 
 const now: Date = new Date();
-await jupyter.display(jupyter.md`**Today** is ${format(now, "PPPP")}`);
+await ganymede.display(ganymede.md`**Today** is ${format(now, "PPPP")}`);
 ```
 
 ## Documentation
@@ -95,11 +95,11 @@ New to Jupyter? Start with
 [Getting started](https://cdp-kernel.org/docs/getting-started).
 
 - Guides: [Writing notebooks](https://cdp-kernel.org/docs/notebooks),
-  [The `jupyter` namespace](https://cdp-kernel.org/docs/jupyter-api),
+  [The `ganymede` object](https://cdp-kernel.org/docs/ganymede-api),
   [Choosing a runtime](https://cdp-kernel.org/docs/runtimes),
   [Widgets and comms](https://cdp-kernel.org/docs/widgets),
   [Debugger](https://cdp-kernel.org/docs/debugger)
-- Reference: [`jupyter` reference](https://cdp-kernel.org/docs/jupyter-reference),
+- Reference: [`ganymede` reference](https://cdp-kernel.org/docs/ganymede-reference),
   [Widgets and comms reference](https://cdp-kernel.org/docs/widgets-reference),
   [Editor types](https://cdp-kernel.org/docs/editor-types),
   [Known gaps](https://cdp-kernel.org/docs/known-gaps),
