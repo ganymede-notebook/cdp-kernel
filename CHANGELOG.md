@@ -5,7 +5,7 @@ JSR), which was `@tlockney/cdp-kernel` through 0.20.1.
 Issue and pull request numbers refer to
 [ganymede-notebook/cdp-kernel](https://github.com/ganymede-notebook/cdp-kernel).
 
-## Unreleased
+## 0.21.0 (2026-12-28)
 
 - **Breaking:** the package is `@ganymede-notebook/cdp-kernel`, on npm and
   JSR. `@tlockney/cdp-kernel` gets no new releases. Uninstall it before
