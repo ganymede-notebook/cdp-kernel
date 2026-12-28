@@ -5,6 +5,12 @@ JSR), which was `@tlockney/cdp-kernel` through 0.20.1.
 Issue and pull request numbers refer to
 [ganymede-notebook/cdp-kernel](https://github.com/ganymede-notebook/cdp-kernel).
 
+## Unreleased
+
+- The container image is `ghcr.io/ganymede-notebook/cdp-kernel` from 0.21.0.
+  `ghcr.io/tlockney/cdp-kernel` stays at 0.20.1
+  ([#626](https://github.com/ganymede-notebook/cdp-kernel/issues/626)).
+
 ## 0.21.0 (2026-12-28)
 
 - **Breaking:** the package is `@ganymede-notebook/cdp-kernel`, on npm and
