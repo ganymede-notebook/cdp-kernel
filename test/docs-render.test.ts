@@ -30,6 +30,17 @@ test("a Plotly bundle renders .nb-plotly with the escaped figure and the summary
   assert.ok(!out.includes("<script"));
 });
 
+test("a TeX output renders as MathML, not its source (#638)", () => {
+  const display = render({ "text/latex": "$$\\frac{a}{b}$$", "text/plain": "\\frac{a}{b}" });
+  assert.match(display, /^<div class="nb-math"><span class="katex"><math [^>]*display="block"[^>]*>.*<mfrac>/);
+  const inline = render({ "text/latex": "area $x^2$ <b>, $y$" });
+  assert.equal(inline.match(/<math /g)!.length, 2);
+  assert.ok(!inline.includes('display="block"'));
+  assert.match(inline, />area <span/);
+  assert.ok(!inline.includes("<b>"));
+  assert.throws(() => render({ "text/latex": "$$\\frac{a$$" }), /KaTeX/);
+});
+
 test("a bundle with only text/plain is unchanged", () => {
   assert.equal(render({ "text/plain": "hello" }), `<pre class="nb-stream">hello</pre>`);
 });

@@ -766,7 +766,8 @@ text from outside the notebook.
 
 **Returns** `SqlFragment`
 
-```ts
+```ts cell
+await ganymede.sql.load("moons", [{ moon: "Io" }, { moon: "Europa" }]);
 const table = "moons";
 await ganymede.sql`select count(*) as n from ${ganymede.sql.raw(table)}`;
 ```

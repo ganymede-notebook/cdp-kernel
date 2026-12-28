@@ -90,6 +90,7 @@
     "@eslint/js": "10.0.1",
     "@types/node": "^26.6.6",
     "eslint": "10.17.0",
+    "katex": "^0.19.4",
     "medium-zoom": "^1.1.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "8.77.0",

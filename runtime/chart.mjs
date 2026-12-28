@@ -423,6 +423,42 @@ export function plotlyBundle(figure) {
 
 // --- The helper -----------------------------------------------------------------
 
+const VEGA_COPIES = Symbol.for("vega.packageInstances");
+let quietLoads = 0;
+/** @type {PropertyDescriptor | undefined} */
+let copiesBefore;
+/**
+ * Loads `specifiers` with Vega's check for a second copy of its packages off
+ * (vega-util 2.1.6 and later). Vega and Vega-Lite each come with their own
+ * copies, and a chart hands only JSON from one to the other, so the warning
+ * would be about the kernel's loading, not the cell's. What a cell loads
+ * itself is still checked, apart from what it loads at the same moment.
+ * @param {(specifier: string) => Promise<any>} importModule
+ * @param {string[]} specifiers
+ * @returns {Promise<any[]>}
+ */
+async function loadVega(importModule, specifiers) {
+  // Counted, since two charts can load at once.
+  if (quietLoads++ === 0) {
+    copiesBefore = Object.getOwnPropertyDescriptor(globalThis, VEGA_COPIES);
+    if (!copiesBefore || copiesBefore.configurable) {
+      Object.defineProperty(globalThis, VEGA_COPIES, { value: () => {}, configurable: true, writable: true });
+    }
+  }
+  const loads = specifiers.map((s) => importModule(s));
+  try {
+    return await Promise.all(loads);
+  } finally {
+    // One can fail while the other still loads, and reports itself.
+    await Promise.allSettled(loads);
+    if (--quietLoads === 0) {
+      if (!copiesBefore) Reflect.deleteProperty(globalThis, VEGA_COPIES);
+      else if (copiesBefore.configurable) Object.defineProperty(globalThis, VEGA_COPIES, copiesBefore);
+      copiesBefore = undefined;
+    }
+  }
+}
+
 /**
  * @param {{
  *   importModule: (specifier: string) => Promise<any>,
@@ -446,7 +482,7 @@ export function createChart({ importModule, summarizeSpec, warn = (m) => console
 
   async function renderVega(spec, options) {
     const keepSpec = isObject(options) && options.spec === true;
-    const [vega, vl] = await Promise.all([importModule(VEGA), isVegaSpec(spec) ? null : importModule(VEGA_LITE)]);
+    const [vega, vl] = await loadVega(importModule, isVegaSpec(spec) ? [VEGA] : [VEGA, VEGA_LITE]);
     const config = mergeConfig(VEGA_CONFIG, spec.config);
     const vgSpec = vl ? vl.compile({ ...spec, config }).spec : { ...spec, config };
     const view = new vega.View(vega.parse(vgSpec), { renderer: "none" });

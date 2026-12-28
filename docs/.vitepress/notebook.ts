@@ -21,6 +21,7 @@
 // GitHub shows that line as a link to the notebook, which it renders.
 import fs from "node:fs";
 import path from "node:path";
+import katex from "katex";
 import type MarkdownIt from "markdown-it";
 
 export interface Output {
@@ -130,10 +131,27 @@ export function ansiToHTML(text: string): string {
 
 const dataURI = (mime: string, data: string) => `data:${mime};base64,${data.replace(/\s+/g, "")}`;
 
+/**
+ * A `text/latex` output as MathML, which browsers draw with no script or
+ * stylesheet: each $$...$$ is display math, each $...$ inline math, and the
+ * text around them stays text. TeX that KaTeX can't read fails the build.
+ */
+function mathHTML(latex: string): string {
+  // split() with two groups gives text, display, inline, text, and so on.
+  const parts = latex.trim().split(/\$\$([\s\S]+?)\$\$|\$([^$]+?)\$/);
+  let out = "";
+  for (let i = 0; i < parts.length; i += 3) {
+    out += escapeHTML(parts[i]);
+    const tex = parts[i + 1] ?? parts[i + 2];
+    if (tex !== undefined) out += katex.renderToString(tex, { displayMode: parts[i + 1] !== undefined, output: "mathml" });
+  }
+  return `<div class="nb-math">${out}</div>`;
+}
+
 /** The types below text/html that renderOutput can show. */
 const otherMimes = ["image/svg+xml", "image/png", "image/jpeg", "image/gif", "application/vnd.vegalite.v5+json",
   "application/vnd.vegalite.v4+json", "application/vnd.plotly.v1+json", "application/vnd.jupyter.widget-view+json", "text/markdown", "application/json",
-  "text/plain"];
+  "text/plain", "text/latex"];
 
 /** One output as HTML, choosing the richest type a browser can show. */
 export function renderOutput(md: MarkdownIt, output: Output, env: unknown, widgets: Record<string, WidgetModel> = {}): string {
@@ -223,6 +241,8 @@ export function renderOutput(md: MarkdownIt, output: Output, env: unknown, widge
     }
     return `<p class="nb-note">An interactive widget. It runs in JupyterLab, Notebook 7 or VS Code, not on this page.</p>`;
   }
+  const latex = get("text/latex");
+  if (typeof latex === "string") return mathHTML(latex);
   const markdown = get("text/markdown");
   if (typeof markdown === "string") {
     // Headings in output belong to the output, not the page: without ids they
