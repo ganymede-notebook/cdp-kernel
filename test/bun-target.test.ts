@@ -184,4 +184,9 @@ test("inspector lists user globals, slices collections, and formats rich bundles
 
   const after = await target.inspector.inspectVariables();
   assert.equal((after.variables as Record<string, unknown>[]).find((v) => v.name === "getterHits")?.value, "0");
+
+  // A cell that replaces `jupyter` hasn't defined `ganymede` (#624).
+  await run("jupyter = 5");
+  const replaced = (await target.inspector.inspectVariables()).variables as Record<string, unknown>[];
+  assert.ok(!replaced.some((v) => v.name === "ganymede"), "kernel global still hidden");
 });

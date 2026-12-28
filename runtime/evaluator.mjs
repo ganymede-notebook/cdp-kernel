@@ -46,6 +46,9 @@ function safeDescribe(value) {
 export function createHandler(shim, evaluate = (code) => (0, eval)(code), options = {}) {
   const scope = options.scope ?? globalThis;
   const baseline = new Set(options.baselineGlobals ?? Object.keys(scope));
+  // `ganymede` as the kernel and its preloads left it, kept here since a cell
+  // can replace `jupyter` as well (#624).
+  const kernelGanymede = Object.getOwnPropertyDescriptor(scope, "ganymede");
   const handles = new Map();
   let nextHandle = 0;
   const remote = (value) => {
@@ -87,7 +90,7 @@ export function createHandler(shim, evaluate = (code) => (0, eval)(code), option
   /** Whether the global `ganymede` is still the kernel's, not a cell's own (#619). */
   function ganymedeIsKernels() {
     const own = Object.getOwnPropertyDescriptor(scope, "ganymede");
-    return own?.value === Object.getOwnPropertyDescriptor(scope, "jupyter")?.value;
+    return kernelGanymede !== undefined && own?.value === kernelGanymede.value && own?.get === kernelGanymede.get;
   }
 
   function inspectVariables() {

@@ -366,6 +366,10 @@ test("a cell's own ganymede runs and is listed, and jupyter keeps working (#619)
   };
   assert.equal(result(await execute("new ganymede.HostError('denied', 'no') instanceof jupyter.HostError")), "true");
   assert.equal(await listed(), undefined);
+  // Nor has a cell that replaces `jupyter` defined `ganymede` (#624).
+  await execute("var saved = jupyter; jupyter = 5");
+  assert.equal(await listed(), undefined);
+  await execute("jupyter = saved");
   await execute("const ganymede = 5;");
   assert.equal(result(await execute("ganymede")), "5");
   assert.equal(result(await execute("typeof jupyter.display")), "'function'");

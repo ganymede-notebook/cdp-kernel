@@ -582,9 +582,14 @@ export class Target implements KernelTarget {
       });
     }
     // The runtime's own enumerable globals, before any cell: the debugger's
-    // variable views show only what cells added (#18).
+    // variable views show only what cells added (#18). `ganymede` is kept as it
+    // is now, to tell it from one a cell declares (#624).
     const globals = asEvaluateResult(
-      await shell.send("Runtime.evaluate", { expression: "Object.keys(globalThis)", contextId, returnByValue: true }),
+      await shell.send("Runtime.evaluate", {
+        expression: `${SHIM}.ganymede = Object.getOwnPropertyDescriptor(globalThis, "ganymede"), Object.keys(globalThis)`,
+        contextId,
+        returnByValue: true,
+      }),
     );
     const names = globals.result.value;
     if (Array.isArray(names)) for (const name of names) target.#baselineGlobals.add(String(name));

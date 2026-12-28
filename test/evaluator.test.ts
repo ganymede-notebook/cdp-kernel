@@ -293,16 +293,50 @@ test("inspectVariables lists a cell's own ganymede, and never runs its getter (#
   const handle = createHandler(shim, () => undefined, { scope });
   const listed = async () => ((await handle({ op: "inspectVariables" })).variables as Record<string, unknown>[]).map((v) => [v.name, v.value]);
   assert.deepEqual(await listed(), []);
+  // Replacing `jupyter` doesn't make the kernel's ganymede the cell's (#624).
+  scope.jupyter = 5;
+  assert.deepEqual(await listed(), []);
   scope.ganymede = 5;
+  assert.deepEqual(await listed(), [["ganymede", "5"]], "both set to the same value");
+  scope.jupyter = namespace;
   assert.deepEqual(await listed(), [["ganymede", "5"]]);
   let ran = 0;
   Object.defineProperty(scope, "ganymede", { enumerable: true, configurable: true, get: () => ++ran });
   assert.deepEqual(await listed(), [["ganymede", "(...)"]]);
   assert.equal(ran, 0);
+  Object.defineProperty(scope, "ganymede", { enumerable: true, configurable: true, writable: true, value: namespace });
+  assert.deepEqual(await listed(), [], "set back to the namespace");
+});
+
+test("inspectVariables leaves out a ganymede that a preload replaced, as its other globals (#624)", async () => {
+  const shim: EvaluatorShim = {
+    broadcastResult() {},
+    describeError: () => "{}",
+    commDispatch: () => Promise.resolve(false),
+    barrier: () => 0,
+    inspectPath: () => null,
+    richBundle: () => "{}",
+  };
+  const getter = () => assert.fail("a getter ran");
+  for (const left of [{ value: { extra: 1 }, writable: true }, { get: getter }]) {
+    const scope: Record<string, unknown> = { jupyter: {} };
+    Object.defineProperty(scope, "ganymede", { enumerable: true, configurable: true, ...left });
+    const handle = createHandler(shim, () => undefined, { scope });
+    const listed = async () => ((await handle({ op: "inspectVariables" })).variables as Record<string, unknown>[]).map((v) => v.name);
+    assert.deepEqual(await listed(), []);
+    // A cell's own getter isn't the preload's.
+    Object.defineProperty(scope, "ganymede", { enumerable: true, configurable: true, get: () => assert.fail("a getter ran") });
+    assert.deepEqual(await listed(), ["ganymede"]);
+  }
+  // Nor is a cell's `undefined` the kernel's, when a preload deleted the global.
+  const scope: Record<string, unknown> = {};
+  const handle = createHandler(shim, () => undefined, { scope });
+  scope.ganymede = undefined;
+  assert.deepEqual(((await handle({ op: "inspectVariables" })).variables as Record<string, unknown>[]).map((v) => v.name), ["ganymede"]);
 });
 
 test("evaluator filters post-baseline kernel/__cdpk* globals, forwards filter/evaluateName/truncated, and parses all inspect paths (#559)", async () => {
-  const scope: Record<string, unknown> = {};
+  const scope: Record<string, unknown> = { ganymede: {} };
   const shim: EvaluatorShim = {
     broadcastResult() {},
     describeError: () => "{}",
@@ -311,10 +345,9 @@ test("evaluator filters post-baseline kernel/__cdpk* globals, forwards filter/ev
     inspectPath: () => null,
     richBundle: (value) => JSON.stringify({ "text/plain": String(value) }),
   };
-  // Baseline is empty; kernel globals and __cdpk_* are added AFTER createHandler.
-  const handle = createHandler(shim, () => undefined, { scope });
-  scope.jupyter = {};
-  scope.ganymede = scope.jupyter;
+  // Baseline is empty; the other kernel globals and __cdpk_* are added AFTER createHandler.
+  const handle = createHandler(shim, () => undefined, { scope, baselineGlobals: [] });
+  scope.jupyter = scope.ganymede;
   scope.prompt = () => null;
   scope.confirm = () => false;
   scope.__cdpk_m0 = { temp: 1 };
