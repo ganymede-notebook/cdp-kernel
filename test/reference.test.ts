@@ -185,6 +185,20 @@ test("relativeImages finds markdown and HTML images while skipping code and exte
   ]);
 });
 
+test("the older names of the pages still lead to them (#633)", () => {
+  const read = (file: string) => readFileSync(join(root, file), "utf8");
+  const pkg = JSON.parse(read("package.json")) as { exports: Record<string, unknown>; files: string[] };
+  assert.equal(pkg.exports["./docs/jupyter-reference.md"], "./docs/ganymede-reference.md");
+  assert.ok(pkg.files.includes("docs/ganymede-reference.md"));
+  for (const page of ["api", "reference"]) {
+    assert.ok(existsSync(join(root, `docs/ganymede-${page}.md`)));
+    // On the site, headings included, and on GitHub.
+    const redirect = read(`docs/public/jupyter-${page}.html`);
+    assert.ok(redirect.includes(`location.replace("ganymede-${page}" + location.hash.replaceAll("jupyter", "ganymede"))`));
+    assert.ok(read(`docs/jupyter-${page}.md`).includes(`](ganymede-${page}.md)`));
+  }
+});
+
 test("package.json ships and exports the reference pages and widget images (ganymede-ui#423)", () => {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
     name: string;

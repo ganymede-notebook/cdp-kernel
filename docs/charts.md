@@ -14,6 +14,9 @@ from the one closest to what you need. The rules (what loads, what a
 chart's output holds, what differs by runtime) are in
 [the `ganymede` object](ganymede-api.md#charts).
 
+cdp-kernel 0.20.1 and earlier, which Ganymede 0.25.0 and earlier include,
+have only the object's older name: write `jupyter.chart` there.
+
 Each output is the real output from the `cdp-node` kernel when these docs
 were built. Vega-Lite, Vega and Plot charts are one SVG, drawn in the
 kernel, so they look the same in every frontend. Plotly figures are JSON,

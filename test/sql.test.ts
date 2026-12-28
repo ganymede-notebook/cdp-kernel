@@ -86,7 +86,7 @@ test("jupyter.sql runs on one engine, opened on the first query", async () => {
 test("jupyter.sql refuses a plain call", async () => {
   const { openEngine } = fake();
   const sql = createSql({ importModule: () => Promise.reject(new Error("unused")), openEngine });
-  await assert.rejects((sql as unknown as (s: string) => Promise<unknown>)("select 1"), /is a tag/);
+  await assert.rejects((sql as unknown as (s: string) => Promise<unknown>)("select 1"), /^TypeError: ganymede\.sql is a tag/);
   await assert.rejects(sql.query(42 as unknown as string), TypeError);
 });
 

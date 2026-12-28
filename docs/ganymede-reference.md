@@ -9,6 +9,9 @@ that can run on their own show the output they produced. [The
 examples. Widgets and comms are in the [widgets
 reference](widgets-reference.md).
 
+cdp-kernel 0.20.1 and earlier, which Ganymede 0.25.0 and earlier include,
+have only the object's older name: write `jupyter` for `ganymede` there.
+
 <!-- notebook: public/notebooks/ganymede-reference.ipynb -->
 
 **Showing output**

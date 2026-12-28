@@ -12,6 +12,9 @@ example. [Widgets and comms](widgets.md) explains them with a full
 walk-through, including the view module. Examples that can run on their
 own show the output they produced; widgets run on the page.
 
+cdp-kernel 0.20.1 and earlier, which Ganymede 0.25.0 and earlier include,
+have only the object's older name: write `jupyter` for `ganymede` there.
+
 <!-- notebook: public/notebooks/widgets-reference.ipynb -->
 
 ## Overview

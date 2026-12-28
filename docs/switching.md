@@ -87,7 +87,7 @@ What cdp-kernel adds:
 - `npm:` and `jsr:` imports that install on first use, with an optional
   lockfile ([Language and imports](notebooks.md#language-and-imports)).
 - TypeScript and TSX through esbuild, with no `tsconfig.json`.
-- Rich output through the [`jupyter` namespace](ganymede-api.md), the same
+- Rich output through the [`ganymede` object](ganymede-api.md), the same
   API as `deno jupyter`. Code that called a kernel-specific display
   helper needs to call `ganymede.display` or `ganymede.html` instead.
 - Interactive [widgets](widgets.md), JupyterLab's

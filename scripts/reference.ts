@@ -109,7 +109,10 @@ globals, with their arguments, return values and an example. Examples
 that can run on their own show the output they produced. [The
 \`ganymede\` object](ganymede-api.md) explains the members with longer
 examples. Widgets and comms are in the [widgets
-reference](widgets-reference.md).`,
+reference](widgets-reference.md).
+
+cdp-kernel 0.20.1 and earlier, which Ganymede 0.25.0 and earlier include,
+have only the object's older name: write \`jupyter\` for \`ganymede\` there.`,
     notebook: "public/notebooks/ganymede-reference.ipynb",
     sections: [
       { iface: "GanymedeNamespace", file: DISPLAY, prefix: "ganymede.", heading: "ganymede" },
@@ -172,7 +175,10 @@ reference](widgets-reference.md).`,
 API under \`ganymede.comm\`, with their arguments, return values and an
 example. [Widgets and comms](widgets.md) explains them with a full
 walk-through, including the view module. Examples that can run on their
-own show the output they produced; widgets run on the page.`,
+own show the output they produced; widgets run on the page.
+
+cdp-kernel 0.20.1 and earlier, which Ganymede 0.25.0 and earlier include,
+have only the object's older name: write \`jupyter\` for \`ganymede\` there.`,
     notebook: "public/notebooks/widgets-reference.ipynb",
     overview: `A **widget** is an [anywidget](https://anywidget.dev) model: state that
 the kernel and its views share, and a view module that draws it. Use one

@@ -31,6 +31,9 @@ export default defineConfig({
   description: "Deno's Jupyter kernel, extracted to run notebooks on Node, Deno, Bun and workerd.",
   base: "/docs/",
   cleanUrls: true,
+  // Pages under an older name: these files keep links on GitHub working, and
+  // docs/public/ has the site's redirects.
+  srcExclude: ["jupyter-api.md", "jupyter-reference.md"],
   rewrites: { "README.md": "index.md" },
   sitemap: { hostname: `${site}/docs/` },
   markdown: {
