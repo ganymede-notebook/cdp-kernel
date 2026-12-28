@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   composeSVG,
   createChart,
@@ -252,12 +253,42 @@ test("the kernel's own two copies of Vega aren't reported; a cell's are (#639)",
     fail = true;
     await assert.rejects(show(chart({ mark: "bar" })), /offline/);
     fail = false;
+    // The failure is thrown at once; the check is back once both loads end.
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(realm[key], own);
     await load("another copy");
     assert.deepEqual(reported, ["the cell's vega", "another copy"]);
   } finally {
     Reflect.deleteProperty(realm, key);
   }
+});
+
+test("a failed load is reported while the other still loads (#641)", async () => {
+  const key = Symbol.for("vega.packageInstances");
+  let finish!: () => void;
+  const chart = createChart({
+    importModule: (s) => s === VEGA ? Promise.reject(new Error("offline")) : new Promise<void>((resolve) => (finish = resolve)),
+  });
+  await assert.rejects(show(chart({ mark: "bar" })), /offline/);
+  assert.ok(key in globalThis, "the copy still loading isn't reported");
+  finish();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(key in globalThis, false);
+});
+
+test("a Vega registry that can't be replaced is left alone (#641)", async () => {
+  // In a process of its own: such a property can't be removed again.
+  const script = `
+    import { createChart } from ${JSON.stringify(new URL("../runtime/chart.mjs", import.meta.url).href)};
+    const key = Symbol.for("vega.packageInstances");
+    const own = () => {};
+    Object.defineProperty(globalThis, key, { value: own });
+    const vega = { parse: (s) => s, View: class { async toSVG() { return "<svg/>"; } finalize() {} } };
+    const chart = createChart({ importModule: async () => ({ ...vega, compile: (spec) => ({ spec }) }) });
+    const bundle = await chart({ mark: "bar" })[Symbol.for("Jupyter.display")]();
+    if (!bundle["image/svg+xml"] || globalThis[key] !== own) process.exit(1);`;
+  const { status, stderr } = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
+  assert.equal(status, 0, stderr);
 });
 
 test("{ spec: true } keeps a Vega-Lite v4 spec under the v4 type; null options are fine", async () => {

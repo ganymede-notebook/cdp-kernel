@@ -41,6 +41,10 @@ test("a TeX output renders as MathML, not its source (#638)", () => {
   assert.throws(() => render({ "text/latex": "$$\\frac{a$$" }), /KaTeX/);
 });
 
+test("TeX shows in place of HTML that is only a script's placeholder (#641)", () => {
+  assert.match(render({ "text/html": plotlyHTML, "text/latex": "$x$" }), /^<div class="nb-math">/);
+});
+
 test("a bundle with only text/plain is unchanged", () => {
   assert.equal(render({ "text/plain": "hello" }), `<pre class="nb-stream">hello</pre>`);
 });

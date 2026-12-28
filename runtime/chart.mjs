@@ -432,7 +432,8 @@ let copiesBefore;
  * (vega-util 2.1.6 and later). Vega and Vega-Lite each come with their own
  * copies, and a chart hands only JSON from one to the other, so the warning
  * would be about the kernel's loading, not the cell's. What a cell loads
- * itself is still checked, apart from what it loads at the same moment.
+ * itself is still checked, with two exceptions: what it loads at the same
+ * moment, and a copy the kernel has already loaded that it imports later.
  * @param {(specifier: string) => Promise<any>} importModule
  * @param {string[]} specifiers
  * @returns {Promise<any[]>}
@@ -446,17 +447,17 @@ async function loadVega(importModule, specifiers) {
     }
   }
   const loads = specifiers.map((s) => importModule(s));
-  try {
-    return await Promise.all(loads);
-  } finally {
-    // One can fail while the other still loads, and reports itself.
-    await Promise.allSettled(loads);
-    if (--quietLoads === 0) {
-      if (!copiesBefore) Reflect.deleteProperty(globalThis, VEGA_COPIES);
-      else if (copiesBefore.configurable) Object.defineProperty(globalThis, VEGA_COPIES, copiesBefore);
-      copiesBefore = undefined;
-    }
-  }
+  // One can fail while the other still loads, and reports itself: the check
+  // comes back once both are done, but a failure is thrown at once.
+  const restored = Promise.allSettled(loads).then(() => {
+    if (--quietLoads > 0) return;
+    if (!copiesBefore) Reflect.deleteProperty(globalThis, VEGA_COPIES);
+    else if (copiesBefore.configurable) Object.defineProperty(globalThis, VEGA_COPIES, copiesBefore);
+    copiesBefore = undefined;
+  });
+  const modules = await Promise.all(loads);
+  await restored;
+  return modules;
 }
 
 /**
