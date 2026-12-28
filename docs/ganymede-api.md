@@ -1077,7 +1077,7 @@ const host = await ganymede.host();
 if (host?.has("runs.list")) {
   const filter = { path: "journal/fremont.ipynb", status: "ok" as const, limit: 5 };
   const { runs, next } = await host.runs.list(filter);
-  runs.map((r) => ({ started: r.started_at, ...r.results })); // results over time
+  console.table(runs.map((r) => ({ started: r.started_at, ...r.results }))); // results over time
   if (next) await host.runs.list({ ...filter, cursor: next });
 }
 ```
