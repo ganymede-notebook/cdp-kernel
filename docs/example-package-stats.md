@@ -2,7 +2,7 @@
 
 A notebook that runs as a program: a package name in, as a parameter,
 and a few numbers about the package out, as named results. The copy
-below ran under [Ganymede](https://ganymede-server.com/docs/programs)
+below ran under [Ganymede](https://ganymede-notebook.com/docs/programs)
 with `pkg` set to `hono`:
 
 ```sh

@@ -8,7 +8,7 @@ provide read-only variable inspection
 
 This page is about JupyterLab (and Jupyter Notebook 7, which shares its
 debugger), whether served by Jupyter or by
-[Ganymede](https://ganymede-server.com/docs/install) with no Python.
+[Ganymede](https://ganymede-notebook.com/docs/install) with no Python.
 VS Code's notebook debugging (Debug Cell, Run by Line) is documented for Python kernels and hasn't been tested with cdp-kernel.
 
 ## Using the debugger
@@ -128,7 +128,7 @@ Bun, workerd and the browser run cells in the kernel's own
 evaluator (`runtime/evaluator.mjs`), where every top-level declaration is
 a property of `globalThis`. There the kernel answers the requests a
 Variables panel sends, such as
-[Ganymede](https://ganymede-server.com/)'s, but nothing that steps or
+[Ganymede](https://ganymede-notebook.com/)'s, but nothing that steps or
 pauses:
 
 - `kernel_info_reply` has `debugger: false` and lists

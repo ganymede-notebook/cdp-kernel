@@ -17,7 +17,7 @@ The target runtimes need to be installed as for a released kernel
 
 ### In a Codespace or dev container
 
-[`.devcontainer/devcontainer.json`](https://github.com/tlockney/cdp-kernel/blob/main/.devcontainer/devcontainer.json)
+[`.devcontainer/devcontainer.json`](https://github.com/ganymede-notebook/cdp-kernel/blob/main/.devcontainer/devcontainer.json)
 builds the [container image](install.md#in-a-container) from the checkout,
 with every runtime and the five kernelspecs, then runs `npm ci` and installs
 uv. Open the repository in a Codespace, or in VS Code with "Dev Containers:
@@ -116,7 +116,7 @@ the Actions tab with a request count.
 
 `package.json` has an `overrides` block that clears advisories the
 dependencies' own ranges don't allow
-([#607](https://github.com/tlockney/cdp-kernel/issues/607)). They
+([#607](https://github.com/ganymede-notebook/cdp-kernel/issues/607)). They
 affect only this checkout: npm ignores a published package's overrides.
 
 - `vitepress` gets `vite` 6. VitePress 1.6.4 asks for `^5.4.14`, and no
@@ -175,7 +175,7 @@ The `Publish` workflow then:
 
 Both registries authenticate the workflow through GitHub OIDC, so no tokens
 are stored:
-- **npm:** a trusted publisher for `tlockney/cdp-kernel` + `publish.yml`.
+- **npm:** a trusted publisher for `ganymede-notebook/cdp-kernel` + `publish.yml`.
 - **JSR:** the package is linked to this repo in its JSR settings.
 
 Once both registries have the version, a `release` job creates the
@@ -185,7 +185,7 @@ its notes.
 Once npm has it, an `image` job builds the
 [container image](install.md#in-a-container) from that npm release,
 runs the smoke test on it, and pushes it to
-`ghcr.io/tlockney/cdp-kernel` as the version and `latest`, for amd64 and
+`ghcr.io/ganymede-notebook/cdp-kernel` as the version and `latest`, for amd64 and
 arm64. It authenticates with the workflow's own token. After the first
 push, set the package's visibility to public in its GitHub package
 settings, or pulls need a login.

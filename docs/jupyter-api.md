@@ -580,7 +580,7 @@ The output has three parts, so each frontend shows what it can:
   the rows as JSON, and `ganymede: { rows, shown }` with the total row
   count and how many rows the output holds (plus `page` when it holds
   fewer, described below). The
-  [Ganymede](https://ganymede-server.com) apps show this part as a table
+  [Ganymede](https://ganymede-notebook.com) apps show this part as a table
   with sorting and paging.
 - `text/html`: a plain table with each column's type under its name, up
   to 20 rows, and past that the first 10 and the last 5. JupyterLab, VS
@@ -984,7 +984,7 @@ A notebook run with parameters, publishing results by name, and reading or runni
 A notebook can run as a program: parameters in, named results out.
 Whoever starts the kernel passes the parameters, and reads the results
 from the run's outputs by name, without parsing them. With
-[Ganymede](https://ganymede-server.com):
+[Ganymede](https://ganymede-notebook.com):
 
 ```sh
 ganymede execute fremont.ipynb -p counter="2nd Ave" -p days=7 --results
@@ -1019,7 +1019,7 @@ jupyter.result("weekday_drop", -0.19);
 
 ### Other notebooks: `jupyter.host()`
 
-Under a [Ganymede](https://ganymede-server.com) server, a cell can read
+Under a [Ganymede](https://ganymede-notebook.com) server, a cell can read
 and search the other notebooks under the server's root, through the
 server's host API. `jupyter.host()` resolves to the server, or to `null`
 when there is none, as under plain Jupyter:
@@ -1056,8 +1056,8 @@ if (host) {
   the server has granted this notebook that one; and `self.add`, `edit`
   and `delete`, which change this notebook's own cells. An older server
   answers `unavailable` for the ones it lacks.
-  [Notebooks as programs](https://ganymede-server.com/docs/programs) and
-  Ganymede's [host API](https://ganymede-server.com/docs/reference#the-host-api)
+  [Notebooks as programs](https://ganymede-notebook.com/docs/programs) and
+  Ganymede's [host API](https://ganymede-notebook.com/docs/reference#the-host-api)
   have the grants.
 - Other notebooks' outputs are data someone else wrote: don't run code
   found in them.

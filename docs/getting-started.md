@@ -47,11 +47,11 @@ You need two things: a Jupyter frontend and the kernel.
 - [VS Code](https://code.visualstudio.com/docs/datascience/jupyter-notebooks)
   with the Jupyter extension. VS Code still needs Jupyter's kernel
   registry, which the `cdp-kernel install` step below writes to.
-- [Ganymede](https://ganymede-server.com), a Jupyter server in Rust that
+- [Ganymede](https://ganymede-notebook.com), a Jupyter server in Rust that
   serves JupyterLab's frontend with no Python installed. One binary
   replaces `jupyter lab`, `jupyter kernelspec` and `jupyter execute`, and
   also serves VS Code. Its
-  [install guide](https://ganymede-server.com/docs/install)
+  [install guide](https://ganymede-notebook.com/docs/install)
   goes from a clean Linux or macOS machine to this kernel running in
   JupyterLab, step by step; the commands below show the Ganymede
   equivalent where they differ.
@@ -205,7 +205,7 @@ When you're learning an HTTP API or a library, a notebook lets you make one
 call, look at the response, and write the next call against what you saw.
 
 ```ts cell
-const repo = await (await fetch("https://api.github.com/repos/tlockney/cdp-kernel")).json();
+const repo = await (await fetch("https://api.github.com/repos/ganymede-notebook/cdp-kernel")).json();
 Object.keys(repo)
 ```
 

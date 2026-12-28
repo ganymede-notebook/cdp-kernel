@@ -265,7 +265,7 @@ export class KernelCore {
   #targetStarting: Promise<KernelTarget> | null = null;
   #executionCount = 0;
   #parent: JsonObject = {};
-  /** The last execute_request that wasn't silent: late output is shown under it (tlockney/ganymede#1266). */
+  /** The last execute_request that wasn't silent: late output is shown under it (ganymede-notebook/ganymede#1266). */
   #visibleCell: JsonObject | null = null;
   /**
    * Cells and comm handlers not yet through the flush after them, whose output

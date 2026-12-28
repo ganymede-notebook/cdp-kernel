@@ -93,7 +93,7 @@ bootstrap module.
 Edits keep line numbers: a multi-line import rewritten to one line is padded
 with the newlines it replaced (`applyEdits`), so the cell's lines still match
 esbuild's source map
-([#18](https://github.com/tlockney/cdp-kernel/issues/18)).
+([#18](https://github.com/ganymede-notebook/cdp-kernel/issues/18)).
 
 On Bun and workerd, cells don't run through replMode, so acorn has a
 second job there: `hoistForEval` declares each top-level name with `var` in
@@ -174,7 +174,7 @@ Each request gets 500 ms, since JupyterLab gives a kernel's completions a
 second; past that the kernel answers from the runtime alone, so a slow
 first load never delays Tab. The design and its measurements, including why
 TypeScript 6 in process rather than TypeScript 7's LSP server, are in
-[`probes/ts-language-service.md`](https://github.com/tlockney/cdp-kernel/blob/main/probes/ts-language-service.md).
+[`probes/ts-language-service.md`](https://github.com/ganymede-notebook/cdp-kernel/blob/main/probes/ts-language-service.md).
 
 ## How the tricky parts work
 
@@ -199,4 +199,4 @@ source, follows JupyterLab's `packages/debugger/src/hash.ts` (Copyright (c)
 Jupyter Development Team, Modified BSD license), itself adapted from Gary
 Court's `murmurhash2_gc.js` (Copyright (c) 2011 Gary Court, MIT license).
 Both notices are in
-[`THIRD-PARTY-NOTICES`](https://github.com/tlockney/cdp-kernel/blob/main/THIRD-PARTY-NOTICES).
+[`THIRD-PARTY-NOTICES`](https://github.com/ganymede-notebook/cdp-kernel/blob/main/THIRD-PARTY-NOTICES).

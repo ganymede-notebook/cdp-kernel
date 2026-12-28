@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Report vulnerabilities privately through GitHub:
-[open a private report](https://github.com/tlockney/cdp-kernel/security/advisories/new)
+[open a private report](https://github.com/ganymede-notebook/cdp-kernel/security/advisories/new)
 (the **Report a vulnerability** button on the repository's **Security**
 tab). Don't open a public issue for a security problem.
 

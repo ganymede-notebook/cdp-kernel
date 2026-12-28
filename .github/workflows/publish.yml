@@ -167,7 +167,7 @@ jobs:
       - if: steps.npm.outputs.published != 'true'
         run: npm ci
       # No token: npm >= 11.5.1 exchanges this job's OIDC token through the
-      # trusted publisher set up for tlockney/cdp-kernel + publish.yml.
+      # trusted publisher set up for ganymede-notebook/cdp-kernel + publish.yml.
       # prepack builds dist/. --provenance attaches a signed attestation of
       # the commit and workflow that built the release (needs a public repo).
       - if: steps.npm.outputs.published != 'true'
@@ -214,7 +214,7 @@ jobs:
             python "$GITHUB_WORKSPACE/test/e2e.py" node deno
 
   # The container image (container/Dockerfile) with the release just put
-  # on npm, pushed to ghcr.io/tlockney/cdp-kernel as the version and
+  # on npm, pushed to ghcr.io/ganymede-notebook/cdp-kernel as the version and
   # `latest`, for amd64 and arm64 (#269). The amd64 build is smoke-tested
   # before anything is pushed.
   image:
@@ -267,10 +267,10 @@ jobs:
           push: true
           cache-from: type=gha
           tags: |
-            ghcr.io/tlockney/cdp-kernel:${{ steps.meta.outputs.version }}
-            ghcr.io/tlockney/cdp-kernel:latest
+            ghcr.io/ganymede-notebook/cdp-kernel:${{ steps.meta.outputs.version }}
+            ghcr.io/ganymede-notebook/cdp-kernel:latest
           labels: |
-            org.opencontainers.image.source=https://github.com/tlockney/cdp-kernel
+            org.opencontainers.image.source=https://github.com/ganymede-notebook/cdp-kernel
             org.opencontainers.image.version=${{ steps.meta.outputs.version }}
             org.opencontainers.image.licenses=MIT
 

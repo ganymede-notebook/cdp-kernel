@@ -9,7 +9,7 @@ import { groups } from "./levels.ts";
 import fs from "node:fs";
 import { notebookPlugin, published } from "./notebook.ts";
 
-const repo = "https://github.com/tlockney/cdp-kernel";
+const repo = "https://github.com/ganymede-notebook/cdp-kernel";
 const site = "https://cdp-kernel.org";
 const docsDir = path.resolve(import.meta.dirname, "..");
 const repoDir = path.resolve(docsDir, "..");

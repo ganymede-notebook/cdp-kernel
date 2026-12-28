@@ -4,7 +4,7 @@ Each install writes a Jupyter kernelspec: `cdp-node`, `cdp-deno`,
 `cdp-node-deno` (Node with the Deno compatibility namespace), `cdp-bun`,
 or `cdp-workerd`. Then pick the kernel in JupyterLab, VS
 Code, or JupyterLab served by
-[Ganymede](https://ganymede-server.com/docs/install), which needs no
+[Ganymede](https://ganymede-notebook.com/docs/install), which needs no
 Python.
 
 ## From npm
@@ -64,7 +64,7 @@ that.
 
 ## In a container
 
-[`container/Dockerfile`](https://github.com/tlockney/cdp-kernel/blob/main/container/Dockerfile)
+[`container/Dockerfile`](https://github.com/ganymede-notebook/cdp-kernel/blob/main/container/Dockerfile)
 builds an image with JupyterLab, every runtime and kernelspec, [anywidget](https://github.com/manzt/anywidget)
 for [widgets](widgets.md), and the example notebooks. It starts from
 [Jupyter's minimal-notebook image](https://jupyter-docker-stacks.readthedocs.io/),
