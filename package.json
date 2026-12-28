@@ -88,10 +88,10 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "^26.6.6",
-    "eslint": "10.16.0",
+    "eslint": "10.17.0",
     "medium-zoom": "^1.1.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "8.74.0",
+    "typescript-eslint": "8.77.0",
     "vitepress": "^1.6.4",
     "workerd": "1.20261015.1",
     "wrangler": "4.151.0"
