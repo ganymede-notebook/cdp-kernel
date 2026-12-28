@@ -77,7 +77,7 @@ Node upgrades (`--pin`).
 JupyterLab with every runtime and the examples, in a container:
 
 ```sh
-docker run --rm -p 8888:8888 ghcr.io/tlockney/cdp-kernel
+docker run --rm -p 8888:8888 ghcr.io/ganymede-notebook/cdp-kernel
 ```
 
 ## Quick start

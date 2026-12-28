@@ -61,9 +61,11 @@ A kernelspec made by an older cdp-kernel records the absolute paths of the
 `node` or `deno` that ran `install` and of the package inside that Node's
 global `node_modules`. After upgrading or removing that Node (with mise,
 asdf, volta, fnm, nvm, Homebrew or similar), or uninstalling the package,
-those paths stop existing. Reinstall cdp-kernel (`npm install -g
-@ganymede-notebook/cdp-kernel`), then re-run `cdp-kernel install` for each runtime
-you use.
+those paths stop existing. Remove the package's old name if it is still
+installed (`npm uninstall -g @tlockney/cdp-kernel`; see
+[Upgrading](install.md#upgrading-from-tlockney-cdp-kernel)). Then reinstall
+cdp-kernel (`npm install -g @ganymede-notebook/cdp-kernel`) and re-run
+`cdp-kernel install` for each runtime you use.
 
 A kernelspec made by a newer one runs a copy of the package kept in
 Jupyter's data directory and names your version manager's shim, so
