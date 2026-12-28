@@ -84,7 +84,7 @@ that.
 builds an image with JupyterLab, every runtime and kernelspec, [anywidget](https://github.com/manzt/anywidget)
 for [widgets](widgets.md), and the example notebooks. It starts from
 [Jupyter's minimal-notebook image](https://jupyter-docker-stacks.readthedocs.io/),
-so its options (port, token, user) apply. Each release is published as
+so its options (port, token, user) apply. The images through 0.20.1 are
 `ghcr.io/tlockney/cdp-kernel:<version>` (and `latest`), for amd64 and arm64:
 
 ```sh
@@ -178,11 +178,12 @@ cdp-kernel install [--runtime RUNTIME] [--deno-compat] [--type-strip STRIPPER] [
 
 Installing under an existing name replaces that kernelspec. To keep two
 versions side by side, give the second one its own name. A JSR install
-pins its release, so this keeps 0.4.0 next to whatever `cdp-deno` runs:
+pins its release, so this keeps 0.20.0 next to whatever `cdp-deno` runs.
+Versions through 0.20.1 are under the old package name:
 
 ```sh
-deno run -A jsr:@ganymede-notebook/cdp-kernel@0.4.0/cli install --runtime deno \
-  --name cdp-deno-0.4 --display "TypeScript (cdp-kernel 0.4.0, deno)"
+deno run -A jsr:@tlockney/cdp-kernel@0.20.0/cli install --runtime deno \
+  --name cdp-deno-0.20 --display "TypeScript (cdp-kernel 0.20.0, deno)"
 ```
 
 `cdp-kernel version` prints the installed version.
