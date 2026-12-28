@@ -1,4 +1,5 @@
 import type { CommApi, Comms } from "./comm.d.mts";
+import type { DeviceOptions, KernelDevice } from "./device.d.mts";
 import type { Host, HostCallOptions, HostError, HostErrorCode, HostNotebooks, HostOptions, HostSelf, NotebookEntry, NotebookHit, NotebookSearch } from "./host.d.mts";
 import type { Widget, WidgetOptions } from "./widget.d.mts";
 import type { Control, Controls, Interaction } from "./controls.d.mts";
@@ -590,6 +591,22 @@ export interface GanymedeNamespace {
    * @see jupyter-api.md#other-notebooks-jupyter-host
    */
   readonly HostError: typeof HostError;
+  /**
+   * The device that shows this notebook, where an app answers for it: its
+   * clipboard, dialogs, files and more. It always resolves to a device.
+   * Ganymede's apps don't answer it yet: use their `device` global there.
+   * With no app answering, `available` is `false`, `has()` is `false`, and
+   * every call rejects with a `DeviceError` whose `code` is `unavailable`.
+   *
+   * @param options `timeout`: how long to wait for an app, in ms. With no app to ask, the answer is immediate.
+   * @example
+   * ```ts
+   * const device = await jupyter.device();
+   * if (device.has("clipboard.writeText")) await device.clipboard.writeText("from a cell");
+   * ```
+   * @see jupyter-api.md#the-device-jupyter-device
+   */
+  device(options?: DeviceOptions): Promise<KernelDevice>;
 }
 
 /** The older name of {@link GanymedeNamespace}. */

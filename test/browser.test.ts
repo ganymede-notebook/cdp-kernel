@@ -99,6 +99,8 @@ const PRELOAD = `export default function ({ host, ganymede, jupyter }) {
     hasJupyter: typeof jupyter.display === "function",
     hasGanymede: ganymede === jupyter && ganymede === globalThis.ganymede,
   };
+  globalThis.withNoApp = ganymede.device;
+  ganymede.device = async () => globalThis.device;
   host.onEvent((event, value) => globalThis.device.events.push([event, value]));
 }`;
 
@@ -224,6 +226,7 @@ test("cells run in a browser Worker, with types stripped and state kept", { skip
   // jupyter.version and jupyter.runtime (#531).
   assert.equal(result(await execute("jupyter.version")), `'${VERSION}'`);
   assert.equal(result(await execute("ganymede === jupyter")), "true");
+  assert.equal(result(await execute("const own = await withNoApp(); own.available || await own.openURL('https://a.test').catch((e) => e.code)")), "'unavailable'");
   assert.equal(result(await execute("JSON.stringify(jupyter.runtime)")), `'{"name":"browser","version":""}'`);
   assert.equal(result(await execute("Object.isFrozen(jupyter.runtime)")), "true");
   assert.match(String(of(r, "execute_reply")[0].execution_count), /^2$/);
@@ -410,6 +413,7 @@ test("preload modules reach the host page, before the first cell and after a res
   // The broken module before it didn't stop it.
   assert.equal(result(await execute("device.hasJupyter")), "true");
   assert.equal(result(await execute("device.hasGanymede")), "true");
+  assert.equal(result(await execute("(await jupyter.device()) === device")), "true");
   assert.equal(result(await execute("(await device.echo({ n: 1, bytes: new Uint8Array([7]) })).echoed.bytes[0]")), "7");
 
   let r = await execute("await device.fail().catch((e) => `${e.name} ${e.message} ${e.code}`)");

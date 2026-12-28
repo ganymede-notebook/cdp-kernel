@@ -27,6 +27,7 @@ export default function ({ ganymede, jupyter }) {
     hasDisplay: typeof jupyter.display === "function",
     hasComm: typeof jupyter.comm?.open === "function",
   };
+  ganymede.device = async () => ({ available: true, has: () => true });
   let made = 0;
   Object.defineProperty(globalThis, "lazy", {
     configurable: true,
@@ -75,6 +76,8 @@ async function check(t: TestContext, runtime: CdpRuntime) {
   assert.deepEqual(await run(`JSON.stringify(globalThis.preloadOrder)`), ["first", "second"]);
   // The global it installed is built only when a cell reads it.
   assert.deepEqual(await run(`JSON.stringify(lazy)`), { made: 1 });
+  // A preload replaces jupyter.device, as an app's does (#631).
+  assert.deepEqual(await run(`JSON.stringify((await jupyter.device()).available)`), true);
   // What preloads add counts as the runtime's, as on the browser target
   // (#559): the debugger's variable views leave it out. A cell's doesn't.
   await run(`globalThis.cellGlobal = 1`);

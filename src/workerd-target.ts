@@ -41,6 +41,7 @@ export const WORKER_MODULES = [
   "workerd-worker.mjs",
   "display.mjs",
   "comm.mjs",
+  "device.mjs",
   "host.mjs",
   "widget.mjs",
   "controls.mjs",

@@ -95,6 +95,7 @@ const DISPLAY = "runtime/display.d.mts";
 const COMM = "runtime/comm.d.mts";
 const WIDGET = "runtime/widget.d.mts";
 const HOST = "runtime/host.d.mts";
+const DEVICE = "runtime/device.d.mts";
 const SQL = "runtime/sql.d.mts";
 const CONTROLS = "runtime/controls.d.mts";
 const GLOBALS = "src/globals.ts";
@@ -141,6 +142,7 @@ reference](widgets-reference.md).`,
       { name: "DisplayOptions", file: DISPLAY },
       { name: "HostOptions", file: HOST },
       { name: "HostCallOptions", file: HOST },
+      { name: "DeviceOptions", file: DEVICE },
       { name: "PromptOptions", file: GLOBALS },
       { name: "SliderOptions", file: CONTROLS },
       { name: "DropdownOptions", file: CONTROLS },
@@ -159,7 +161,7 @@ reference](widgets-reference.md).`,
       },
       { title: "Data", members: ["jupyter.table", "jupyter.sql", "jupyter.chart"] },
       { title: "Asking and interrupting", members: ["prompt", "confirm", "jupyter.signal", "jupyter.comm", "jupyter.widget", "jupyter.controls"] },
-      { title: "Notebooks as programs", members: ["jupyter.params", "jupyter.result", "jupyter.host", "jupyter.HostError", "host"] },
+      { title: "Notebooks as programs", members: ["jupyter.params", "jupyter.result", "jupyter.host", "jupyter.HostError", "host", "jupyter.device"] },
       { title: "The kernel", members: ["jupyter.version", "jupyter.runtime"] },
     ],
   },

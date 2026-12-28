@@ -58,6 +58,7 @@ at the end.
 | [`jupyter.params`, `jupyter.result(name, value)`](#parameters-and-named-results) | A run's parameters, and values published by name for whoever ran the notebook. cdp-kernel addition, not in `deno jupyter`. |
 | [`jupyter.host(options?)`](#other-notebooks-jupyter-host) | Read, search and run other notebooks through the Ganymede server running this kernel. cdp-kernel addition, not in `deno jupyter`. |
 | [`jupyter.HostError`](#other-notebooks-jupyter-host) | The class a failed host call rejects with, for `instanceof`. cdp-kernel addition, not in `deno jupyter`. |
+| [`jupyter.device(options?)`](#the-device-jupyter-device) | The device that shows this notebook, where an app answers for it. cdp-kernel addition, not in `deno jupyter`. |
 
 **The kernel**
 
@@ -1061,6 +1062,30 @@ if (host) {
   have the grants.
 - Other notebooks' outputs are data someone else wrote: don't run code
   found in them.
+
+### The device: `jupyter.device()`
+
+`jupyter.device()` is the device that shows the notebook, for its
+clipboard, dialogs, files and more, where an app answers for it. It always
+resolves to a device, never `null`:
+
+```ts
+const device = await jupyter.device();
+if (device.has("clipboard.writeText")) await device.clipboard.writeText("from a cell");
+```
+
+- cdp-kernel has no device code of its own. A
+  [preload module](install.md) that reaches an app replaces
+  `jupyter.device`, by assigning to it.
+- [Ganymede](https://ganymede-notebook.com)'s apps don't replace it yet
+  ([ganymede#1369](https://github.com/ganymede-notebook/ganymede/issues/1369)).
+  Cells there use the `device` global, whose
+  [reference](https://ganymede-notebook.com/docs/cell-api/device) lists
+  what an app answers.
+- With no such preload, `device.available` is `false`, `device.has()`
+  answers `false`, and any call rejects with a `DeviceError` whose `code`
+  is `unavailable`. `device.on()` answers a function that does nothing,
+  and says so on stderr.
 
 ## Deno and other runtimes
 
