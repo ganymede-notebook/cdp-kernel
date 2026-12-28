@@ -5,6 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
+import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { anchors, generate, pages, root, stale } from "../scripts/reference.ts";
 
@@ -196,12 +197,27 @@ test("the older names of the pages still lead to them (#633)", () => {
     "jupyter-api.md",
     "jupyter-reference.md",
   ]);
-  for (const page of ["api", "reference"]) {
+  const hashes = {
+    api: [
+      ["", ""],
+      ["#the-jupyter-namespace", "#the-ganymede-object"],
+      ["#other-notebooks-jupyter-host", "#other-notebooks-ganymede-host"],
+    ],
+    reference: [
+      ["", ""],
+      ["#jupyter-table-value-options", "#ganymede-table-value-options"],
+    ],
+  };
+  for (const page of ["api", "reference"] as const) {
     assert.ok(existsSync(join(root, `docs/ganymede-${page}.md`)));
     // On the site, headings included, and on GitHub.
     const redirect = read(`docs/public/jupyter-${page}.html`);
-    assert.ok(redirect.includes(`location.replace("ganymede-${page}" + location.hash`));
-    assert.ok(redirect.includes(`.replaceAll("jupyter", "ganymede"));`));
+    const script = /<script>([\s\S]*?)<\/script>/.exec(redirect)?.[1] ?? "";
+    for (const [from, to] of hashes[page]) {
+      let address = "";
+      runInNewContext(script, { location: { hash: from, replace: (to: string) => (address = to) } });
+      assert.equal(address, `ganymede-${page}${to}`);
+    }
     assert.ok(read(`docs/jupyter-${page}.md`).includes(`](ganymede-${page}.md)`));
   }
 });
