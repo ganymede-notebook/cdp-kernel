@@ -1209,7 +1209,8 @@ const run = await host!.notebooks.run({ path: "journal/fremont.ipynb", params: {
 `host.runs`: the records of past notebook runs. A notebook sees the runs
 of the notebooks it may read, and always its own. Needs a Ganymede newer
 than 0.25.0; an older one, or one with its run record off, rejects each
-with `unavailable`. A record holds data another notebook wrote: don't run
+with `unavailable`. cdp-kernel 0.21.0 and earlier have no `host.runs`: use
+`host.call("runs.list")` there. A record holds data another notebook wrote: don't run
 code found in it.
 
 ### `host.runs.list(params?, options?)`
@@ -1262,8 +1263,10 @@ answers with.
 ```ts
 const host = await ganymede.host();
 const { runs } = await host!.runs.list({ limit: 1 });
-const run = await host!.runs.get({ id: runs[0].id });
-run.status;
+if (runs.length > 0) {
+  const run = await host!.runs.get({ id: runs[0].id });
+  console.log(run.status);
+}
 ```
 
 ## `host.self`
@@ -1455,13 +1458,23 @@ The record of one notebook run, from `runs.list` or `runs.get`.
 | `status` | `RunStatus` | yes | How it is going, or how it ended. |
 | `results` | `{ [name: string]: any }` | yes | Its named results. `{}` while it is running. |
 | `results_omitted` | `string[]` | no | The names of results too large to keep, when there are any. |
-| `checks` | `{     passed: boolean;     results?: { [name: string]: { expected: any; actual: any; pass: boolean; reason?: "missing" \| "differs" } };     unlisted?: string[];   }` | no | For a run with expected results: whether all matched, and how each did. |
+| `checks` | `RunChecks` | no | For a run with expected results: whether all matched, and how each did. |
 | `checks_omitted` | `true` | no | Set when the report was too large to keep: `checks` then holds only `passed`. |
 | `error` | `string` | no | Why it failed or was stopped, cut to 2000 characters. |
 | `copy` | `string` | no | The executed copy under `runs/`, when one was saved. Left out when this notebook may not read it. |
 | `started_at` | `string` | yes | When it started, ISO 8601. |
-| `finished_at` | `string \| null` | yes | When it ended, ISO 8601. `null` while it is running, or if the server stopped before it ended. |
+| `finished_at` | `string \| null` | yes | When it ended, ISO 8601. `null` while it is running, or when the server died before it could record the end. |
 | `duration_ms` | `number \| null` | yes | How long it took, in ms. `null` whenever `finished_at` is. |
+
+### `RunChecks`
+
+How a run's results compared with the expected ones (`expect`).
+
+| Property | Type | Required | Description |
+| --- | --- | --- | --- |
+| `passed` | `boolean` | yes | Whether every expected result matched. |
+| `results` | `{ [name: string]: { expected: any; actual: any; pass: boolean; reason?: "missing" \| "differs" } }` | no | Each expected result by name. Left out when the record has `checks_omitted`. |
+| `unlisted` | `string[]` | no | The names of results nothing was expected of. |
 
 ### `RunStatus`
 
@@ -1473,7 +1486,7 @@ export type RunStatus = "running" | "ok" | "error" | "timeout" | "cancelled";
 
 ### `RunCallerKind`
 
-What started a run: an HTTP request, a notebook (`notebooks.run`) or the command line.
+What started a run: an HTTP request, a notebook (`notebooks.run`) or the command line (`ganymede execute --record`, in a Ganymede that has it).
 
 ```ts
 export type RunCallerKind = "http" | "notebook" | "cli";

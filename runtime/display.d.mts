@@ -1,13 +1,13 @@
 import type { CommApi, Comms } from "./comm.d.mts";
 import type { DeviceOptions, KernelDevice } from "./device.d.mts";
-import type { Host, HostCallOptions, HostError, HostErrorCode, HostNotebooks, HostOptions, HostRuns, HostSelf, NotebookEntry, NotebookHit, NotebookSearch, RunCallerKind, RunFilter, RunPage, RunRecord, RunStatus } from "./host.d.mts";
+import type { Host, HostCallOptions, HostError, HostErrorCode, HostNotebooks, HostOptions, HostRuns, HostSelf, NotebookEntry, NotebookHit, NotebookSearch, RunCallerKind, RunChecks, RunFilter, RunPage, RunRecord, RunStatus } from "./host.d.mts";
 import type { Widget, WidgetOptions } from "./widget.d.mts";
 import type { Control, Controls, Interaction } from "./controls.d.mts";
 import type { Sql, SqlColumn, SqlFragment, SqlResult } from "./sql.d.mts";
 
 export type { Control, Controls, Interaction };
 export type { Sql, SqlColumn, SqlFragment, SqlResult };
-export type { CommApi, Host, HostCallOptions, HostError, HostErrorCode, HostNotebooks, HostOptions, HostRuns, HostSelf, NotebookEntry, NotebookHit, NotebookSearch, RunCallerKind, RunFilter, RunPage, RunRecord, RunStatus, Widget, WidgetOptions };
+export type { CommApi, Host, HostCallOptions, HostError, HostErrorCode, HostNotebooks, HostOptions, HostRuns, HostSelf, NotebookEntry, NotebookHit, NotebookSearch, RunCallerKind, RunChecks, RunFilter, RunPage, RunRecord, RunStatus, Widget, WidgetOptions };
 
 /**
  * The symbol a class implements to choose how its instances appear. At

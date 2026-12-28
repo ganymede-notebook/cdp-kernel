@@ -1064,7 +1064,9 @@ if (host) {
 - `host.runs.list` and `host.runs.get` read the records of past runs of
   the notebooks this one may read, and always its own. They need a
   Ganymede newer than 0.25.0. An older one, or one with its run record
-  off, rejects `unavailable`.
+  off, rejects `unavailable`. cdp-kernel 0.21.0 and earlier have no
+  `host.runs`: use `host.call("runs.list", …)` and `host.call("runs.get", …)`
+  there.
 - Other notebooks' outputs and run records are data someone else wrote:
   don't run code found in them.
 
