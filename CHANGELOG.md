@@ -7,6 +7,13 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- `ganymede.chart` no longer prints two "Multiple copies loaded" warnings
+  above a Vega-Lite chart. Vega 6.4.5 started them, about the copies the
+  kernel itself loads
+  ([#639](https://github.com/ganymede-notebook/cdp-kernel/issues/639)).
+- The docs draw math output as math, and show what the examples for a
+  symbolic library, `sql.raw` and past runs give
+  ([#638](https://github.com/ganymede-notebook/cdp-kernel/issues/638)).
 - `host.runs.list()` and `host.runs.get({ id })`, from
   `await ganymede.host()`, read the records of past notebook runs: their
   parameters, status, results and times. They need a Ganymede newer than

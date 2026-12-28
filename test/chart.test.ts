@@ -224,6 +224,42 @@ test("a failed load or render is retried, not kept", async () => {
   assert.match((await show(d))["image/svg+xml"] as string, /<svg/);
 });
 
+test("the kernel's own two copies of Vega aren't reported; a cell's are (#639)", async () => {
+  const key = Symbol.for("vega.packageInstances");
+  const realm = globalThis as unknown as Record<symbol, unknown>;
+  const reported: string[] = [];
+  const { vega, vl } = fakeVega();
+  let fail = false;
+  // Each copy reports itself as it loads, as vega-util's registerPackageInstance does.
+  const load = async (name: string) => {
+    await new Promise((resolve) => setImmediate(resolve));
+    if (!(key in realm)) Object.defineProperty(realm, key, { value: (n: string) => reported.push(n), configurable: true, writable: true });
+    (realm[key] as (n: string) => void)(name);
+    if (fail) throw new Error("offline");
+    return name === VEGA ? vega : vl;
+  };
+  const chart = createChart({ importModule: load });
+  try {
+    // Two at once: the second starts while the first is loading.
+    await Promise.all([show(chart({ mark: "bar" })), show(chart({ mark: "line" }))]);
+    assert.deepEqual(reported, []);
+    assert.equal(key in realm, false, "nothing is left behind");
+
+    // A cell's own copies are counted, before and after a chart.
+    await load("the cell's vega");
+    const own = realm[key];
+    await show(chart({ mark: "bar" }));
+    fail = true;
+    await assert.rejects(show(chart({ mark: "bar" })), /offline/);
+    fail = false;
+    assert.equal(realm[key], own);
+    await load("another copy");
+    assert.deepEqual(reported, ["the cell's vega", "another copy"]);
+  } finally {
+    Reflect.deleteProperty(realm, key);
+  }
+});
+
 test("{ spec: true } keeps a Vega-Lite v4 spec under the v4 type; null options are fine", async () => {
   const { chart } = setup();
   const spec = { $schema: "https://vega.github.io/schema/vega-lite/v4.json", mark: "bar" };

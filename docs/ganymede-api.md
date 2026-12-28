@@ -348,11 +348,11 @@ new Weather("Portland");
 
 `ganymede.$display` is `Symbol.for("Jupyter.display")`. Code in a module,
 which might also run outside a notebook, should use that form, so it
-doesn't depend on the `ganymede` global:
+doesn't depend on the `ganymede` global. In a cell, to try it before it
+moves to a module:
 
-```ts
-// matrix.ts
-export class Matrix {
+```ts cell
+class Matrix {
   rows: number[][];
   constructor(rows: number[][]) {
     this.rows = rows;
@@ -362,6 +362,8 @@ export class Matrix {
     return { "text/latex": `$$\\begin{bmatrix} ${body} \\end{bmatrix}$$` };
   }
 }
+
+new Matrix([[1, 2], [3, 4]]);
 ```
 
 Outside a notebook the method is never called. A library written this way
@@ -378,10 +380,9 @@ expression objects that have a `toTeX()` method. Give their shared prototype a
 [Custom display for your own classes](#custom-display-for-your-own-classes))
 that returns the same bundle `ganymede.tex` makes, and an expression shows as
 math wherever it is a cell's result. The nerdamer 2.1 bundle has calculus
-built in; `nerdamer.diff` needs no extra import. This `ts` block is not run
-in the notebook, which doesn't install nerdamer:
+built in; `nerdamer.diff` needs no extra import:
 
-```ts
+```ts cell
 import nerdamer from "npm:nerdamer@2.1";
 
 // The prototype every expression shares, found through one instance.
@@ -1082,6 +1083,19 @@ if (host?.has("runs.list")) {
   console.table(runs.map((r) => ({ started: r.started_at, ...r.results }))); // results over time
   if (next) await host.runs.list({ ...filter, cursor: next });
 }
+```
+
+After three runs of `journal/fremont.ipynb` with other parameters, it
+prints:
+
+```text
+┌─────────┬───────────────────────────────┬──────────────┐
+│ (index) │ started                       │ weekday_drop │
+├─────────┼───────────────────────────────┼──────────────┤
+│ 0       │ '2026-12-28T17:14:48.052000Z' │ -0.24        │
+│ 1       │ '2026-12-28T17:14:46.621000Z' │ -0.21        │
+│ 2       │ '2026-12-28T17:14:45.176000Z' │ -0.19        │
+└─────────┴───────────────────────────────┴──────────────┘
 ```
 
 ### The device: `ganymede.device()`
