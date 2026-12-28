@@ -5,8 +5,11 @@ JSR), which was `@tlockney/cdp-kernel` through 0.20.1.
 Issue and pull request numbers refer to
 [ganymede-notebook/cdp-kernel](https://github.com/ganymede-notebook/cdp-kernel).
 
-## Unreleased
+## 0.22.0 (2026-12-28)
 
+- The variable list and the debugger's global scope keep the kernel's own
+  `ganymede` hidden after a cell replaces `jupyter`
+  ([#624](https://github.com/ganymede-notebook/cdp-kernel/issues/624)).
 - `ganymede.chart` no longer prints two "Multiple copies loaded" warnings
   above a Vega-Lite chart. Vega 6.4.5 started them, about the copies the
   kernel itself loads
