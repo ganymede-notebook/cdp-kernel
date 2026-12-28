@@ -29,10 +29,7 @@ function unavailable(method) {
       read();
       return Promise.resolve({ done: true, value });
     },
-    [Symbol.asyncIterator]() {
-      read();
-      return answer;
-    },
+    [Symbol.asyncIterator]: () => answer,
   });
 }
 

@@ -70,6 +70,7 @@ test("displaying a namespace, or a list with the device in it, works", async () 
 test("awaiting a namespace, logging and JSON don't call it", async () => {
   const device = await unavailableDevice();
   assert.equal(typeof (await device.clipboard).readText, "function");
-  assert.equal(inspect(device, { breakLength: Infinity }), "{ available: false, has: [Function: has], input: null, on: [Function: on] }");
+  // Node 26 marks a proxy as one, so only what it holds is compared.
+  assert.match(inspect(device, { breakLength: Infinity }), /\{ available: false, has: \[Function: has\], input: null, on: \[Function: on\] \}/);
   assert.equal(JSON.stringify(device), '{"available":false,"input":null}');
 });
