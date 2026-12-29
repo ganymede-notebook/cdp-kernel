@@ -4,8 +4,9 @@
 // (src/browser/language-worker.ts, #524): holds the cells that arrive
 // before TypeScript has loaded, answers null until it has, and answers the
 // requests that need the target's type packages with null until they are in.
-// Inspections are held rather than answered null while either is loading
-// (#654). No Node imports.
+// Inspections are held rather than answered null while either is loading, and
+// so are ones that say `any` before the type packages are in (#654). No Node
+// imports.
 
 import type { NotebookTypesCore } from "./notebook-types-core.ts";
 import type { Result, WorkerRequest, WorkerResponse } from "./language-client.ts";
@@ -16,7 +17,7 @@ export class LanguageServer {
   #types: NotebookTypesCore | null = null;
   /** Cells that ran before TypeScript loaded, replayed to it. */
   #cells: string[] = [];
-  /** Inspections waiting for TypeScript or a type package, to be asked again. */
+  /** Inspections waiting for TypeScript or the type packages, to be asked again. */
   #held: WorkerRequest[] = [];
   readonly #again: (request: WorkerRequest) => void;
   /**
@@ -84,8 +85,10 @@ export class LanguageServer {
         }
         try {
           const result = this.#answer(types, request);
-          // Nothing to say may only mean a type package isn't in yet (#654).
-          if (result === null && request.type === "quickInfo" && this.#typePackagesPending > 0) this.#held.push(request);
+          // Nothing to say, or an `any`, may only mean a type package isn't in
+          // yet (#654).
+          const unsure = result === null || /\bany\b/.test(String(result));
+          if (unsure && request.type === "quickInfo" && this.#typePackagesPending > 0) this.#held.push(request);
           else if (this.#typePackagesPending > 0) this.#post({ id: request.id, result, loading: true });
           else this.#post({ id: request.id, result });
         } catch (err) {

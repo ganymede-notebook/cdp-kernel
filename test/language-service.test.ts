@@ -2,14 +2,15 @@
 // The budget itself is src/language-client.ts's.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 import { aliasFor } from "../runtime/node-hooks.mjs";
 import { KernelCore } from "../src/kernel-core.ts";
 import { LanguageClient, type WorkerHandle, type WorkerRequest, type WorkerResponse } from "../src/language-client.ts";
 import { LanguageServer } from "../src/language-server.ts";
-import { LanguageService, workerEntry } from "../src/language-service.ts";
+import { LanguageService, workerEntry, type WorkerOptions } from "../src/language-service.ts";
 import { Target } from "../src/target.ts";
 import type { NotebookTypesCore } from "../src/notebook-types-core.ts";
 import { TYPESCRIPT_RANGE } from "../src/typescript-package.ts";
@@ -390,10 +391,102 @@ test("the server holds an inspection with nothing to say until the type packages
     server.start({ addCell() {}, quickInfo } as unknown as NotebookTypesCore);
     server.handle({ type: "quickInfo", id: 2, code: "process.cwd", cursor: 11 });
     server.handle({ type: "quickInfo", id: 3, code: "ganymede", cursor: 8 });
-    assert.deepEqual(posted, [{ id: 3, result: "const ganymede", loading: true }]);
+    // The other requests aren't held.
+    server.handle({ type: "signature", id: 4, code: "f(", cursor: 2, budgetMs: 500 });
+    server.handle({ type: "diagnostics", id: 5, code: "a", budgetMs: 500 });
+    const atOnce = [
+      { id: 3, result: "const ganymede", loading: true },
+      { id: 4, result: null, loading: true },
+      { id: 5, result: null, loading: true },
+    ];
+    assert.deepEqual(posted, atOnce);
     if (!failed) cwd = "cwd(): string";
     server.typePackageDone(failed);
-    assert.deepEqual(posted.slice(1), [{ id: 1, result: cwd }, { id: 2, result: cwd }]);
+    assert.deepEqual(posted.slice(atOnce.length), [{ id: 1, result: cwd }, { id: 2, result: cwd }]);
+  }
+});
+
+test("the server holds an inspection that says any until every type package is in (#654)", () => {
+  const posted: WorkerResponse[] = [];
+  const server = new LanguageServer((response) => posted.push(response), 2);
+  // `URL` is declared by the second package.
+  let type = "const p: any";
+  server.start({ addCell() {}, quickInfo: () => type } as unknown as NotebookTypesCore);
+  server.handle({ type: "quickInfo", id: 1, code: "p", cursor: 1 });
+  server.typePackageDone(false);
+  server.handle({ type: "quickInfo", id: 2, code: "p", cursor: 1 });
+  assert.deepEqual(posted, []);
+  type = "const p: URL";
+  server.typePackageDone(false);
+  const released = [{ id: 1, result: "const p: URL" }, { id: 2, result: "const p: URL" }];
+  assert.deepEqual(posted, released);
+  // Once they are in, `any` is an answer like another.
+  type = "const q: any";
+  server.handle({ type: "quickInfo", id: 3, code: "q", cursor: 1 });
+  assert.deepEqual(posted.slice(released.length), [{ id: 3, result: "const q: any" }]);
+});
+
+test("a clock set back doesn't lengthen an inspection's wait (#654)", async (t) => {
+  const { client, state, tick } = fakeClient(t);
+  client.quickInfo("a", 1).catch(assert.fail);
+  t.mock.timers.setTime(0);
+  const info = client.quickInfo("a", 1);
+  tick(5_000);
+  assert.equal(await state(info), null);
+});
+
+test("LanguageService passes loadingMs on (#654)", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  // The worker is unreferenced, and a mocked timer keeps nothing alive.
+  const alive = setInterval(() => {}, 1_000);
+  const service = new LanguageService(
+    { notebookDir: repo, npmCache: "npm", deno: null, denoTypes: false, typeFiles: [], typePackages: [] },
+    { loadingMs: 120_000 },
+  );
+  try {
+    const info = service.quickInfo("Math.max", 8);
+    // Past the default wait, before the worker can have answered.
+    t.mock.timers.tick(60_000);
+    assert.match(String(await info), /max\(\.\.\.values/);
+  } finally {
+    service.close();
+    clearInterval(alive);
+  }
+});
+
+test("a type package the project has is in for the inspections held until TypeScript loaded (#654)", { skip: process.platform === "win32" }, async (t) => {
+  // TypeScript is installed by a stand-in for npm, which takes long enough
+  // that the request is in first, and held. The worker itself: only its
+  // response says whether the package was in.
+  const bin = mkdtempSync(join(tmpdir(), "cdpk-npm-"));
+  t.after(() => rmSync(bin, { recursive: true, force: true }));
+  const alias = aliasFor("typescript", TYPESCRIPT_RANGE);
+  writeFileSync(
+    join(bin, "npm"),
+    `#!/bin/sh\n/bin/sleep 1\n/bin/mkdir -p node_modules\n/bin/ln -s '${join(repo, "node_modules", "typescript")}' 'node_modules/${alias}'\n`,
+    { mode: 0o755 },
+  );
+  const { notebook } = bareNotebook(t, { PATH: bin });
+  mkdirSync(join(notebook, "node_modules", "@types"), { recursive: true });
+  symlinkSync(join(repo, "node_modules", "@types", "node"), join(notebook, "node_modules", "@types", "node"), "dir");
+  const options: WorkerOptions = {
+    notebookDir: notebook, npmCache: "npm", deno: null, denoTypes: false, typeFiles: [], display: null,
+    typePackages: [{ name: "@types/node", range: "24" }],
+  };
+  const worker = new Worker(workerEntry(new URL("../src/language-service-worker.ts", import.meta.url)), { workerData: options });
+  try {
+    const answered = new Promise<WorkerResponse>((resolve, reject) => {
+      worker.on("error", reject);
+      worker.on("message", (response: WorkerResponse) => {
+        if ("id" in response) resolve(response);
+      });
+    });
+    worker.postMessage({ type: "quickInfo", id: 1, code: "Math.max", cursor: 8 } satisfies WorkerRequest);
+    const response = await answered;
+    assert.ok("result" in response && response.result !== null, JSON.stringify(response));
+    assert.ok(!("loading" in response), "answered before the type package was in");
+  } finally {
+    await worker.terminate();
   }
 });
 

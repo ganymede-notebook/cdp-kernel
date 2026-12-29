@@ -163,9 +163,12 @@ export class LanguageClient {
     if (worker === null) return Promise.resolve(null);
     const id = this.#nextId++;
     // Counted from the worker's start, so inspections in a row don't each
-    // wait that long for one that is still installing TypeScript.
+    // wait that long for one that is still installing TypeScript. The kernel
+    // answers one shell request at a time, so what is sent after a waiting
+    // inspection, a Tab too, waits behind it. A clock set back doesn't
+    // lengthen the wait.
     const wait = type === "quickInfo" && this.#warm !== worker
-      ? Math.max(this.#budgetMs, this.#startedAt + this.#loadingMs - Date.now())
+      ? Math.max(this.#budgetMs, Math.min(this.#loadingMs, this.#startedAt + this.#loadingMs - Date.now()))
       : this.#budgetMs;
     return new Promise((resolve) => {
       const timer = setTimeout(() => settle(null), wait);

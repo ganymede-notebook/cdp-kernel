@@ -19,9 +19,9 @@
 - Typed completion and inspection
   ([Inspection and completion](notebooks.md#inspection-completion-and-history))
   have limits:
-  - the first request after the kernel starts (or after 10 idle minutes)
-    is answered from runtime values only, while the language service
-    loads;
+  - while the language service loads, after the kernel starts (or after 10
+    idle minutes), completion is from runtime values only; an inspection
+    waits for it, up to 5 s;
   - TypeScript isn't part of the package: the first use downloads it once
     (offline, completion is untyped until it can), see
     [TypeScript for typed completion](install.md#typescript-for-typed-completion);

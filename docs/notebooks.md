@@ -371,8 +371,9 @@ The language service runs in a worker thread. It starts on the first Tab or
 Shift-Tab, and stops after 10 minutes without a request. Loading takes
 from under a second to a few seconds. Meanwhile a Tab is answered from the
 runtime alone, and Shift-Tab waits for the declared type and documentation,
-until 5 seconds after the language service started. While it runs it takes
-about 150 MB. To turn it off, install the kernel with
+until 5 seconds after the language service started. The kernel answers one
+request at a time, so a Tab or a cell sent after that first Shift-Tab waits
+behind it, up to 5 seconds. While it runs it takes about 150 MB. To turn it off, install the kernel with
 `--no-language-service` ([Install options](install.md#install-options)).
 
 Executed cells are kept for `history_request` (tail, range and search).

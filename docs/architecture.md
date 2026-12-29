@@ -171,12 +171,15 @@ which Deno caches under hashed names, appear under virtual paths built
 from their URLs, so imports between them still resolve.
 
 Each request gets 500 ms, since JupyterLab gives a kernel's completions a
-second; past that the kernel answers from the runtime alone, so a slow
-first load never delays Tab. An inspection is the exception: a tooltip
-without the declared type looks complete, so until the worker has answered
-with something, its type packages in, it waits up to 5 s from the worker's
-start (`src/language-client.ts`). The design and its measurements, including why
-TypeScript 6 in process rather than TypeScript 7's LSP server, are in
+second; past that the kernel answers from the runtime alone. An inspection
+is the exception: a tooltip without the declared type looks complete, so
+until the worker has answered with something, its type packages in, it
+waits up to 5 s from the worker's start (`src/language-client.ts`). The
+kernel answers one shell request at a time, so a slow first load doesn't
+delay a Tab by more than the 500 ms unless an inspection was sent first: a
+Tab or cell sent after it waits behind it. The design and its measurements,
+including why TypeScript 6 in process rather than TypeScript 7's LSP
+server, are in
 [`probes/ts-language-service.md`](https://github.com/ganymede-notebook/cdp-kernel/blob/main/probes/ts-language-service.md).
 
 ## How the tricky parts work
