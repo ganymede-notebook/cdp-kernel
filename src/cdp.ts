@@ -46,6 +46,9 @@ export class CdpError extends Error {
   }
 }
 
+/** A call that failed, or could not be made, because the session closed. */
+export class CdpClosed extends Error {}
+
 /** Thrown into a pending call when the caller abandons it (interrupt). */
 export class CdpAbandoned extends Error {}
 
@@ -103,7 +106,7 @@ export class CdpSession {
   /** Fails what's in flight, and tells the close listeners, once. */
   #closedWith(reason: string): void {
     for (const pending of this.#pending.values()) {
-      pending.reject(new Error(reason));
+      pending.reject(new CdpClosed(reason));
     }
     this.#pending.clear();
     if (this.#closed) return;
@@ -140,7 +143,7 @@ export class CdpSession {
   send(method: string, params: CdpParams = {}): Promise<CdpParams> {
     // send() on a closing or closed socket drops the frame silently, so
     // nothing would ever settle the call (#133).
-    if (this.#ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error("CDP connection closed"));
+    if (this.#ws.readyState !== WebSocket.OPEN) return Promise.reject(new CdpClosed("CDP connection closed"));
     const id = ++this.#nextId;
     return new Promise((resolve, reject) => {
       this.#pending.set(id, { method, sent: Date.now(), resolve, reject });
@@ -154,12 +157,18 @@ export class CdpSession {
     return [...this.#pending.values()].map((p) => `${p.method} (${now - p.sent} ms)`);
   }
 
-  /** Reject every in-flight call; their late responses are then ignored. */
-  abandonPending(): void {
-    for (const pending of this.#pending.values()) {
+  /** The id of the latest call, for abandonPending. */
+  get lastSent(): number {
+    return this.#nextId;
+  }
+
+  /** Reject the in-flight calls sent up to `lastSent`; their late responses are then ignored. */
+  abandonPending(lastSent = this.#nextId): void {
+    for (const [id, pending] of this.#pending) {
+      if (id > lastSent) continue;
+      this.#pending.delete(id);
       pending.reject(new CdpAbandoned(`${pending.method} abandoned`));
     }
-    this.#pending.clear();
   }
 
   close(): void {

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 626" width="860" height="626" role="img" aria-label="The frontend's Interrupt button sends interrupt_request on the control socket, and the kernel host calls interrupt() on the target. On Node and Deno, a paused debugger is resumed, the host sends Runtime.terminateExecution on the control session and abandons the pending evaluate, and state is kept. On Bun and workerd the host sends a ping: a waiting cell answers within 500 ms, so its request is abandoned and state kept; a busy cell can't answer, so the runtime is killed and restarts on the next cell without the earlier state.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 626" width="860" height="626" role="img" aria-label="The frontend's Interrupt button sends interrupt_request on the control socket, and the kernel host calls interrupt() on the target. On Node and Deno, a paused debugger is resumed, the host asks on the control session what runs, sends Runtime.terminateExecution there if it is a cell or comm handler, and abandons the pending evaluate, and state is kept. On Bun and workerd the host sends a ping: a waiting cell answers within 500 ms, so its request is abandoned and state kept; a busy cell can't answer, so the runtime is killed and restarts on the next cell without the earlier state.">
   <title>How an interrupt reaches a running cell on each kind of target</title>
   <style>
     .bg { fill: #ffffff; }
@@ -57,20 +57,24 @@
   <text class="l" x="261" y="252" text-anchor="middle">yes</text>
   <rect class="acc" x="274" y="238" width="130" height="44" rx="4"/>
   <text class="s" x="339" y="264" text-anchor="middle">Debugger.resume</text>
-  <path class="ln" d="M150,300 V322" marker-end="url(#a)"/>
-  <text class="l" x="158" y="314">no</text>
-  <path class="ln" d="M339,282 V322" marker-end="url(#a)"/>
-  <rect class="acc" x="50" y="324" width="340" height="52" rx="4"/>
-  <text class="m" x="220" y="345" text-anchor="middle">Runtime.terminateExecution</text>
-  <text class="l" x="220" y="363" text-anchor="middle">on the control session</text>
-  <path class="ln" d="M220,376 V394" marker-end="url(#a)"/>
-  <rect class="inner" x="50" y="396" width="340" height="52" rx="4"/>
-  <text class="s" x="220" y="417" text-anchor="middle">Abandon the pending Runtime.evaluate</text>
-  <text class="l" x="220" y="435" text-anchor="middle">on the shell session</text>
-  <path class="ln" d="M220,448 V466" marker-end="url(#a)"/>
-  <rect class="ok" x="50" y="468" width="340" height="70" rx="4"/>
-  <text class="s" x="220" y="498" text-anchor="middle">Cell ends with “Interrupted”;</text>
-  <text class="s" x="220" y="516" text-anchor="middle">busy or waiting, state is kept</text>
+  <path class="ln" d="M150,300 V316" marker-end="url(#a)"/>
+  <text class="l" x="158" y="312">no</text>
+  <path class="ln" d="M339,282 V316" marker-end="url(#a)"/>
+  <rect class="acc" x="50" y="318" width="340" height="48" rx="4"/>
+  <text class="s" x="220" y="338" text-anchor="middle">Ask what runs</text>
+  <text class="l" x="220" y="356" text-anchor="middle">on the control session</text>
+  <path class="ln" d="M220,366 V382" marker-end="url(#a)"/>
+  <rect class="acc" x="50" y="384" width="340" height="48" rx="4"/>
+  <text class="m" x="220" y="404" text-anchor="middle">Runtime.terminateExecution</text>
+  <text class="l" x="220" y="422" text-anchor="middle">only a cell’s or comm handler’s code</text>
+  <path class="ln" d="M220,432 V448" marker-end="url(#a)"/>
+  <rect class="inner" x="50" y="450" width="340" height="48" rx="4"/>
+  <text class="s" x="220" y="470" text-anchor="middle">Abandon the pending Runtime.evaluate</text>
+  <text class="l" x="220" y="488" text-anchor="middle">on the shell session</text>
+  <path class="ln" d="M220,498 V512" marker-end="url(#a)"/>
+  <rect class="ok" x="50" y="514" width="340" height="52" rx="4"/>
+  <text class="s" x="220" y="536" text-anchor="middle">Cell ends with “Interrupted”;</text>
+  <text class="s" x="220" y="554" text-anchor="middle">busy or waiting, state is kept</text>
 
   <!-- Bun, workerd -->
   <rect class="acc" x="520" y="216" width="240" height="44" rx="4"/>

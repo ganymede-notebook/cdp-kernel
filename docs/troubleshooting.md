@@ -135,6 +135,10 @@ On Bun and workerd, interrupting a cell that's busy computing (not
 awaiting) has the same effect, with its own notice: "was busy and can't be
 interrupted in place, so it was stopped". See [Known gaps](known-gaps.md).
 
+Node and Deno stop a busy cell in place, but the runtime can still exit as
+it does. The notice then reads "stopping the cell ended deno, so variables
+and loaded modules are gone" (or `node`).
+
 ## Packages: wrong version, or a broken install
 
 `npm:` and `jsr:` imports install into a cache shared by every notebook

@@ -177,7 +177,10 @@ export function isTargetMessage(value: unknown): value is TargetMessage {
     typeof (value as { barrier?: unknown }).barrier === "number";
 }
 
-/** Why a target ended: stopped by an interrupt it couldn't take in place, or anything else. */
+/**
+ * Why a target ended: an interrupt (one Bun, workerd or the browser couldn't
+ * take in place, or one Node or Deno exited from), or anything else.
+ */
 export type ExitReason = "interrupt" | "exit";
 
 export interface TargetEvents {
@@ -185,7 +188,7 @@ export interface TargetEvents {
   message(msg: TargetMessage): void;
   /**
    * `note` says why, when the target was stopped on purpose. `reason` is
-   * `"interrupt"` when an interrupt stopped a busy target, and `"exit"`
+   * `"interrupt"` when an interrupt ended the target, and `"exit"`
    * (the default) for any other end.
    */
   exit(code: number | null, note?: string, reason?: ExitReason): void;

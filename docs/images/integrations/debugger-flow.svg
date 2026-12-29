@@ -108,15 +108,16 @@
   <!-- 8. Interrupt -->
   <text class="m" x="265" y="540" text-anchor="middle">interrupt_request</text>
   <line class="ln" x1="110" y1="548" x2="420" y2="548" marker-end="url(#a)"/>
-  <text class="m" x="577" y="540" text-anchor="middle">1. Debugger.resume</text>
-  <line class="ln" x1="420" y1="548" x2="735" y2="548" marker-end="url(#a)"/>
-  <text class="l" x="577" y="564" text-anchor="middle">only if paused</text>
-  <text class="m" x="577" y="590" text-anchor="middle">2. Runtime.terminateExecution</text>
+  <text class="m" x="577" y="528" text-anchor="middle">1. Debugger.resume, if paused</text>
+  <line class="ln" x1="420" y1="536" x2="735" y2="536" marker-end="url(#a)"/>
+  <text class="m" x="577" y="558" text-anchor="middle">2. Runtime.evaluate: what runs?</text>
+  <line class="ln" x1="420" y1="566" x2="735" y2="566" marker-end="url(#a)"/>
+  <text class="m" x="577" y="590" text-anchor="middle">3. Runtime.terminateExecution</text>
   <line class="ln" x1="420" y1="598" x2="735" y2="598" marker-end="url(#a)"/>
   <text class="l" x="265" y="570" text-anchor="middle">a paused isolate runs nothing to</text>
   <text class="l" x="265" y="585" text-anchor="middle">terminate, so it is resumed first</text>
 
   <!-- Footer -->
   <text class="l" x="430" y="638" text-anchor="middle">Debug requests and replies travel on the Jupyter control channel, events on IOPub.</text>
-  <text class="l" x="430" y="654" text-anchor="middle">Every CDP call here goes on the shell session except terminateExecution, which goes on the control session.</text>
+  <text class="l" x="430" y="654" text-anchor="middle">Every CDP call here goes on the shell session except steps 2 and 3 of an interrupt, which go on the control session.</text>
 </svg>

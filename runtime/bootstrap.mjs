@@ -19,6 +19,16 @@ import { configureVariableInspector, describeVariableForCdp, sliceVariableForCdp
 const isDeno = typeof globalThis.Deno?.version?.deno === "string";
 const isBun = typeof globalThis.Bun?.version === "string";
 const ENC = new TextEncoder();
+// Read once: an interrupt and the writes it cuts into must not look anything
+// up on a global that a cell can replace (#647).
+const { setImmediate: nativeSetImmediate, setTimeout: nativeSetTimeout, clearInterval: nativeClearInterval, queueMicrotask: microtask } = globalThis;
+const { apply } = Reflect;
+const { wait } = Atomics;
+const { isArray } = Array;
+const { now } = Date;
+const NativeError = Error;
+const NativePromise = Promise;
+const stdinWait = new Int32Array(new SharedArrayBuffer(4));
 
 const cwd = isDeno ? Deno.cwd() : process.cwd();
 // pathToFileURL, not string concatenation: a directory name containing
@@ -80,8 +90,47 @@ function send(payload) {
     return;
   }
   const n = ++barrierSeq;
-  writeErr(`\x1b[cdpk:${n}m]\x1b`);
-  sendRecord(`{"barrier":${n},${body.slice(1)}`);
+  // The record first: a flush() can run between the two writes, and its
+  // markers then can't get ahead of the record, nor can a send cut there
+  // leave the host waiting for one. An interrupt waits for the end of both,
+  // so that no record is cut short (#647).
+  sending = true;
+  try {
+    sendRecord(`{"barrier":${n},${body.slice(1)}`);
+    writeErr(`\x1b[cdpk:${n}m]\x1b`);
+  } finally {
+    sending = false;
+    const question = heldAfterSend;
+    heldAfterSend = 0;
+    if (question !== 0) holdFor(question);
+  }
+}
+
+/** Whether send() is between its two writes, and the question that found it there. */
+let sending = false;
+let heldAfterSend = 0;
+const HOLD_MS = 25;
+const holdCell = new Int32Array(new SharedArrayBuffer(4));
+// With async hooks on, a callback that is terminated leaves its async
+// context on Node's stack, and Node 22 aborts on finding it there. Emptying
+// the stack first avoids that; Node 24 and later give no way to (#647).
+let clearAsyncStack;
+if (!isDeno && !isBun) {
+  const { noDeprecation } = process;
+  try {
+    process.noDeprecation = true;
+    clearAsyncStack = process.binding("async_wrap").clearAsyncIdStack;
+  } catch {
+    // Node 24 and later.
+  }
+  process.noDeprecation = noDeprecation;
+}
+
+/** Tells the host to terminate now, and blocks for its termination to arrive. */
+function holdFor(question) {
+  clearAsyncStack?.();
+  writeErr(`\x1b[cdpk:${question}h]\x1b`);
+  wait(holdCell, 0, 0, HOLD_MS);
 }
 
 // Read once, so a cell that changes the environment can't change it (#531).
@@ -206,7 +255,7 @@ const held = new Set();
 function hold(value) {
   const promise = Promise.resolve(value);
   held.add(promise);
-  const release = () => setTimeout(() => held.delete(promise), 0);
+  const release = () => nativeSetTimeout(() => held.delete(promise), 0);
   promise.then(release, release);
   return promise;
 }
@@ -217,7 +266,102 @@ function hold(value) {
 // create a timer list while the timer heap is mid-update, and the heap then
 // loses it: every later setTimeout of that duration never fires (#237).
 // setImmediate only appends to a linked list.
-const yieldTask = () => new Promise((resolve) => setImmediate(resolve));
+const yieldTask = () => new NativePromise((resolve) => nativeSetImmediate(resolve));
+
+// Interrupts on Node and Deno (#647); see Target.#stopRunning in src/target.ts.
+/** Cells and comm handlers up to this number that haven't begun must not. */
+let stoppedWork = 0;
+/**
+ * Whether cell or comm handler `n` may still begin. Asked without an await
+ * between the answer and its code: a question answered just as it resumes
+ * from one finds no frames, so nothing would be terminated.
+ */
+function begin(n) {
+  return n > stoppedWork;
+}
+// Never settles. The host has stopped waiting for an interrupted cell.
+const never = () => new NativePromise(() => {});
+
+const kernelDir = new URL("./", import.meta.url).href;
+const kernelPath = fileURLToPath(kernelDir);
+
+/** Whether a stack frame is the runtime's or the kernel's code, not a cell's or a library's. */
+function isRuntimeFrame(file) {
+  return /^(?:node|ext):/.test(file) || file.startsWith(kernelDir) || file.startsWith(kernelPath);
+}
+
+/**
+ * What runs right now. The inspector evaluates this in the middle of it, so
+ * the stack below this call is that code's. "idle", "runtime" when the
+ * innermost code is the runtime's own, or "cell".
+ */
+function running() {
+  const { prepareStackTrace, stackTraceLimit } = NativeError;
+  try {
+    NativeError.stackTraceLimit = 30;
+    NativeError.prepareStackTrace = (_, frames) => frames;
+    const frames = new NativeError().stack;
+    if (!isArray(frames)) return "runtime";
+    // This function, interrupting() and the host's expression. V8's own
+    // functions, such as Array.prototype.map, have no line.
+    const below = frames.slice(3).filter((frame) => frame.getLineNumber() !== null);
+    if (below.length === 0) return "idle";
+    return isRuntimeFrame(below[0].getFileName() ?? "") ? "runtime" : "cell";
+  } finally {
+    NativeError.prepareStackTrace = prepareStackTrace;
+    NativeError.stackTraceLimit = stackTraceLimit;
+  }
+}
+
+/** Whether the event loop has turned since an "idle" answer of an interrupt armed this. */
+let turn = { since: 0, at: 0, turned: true };
+
+/** Whether the event loop hasn't turned for some time after an "idle" answer. */
+function inMicrotasks(since) {
+  // A new one once the last has fired: the cell may turn the loop, then stay
+  // in microtasks. And one for each interrupt, should a termination lose it.
+  if (turn.since !== since || turn.turned) {
+    const probe = (turn = { since, at: now(), turned: false });
+    nativeSetImmediate(() => (probe.turned = true));
+    return false;
+  }
+  return now() - turn.at >= 10;
+}
+
+/**
+ * The host's question `n`, as it interrupts everything up to `work`: what
+ * runs? In a cell's own code this tells the host with a held marker and
+ * blocks, so the termination the host then sends is the next thing the
+ * runtime sees. In the runtime's own code too, once `patience` ms have
+ * passed `since`: a cell may do nothing but wait in blocking calls. Between
+ * two microtasks of a loop of them there are no frames either, but then the
+ * event loop doesn't turn.
+ *
+ * In the middle of send() the answer is "sending", and send() writes the held
+ * marker at its end.
+ */
+function interrupting(n, work, since, patience) {
+  // Never lower than before: interrupts run one after another.
+  stoppedWork = work;
+  if (sending) {
+    heldAfterSend = n;
+    return "sending";
+  }
+  const what = running();
+  if (what === "idle" && !inMicrotasks(since)) return what;
+  if (what === "runtime" && now() - since < patience) return what;
+  holdFor(n);
+  return "held";
+}
+
+// A runtime that answers this has outlived a termination: its event loop
+// has turned since.
+const turned = () => hold(yieldTask().then(yieldTask).then(() => true));
+
+/** A cell or comm handler begins: a termination may have cut a send() short. */
+function sendingIsOver() {
+  sending = false;
+}
 
 // Adds the cause to an error from a Deno member the --deno-compat shim
 // lacks (#172); the identity everywhere else.
@@ -277,6 +421,11 @@ globalThis.__cdpk = {
 
   // Cell code awaits this first; see PRELUDE in src/transform.ts.
   tick: yieldTask,
+  // Node and Deno: interrupts (#647).
+  begin,
+  never,
+  interrupting,
+  turned,
   // Node: the resolve hook re-parents these imports. Deno would resolve
   // relative paths against this file, so denoImport does it here.
   import: (specifier, options) =>
@@ -304,7 +453,10 @@ globalThis.__cdpk = {
   formatJson: async (value) => JSON.stringify(await jupyter.namespace.format(value)),
   // ganymede.signal (#418, #421): a new one as each cell starts; the host
   // aborts the running ones on interrupt.
-  startCell: jupyter.startCell,
+  startCell() {
+    sendingIsOver();
+    jupyter.startCell();
+  },
   abortSignal: jupyter.abortSignal,
   // The debugger's rich variable viewer (#18), synchronously: it runs while
   // the target is paused. A value whose $display is async shows as text.
@@ -317,8 +469,10 @@ globalThis.__cdpk = {
   sliceVariable: sliceVariableForCdp,
   // Frontend comm messages (#9), from the host's shell channel. Handlers
   // run after one macrotask, like cells, so interrupt can reach them.
-  async commDispatch(msgType, content, metadata, buffers64, ownSignal) {
-    await yieldTask();
+  async commDispatch(msgType, content, metadata, buffers64, ownSignal, work = Infinity) {
+    await globalThis.__cdpk.tick();
+    if (!begin(work)) await never();
+    sendingIsOver();
     const buffers = buffers64.map((b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0)));
     return await jupyter.commDispatch(msgType, content, metadata, buffers, ownSignal);
   },
@@ -329,8 +483,8 @@ globalThis.__cdpk = {
   // await, so messages are taken in the order the host wrote them.
   commDispatchFromStdin() {
     const dispatch = () => {
-      const { msgType, content, metadata, buffers, ownSignal } = readCommRecord();
-      return globalThis.__cdpk.commDispatch(msgType, content, metadata, buffers, ownSignal === true);
+      const { msgType, content, metadata, buffers, ownSignal, work } = readCommRecord();
+      return globalThis.__cdpk.commDispatch(msgType, content, metadata, buffers, ownSignal === true, work);
     };
     // Node's inspector can run this call in the middle of a blocking stdin
     // read, e.g. a prompt's, when the message came on a kernel subshell
@@ -356,6 +510,40 @@ globalThis.__cdpk = {
   },
 };
 Object.defineProperty(globalThis, "__cdpk", { enumerable: false });
+
+// Deno exits when an interrupt ends a timer's callback, and the notebook's
+// state goes with it; a microtask it can end safely (#647). So a cell's
+// timers run their callbacks in one, right after the timer fires.
+if (isDeno) {
+  for (const name of ["setTimeout", "setInterval", "setImmediate"]) {
+    const native = globalThis[name];
+    const { [name]: timer } = {
+      [name](callback, ...args) {
+        if (typeof callback !== "function") return apply(native, this, [callback, ...args]);
+        // An interrupt ends a callback before its `finally`. An interval
+        // found still busy was ended so, and would be busy again.
+        let busy = false;
+        let id;
+        const later = function (...given) {
+          if (busy && name === "setInterval") return nativeClearInterval(id);
+          microtask(() => {
+            busy = true;
+            try {
+              apply(callback, this, given);
+            } finally {
+              busy = false;
+            }
+          });
+        };
+        return (id = apply(native, this, [later, ...args]));
+      },
+    };
+    // Its name and length, and what util.promisify uses.
+    const { prototype: _, ...own } = Object.getOwnPropertyDescriptors(native);
+    Object.defineProperties(timer, own);
+    Object.defineProperty(globalThis, name, { value: timer, writable: true, enumerable: true, configurable: true });
+  }
+}
 
 globalThis.jupyter = jupyter.namespace;
 globalThis.ganymede = jupyter.namespace;
@@ -456,13 +644,15 @@ if (isBun) {
   });
 }
 
-function writeAllSync(stream, bytes) {
-  while (bytes.length > 0) bytes = bytes.subarray(stream.writeSync(bytes));
+function writeAllSync(writeSync, bytes) {
+  while (bytes.length > 0) bytes = bytes.subarray(writeSync(bytes));
 }
 
 async function platform() {
   if (isDeno) {
     const util = await import("node:util").catch(() => null);
+    const out = Deno.stdout.writeSync.bind(Deno.stdout);
+    const err = Deno.stderr.writeSync.bind(Deno.stderr);
     return {
       inspect: (v) => Deno.inspect(v, { colors: true, depth: 4 }),
       inspectPlain: (v) => Deno.inspect(v, { colors: false, depth: 2 }),
@@ -470,8 +660,8 @@ async function platform() {
       isNativeError: util?.types?.isNativeError,
       readFile: (p) => Deno.readFileSync(p),
       // writeSync can write part of the buffer; a record must go out whole.
-      writeOut: (s) => writeAllSync(Deno.stdout, ENC.encode(s)),
-      writeErr: (s) => writeAllSync(Deno.stderr, ENC.encode(s)),
+      writeOut: (s) => writeAllSync(out, ENC.encode(s)),
+      writeErr: (s) => writeAllSync(err, ENC.encode(s)),
       readStdin: (bytes) => Deno.stdin.readSync(bytes) ?? 0,
     };
   }
@@ -483,8 +673,14 @@ async function platform() {
   // never reach the host (#131). Blocking writes finish before readSync
   // starts, as Node already does on Windows. Bun has no _handle and needs
   // its own fix (#180).
-  if (isBun) await syncBunOutput();
-  else for (const stream of [process.stdout, process.stderr]) stream._handle?.setBlocking?.(true);
+  if (isBun) {
+    await syncBunOutput();
+  } else {
+    for (const stream of [process.stdout, process.stderr]) stream._handle?.setBlocking?.(true);
+    // An interrupt can end a write half way, after which the stream takes
+    // every later one for queued behind it and writes nothing (#647).
+    await writeThrough();
+  }
   return {
     inspect: (v) => util.inspect(v, { colors: true, depth: 4 }),
     inspectPlain: (v) => util.inspect(v, { colors: false, depth: 2 }),
@@ -501,11 +697,54 @@ async function platform() {
           return fs.readSync(0, bytes, 0, bytes.length, null);
         } catch (err) {
           if (err.code !== "EAGAIN") throw err;
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+          wait(stdinWait, 0, 0, 10);
         }
       }
     },
   };
+}
+
+// Makes process.stdout.write and process.stderr.write finish before they
+// return, past the stream's own state.
+async function writeThrough() {
+  const { writeAll } = await import(new URL("./bun-channel.mjs", import.meta.url).href);
+  const bytes = Buffer.from.bind(Buffer);
+  const nextTick = process.nextTick.bind(process);
+  for (const [stream, fd] of [[process.stdout, 1], [process.stderr, 2]]) {
+    // Callbacks run on one tick, and one repeated, as console.log's is, is
+    // counted rather than kept, as Node's streams do: a loop that never yields
+    // would otherwise queue one for every line.
+    let waiting = [];
+    const callBack = () => {
+      const due = waiting;
+      // First, as an interrupt can end a callback.
+      waiting = [];
+      for (const { callback, count } of due) {
+        for (let i = 0; i < count; i++) {
+          try {
+            callback(null);
+          } catch (err) {
+            // Uncaught all the same, without losing the calls after it.
+            nextTick(() => {
+              throw err;
+            });
+          }
+        }
+      }
+    };
+    stream.write = (chunk, encoding, callback) => {
+      if (typeof encoding === "function") [callback, encoding] = [encoding, undefined];
+      writeAll(fd, typeof chunk === "string" ? bytes(chunk, encoding) : chunk);
+      if (callback) {
+        // Before the push: an interrupt between them leaves a tick too many, not too few.
+        if (waiting.length === 0) nextTick(callBack);
+        const last = waiting[waiting.length - 1];
+        if (last?.callback === callback) last.count++;
+        else waiting.push({ callback, count: 1 });
+      }
+      return true;
+    };
+  }
 }
 
 // Bun makes stdout and stderr non-blocking once process.stdout or
@@ -517,16 +756,8 @@ async function platform() {
 // write through, and console is Node's Console over them, so console output
 // is formatted as on Node.
 async function syncBunOutput() {
-  const { writeAll } = await import("./bun-channel.mjs");
   const { Console } = await import("node:console");
-  for (const [stream, fd] of [[process.stdout, 1], [process.stderr, 2]]) {
-    stream.write = (chunk, encoding, callback) => {
-      if (typeof encoding === "function") [callback, encoding] = [encoding, undefined];
-      writeAll(fd, typeof chunk === "string" ? Buffer.from(chunk, encoding) : chunk);
-      if (callback) process.nextTick(callback);
-      return true;
-    };
-  }
+  await writeThrough();
   const sync = new Console({ stdout: process.stdout, stderr: process.stderr, colorMode: true });
   for (const key of Object.keys(console)) {
     if (typeof sync[key] === "function") console[key] = sync[key].bind(sync);

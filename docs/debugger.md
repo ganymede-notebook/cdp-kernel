@@ -73,7 +73,7 @@ screenshot.
 
 ## How it works
 
-![JupyterLab sends setBreakpoints, and the kernel host sets the breakpoint with Debugger.setBreakpointByUrl on the cell's path, its line taken through the source map. The cell runs as a Runtime.evaluate ending in a sourceURL comment. V8's Debugger.paused reaches the host, which sends JupyterLab a stopped event on IOPub. While paused, stackTrace maps frame lines back to the cell, variables call Runtime.getProperties, the debug console's evaluate calls Debugger.evaluateOnCallFrame, and stepping maps to Debugger.resume and stepOver. An interrupt resumes a paused target first, then sends Runtime.terminateExecution on the control session.](images/integrations/debugger-flow.svg)
+![JupyterLab sends setBreakpoints, and the kernel host sets the breakpoint with Debugger.setBreakpointByUrl on the cell's path, its line taken through the source map. The cell runs as a Runtime.evaluate ending in a sourceURL comment. V8's Debugger.paused reaches the host, which sends JupyterLab a stopped event on IOPub. While paused, stackTrace maps frame lines back to the cell, variables call Runtime.getProperties, the debug console's evaluate calls Debugger.evaluateOnCallFrame, and stepping maps to Debugger.resume and stepOver. An interrupt resumes a paused target first, asks on the control session what runs, and there sends Runtime.terminateExecution if it is a cell or comm handler.](images/integrations/debugger-flow.svg)
 
 The kernel translates the Jupyter debug protocol (DAP over
 `debug_request`) to V8's `Debugger` domain on the shell CDP session it
@@ -110,11 +110,13 @@ already holds (`src/debugger.ts`):
   reference ring and resolving `richInspectVariables` paths
   side-effect-free (`supportsPureEvaluate: false`, `debugger: false`,
   `"variable_inspector"` in `supported_features`).
-- **Interrupts.** To interrupt a cell stopped at a breakpoint, the kernel
-  resumes it first, since a paused isolate runs nothing to terminate, then
-  sends
-  `Runtime.terminateExecution` on the control session
-  ([Interrupts](integration-cdp.md#interrupts)).
+- **Interrupts.** While it interrupts, the kernel has the debugger skip
+  every pause, so that a breakpoint or `debugger` statement in a loop can't
+  stop the cell again. It resumes a paused cell, since a paused isolate runs
+  nothing to terminate. It then asks the target what runs, and terminates
+  only a cell's or comm handler's code
+  ([Interrupts](integration-cdp.md#interrupts)). A loop that the interrupt
+  doesn't stop can pause at its breakpoint again afterwards.
 - **Kernelspec.** `metadata.debugger` is set for Node and Deno kernelspecs,
   which is what JupyterLab checks.
 

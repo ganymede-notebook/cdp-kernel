@@ -496,7 +496,6 @@ function onTarget(runtime: Runtime, installed: boolean) {
       const id = await start(k, "%%bash\necho go; sleep 30", "go");
       writeFileSync(join(k.dir, "speak"), "");
       await until(() => k.channels.published.some((m) => m.header.msg_type === "stream" && m.content.text === "later\n"), "its later output");
-      await sleep(100); // An interrupt during a write can lose the reply (#647).
       await k.interrupt();
       await k.wait(id);
       await k.ok("%%bash\n:");
@@ -928,7 +927,7 @@ function onTarget(runtime: Runtime, installed: boolean) {
     assert.equal((await k.wait(id)).ename, "Interrupted");
     await sleep(600);
     assert.match((await k.ok("console.log(globalThis.finished)")).stdout, /true/);
-    // For good: it is terminated. That can end the runtime (#647).
+    // For good: it is terminated.
     await k.ok("setTimeout(() => { for (;;); }, 700); void 0");
     id = await start(k, "%%bash\necho go; sleep 30", "go");
     await sleep(1200);

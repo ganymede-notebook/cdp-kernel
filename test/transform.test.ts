@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CellSyntaxError, loadTypeStripper, objectLiteralCandidate, rewriteModuleSyntax, transformCell } from "../src/transform.ts";
+import { CellSyntaxError, loadTypeStripper, numberCell, objectLiteralCandidate, rewriteModuleSyntax, transformCell } from "../src/transform.ts";
 
 await loadTypeStripper("esbuild");
 
@@ -240,4 +240,12 @@ test("only top-level const becomes let", () => {
   assert.match(body("export const b = 2;"), /^let +b = 2;/);
   assert.match(body("{ const c = 3; }"), /const c = 3/);
   assert.match(body("for (const d of []) {}"), /for \(const d of/);
+});
+
+test("numberCell has a cell begin with its number, and leaves other scripts alone", () => {
+  const script = transformCell("x = 1;");
+  assert.equal(numberCell(script, 3), "'use strict'; __cdpk.startCell(); await __cdpk.tick(); if (!__cdpk.begin(3)) await __cdpk.never();\n" + script.slice(PRELUDE.length));
+  // The same number of lines, so that stack traces still map to the cell's.
+  assert.equal(numberCell(script, 3).split("\n").length, script.split("\n").length);
+  assert.equal(numberCell("x = 1;", 3), "x = 1;");
 });

@@ -7,6 +7,20 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- An interrupt on Node or Deno no longer reports a busy cell stopped that
+  then runs (a loop that yields to the event loop can still be missed), or
+  leaves a cell printing in a loop without a reply. An interrupt
+  is also much less likely to end the runtime. When it does, the kernel
+  says that the state is gone. Interrupting a cell that prints in a loop
+  can take up to about a second. A cell or comm handler sent while an
+  interrupt is under way waits for it to end, and runs after it
+  ([#647](https://github.com/ganymede-notebook/cdp-kernel/issues/647)).
+- The inspector's "Waiting for the debugger to disconnect..." no longer
+  shows up when a runtime exits on Node or Deno after a cell has run
+  ([#647](https://github.com/ganymede-notebook/cdp-kernel/issues/647)).
+- On Node, `process.stdout.write` and `process.stderr.write` now write
+  before they return
+  ([#647](https://github.com/ganymede-notebook/cdp-kernel/issues/647)).
 - **SQL cells**: a cell starting `%%sql` runs on `ganymede.sql`'s DuckDB
   database and shows the result. `${name}` takes a TypeScript value as a
   bound parameter, `--out NAME` keeps the result, and statements separated

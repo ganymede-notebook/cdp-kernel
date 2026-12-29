@@ -16,7 +16,8 @@ runtimes, start with [Runtime integrations](integrations.md).
 The host spawns one of:
 
 ```sh
-node --inspect=127.0.0.1:0 --inspect-publish-uid=stderr runtime/bootstrap.mjs
+node --inspect=127.0.0.1:0 --inspect-publish-uid=stderr \
+  --no-force-async-hooks-checks runtime/bootstrap.mjs
 deno run --allow-all --node-modules-dir=none --no-lock \
   --inspect=127.0.0.1:0 --inspect-publish-uid=stderr runtime/bootstrap.mjs
 ```
@@ -35,6 +36,11 @@ deno run --allow-all --node-modules-dir=none --no-lock \
   file next to the main module, which is this package. `none` gives the
   global-cache behaviour `deno jupyter` has in a plain directory, and
   `--no-lock` stops Deno from writing a `deno.lock` into the package.
+- **Node: `--no-force-async-hooks-checks`.** An interrupt that ends a
+  timer's callback leaves Node's record of async contexts one entry too
+  long. Node would exit when it next checks that record. The check is there
+  to catch add-ons that misuse Node's async hooks, so without it such an
+  add-on goes unreported.
 - **Node: the binary.** Under a Node host, the target is the same `node`
   as the host (`process.execPath`). Under a Deno host it is `node` on
   `PATH`.
@@ -64,7 +70,7 @@ The host opens two CDP sessions on the same WebSocket URL:
   domain while debugging. It enables the `Runtime` domain only long enough
   to learn the context id, so no events arrive on it while a cell runs
   (`Debugger.paused` aside, while debugging).
-- **control** sends `Runtime.terminateExecution`. While a cell runs, the
+- **control** carries [interrupts](#interrupts). While a cell runs, the
   shell session is waiting on its `Runtime.evaluate`, so an interrupt
   needs a session that isn't. It also keeps the `Runtime` domain enabled,
   to see `Runtime.executionContextDestroyed` when the runtime exits.
@@ -84,7 +90,7 @@ acorn rewrites `import`/`export`; see
 adds two lines:
 
 ```js
-'use strict'; __cdpk.startCell(); await __cdpk.tick();
+'use strict'; __cdpk.startCell(); await __cdpk.tick(); if (!__cdpk.begin(7)) await __cdpk.never();
 // ...the cell...
 ;let __cdpk_settled = await __cdpk.tick();
 ```
@@ -109,6 +115,8 @@ The two added lines solve problems with that call:
   ordinary task rather than inside the inspector's dispatch of
   `Runtime.evaluate`. Inside that dispatch the inspector reads no other
   message, so an interrupt would wait until a busy loop ended.
+  `begin(n)` then keeps a cell that was [interrupted](#interrupts) before
+  its code began from running. `n` numbers the cells and comm handlers.
 - **The trailing tick** lets the script settle with nothing queued ahead
   of the inspector's own callback. The inspector holds the result promise
   only weakly until that callback runs; a garbage collection in between
@@ -151,7 +159,7 @@ sends two kinds of message:
   `confirm()` and password input.
 
 Every message carries a barrier number, and the target writes the matching
-gated marker to stderr just before the record. A cell can call
+gated marker to stderr right after the record. A cell can call
 `__cdpk_send` or print a record itself; the host drops anything that
 isn't a well-formed message. The host's
 `PipeDemux` uses the markers to keep pipe output and messages in order.
@@ -188,14 +196,83 @@ Neither completion nor Shift+Tab inspection should run user code: typing
 
 ## Interrupts
 
-`interrupt()` resumes the target first if the debugger has it paused (a
-paused isolate runs nothing to terminate), sends
-`Runtime.terminateExecution` on the control session, and rejects the
+`interrupt()` first has an enabled debugger skip every pause, and resumes a
+paused target (a paused isolate runs nothing to terminate). It then stops
+what is running
+with `Runtime.terminateExecution` on the control session, and rejects the
 pending `Runtime.evaluate` on the shell session. A terminated script never
 settles the promise the inspector is waiting for, so the host abandons the
-call and ignores any late reply. The session stays usable, the target
-keeps running, and every earlier cell's state survives, whether the cell
-was busy or waiting.
+call and ignores any late reply. The session stays usable, and every
+earlier cell's state survives, whether the cell was busy or waiting, apart
+from the limits at the end of this section.
+
+Terminated code runs no `finally`, the runtime's own included. Ended in the
+middle of its timers or its streams, the runtime can exit or stop writing.
+So the host first asks the target what is running, with
+`__cdpk.interrupting()`. The inspector answers in the middle of whatever
+JavaScript is running, so the stack shows what that is:
+
+- **A cell's own code.** The target writes a marker on stderr and blocks
+  for 25 ms. The host sends the termination when it reads the marker, so
+  the termination is the next thing the runtime sees.
+- **The runtime's code, or the kernel's.** The host asks again. After 1 s
+  it terminates there, since a cell may do nothing but wait in blocking
+  calls. Interrupting a cell that prints in a loop can therefore take up
+  to about a second.
+- **A message half sent**, between its record on stdout and its marker on
+  stderr. The target sends the held marker once both are written. If the
+  2 s limit cuts it there, the message is delivered at the next flush.
+- **Nothing.** There is nothing to terminate, and terminating would end
+  whatever runs next. Between two `await`s there are no frames either, so
+  the host asks until 20 answers in a row say that nothing runs, and the
+  target says so only while the event loop keeps turning. A cell or comm
+  handler that hasn't begun is told not to.
+
+The host stops asking after 2 s. Unless it has stopped before, after those
+20 answers or because all that was to be stopped has ended, it then
+terminates, whatever the answer.
+
+Interrupts run one after another. While any is in flight or waiting its
+turn, a new cell or comm handler waits to be sent, so that no termination
+can land in it; they then go in the order they came. Another `interrupt()`
+rejects the ones waiting with `Interrupted`, and they never run. If all
+that an interrupt was called for ends by itself, the host stops asking,
+and it leaves alone the kernel's calls that follow, such as formatting the
+result. A cell that throws while it is interrupted is reported
+`Interrupted`, whatever it threw; one that finishes keeps its result.
+
+A cell can replace `Date.now`, `setImmediate` and the like. So the target
+reads the functions an interrupt and its output need once, as it starts.
+
+On Node, `process.stdout.write` and `process.stderr.write` write through
+before they return, so that an ended write can't leave the stream queuing
+every later one. On Deno, a cell's `setTimeout`, `setInterval` and
+`setImmediate` run their callbacks in a microtask, since Deno exits when a
+timer's callback is terminated. A terminated callback would leave its
+`setInterval` armed, so the interval is cleared when it next fires.
+
+Some limits remain:
+
+- **Node with async hooks on** (`createHook`, or `AsyncLocalStorage` before
+  Node 24) aborts when a terminated callback leaves its async context on
+  Node's stack. On Node 22 the target empties that stack just before the
+  termination, with `process.binding("async_wrap")`. Node 24 removed that
+  way in, so there an interrupt after `createHook` ends the runtime. The
+  kernel says that the state is gone, and starts a new one on the next
+  cell.
+- An `abort` listener on `ganymede.signal` that never returns runs inside
+  the inspector's own call, which no later interrupt reaches. Restart the
+  kernel.
+- A loop that yields to the event loop, such as one that sleeps or reads a
+  file between steps, can be missed: the host may find nothing running
+  between two steps, and the loop then runs on. The cell is reported
+  `Interrupted` all the same, and `ganymede.signal` aborts, as below, so a
+  loop that checks it stops.
+- Deno can still exit for a timer imported from `node:timers`, or an
+  `AbortSignal.timeout` listener. The runtime calls these itself, so they
+  don't run in a microtask as the global timers' callbacks do, and Deno
+  exits when such a callback is terminated. The kernel then says that the
+  state is gone, and starts a new runtime on the next cell.
 
 Then it calls `__cdpk.abortSignal()`, which aborts
 [`ganymede.signal`](ganymede-api.md#stopping-on-interrupt-ganymede-signal), so
