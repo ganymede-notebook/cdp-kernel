@@ -19,6 +19,17 @@ import { configureVariableInspector, describeVariableForCdp, sliceVariableForCdp
 const isDeno = typeof globalThis.Deno?.version?.deno === "string";
 const isBun = typeof globalThis.Bun?.version === "string";
 const ENC = new TextEncoder();
+// Read once: an interrupt and the writes it cuts into must not look anything
+// up on a global that a cell can replace (#647).
+const { setImmediate: nativeSetImmediate, setTimeout: nativeSetTimeout, clearInterval: nativeClearInterval, queueMicrotask: microtask } = globalThis;
+const { apply } = Reflect;
+const { wait } = Atomics;
+const { max } = Math;
+const { isArray } = Array;
+const { now } = Date;
+const NativeError = Error;
+const NativePromise = Promise;
+const stdinWait = new Int32Array(new SharedArrayBuffer(4));
 
 const cwd = isDeno ? Deno.cwd() : process.cwd();
 // pathToFileURL, not string concatenation: a directory name containing
@@ -80,8 +91,29 @@ function send(payload) {
     return;
   }
   const n = ++barrierSeq;
-  writeErr(`\x1b[cdpk:${n}m]\x1b`);
-  sendRecord(`{"barrier":${n},${body.slice(1)}`);
+  // Cut between the two writes, the host waits for a record that never
+  // comes. An interrupt therefore waits for the end of them (#647).
+  sending = true;
+  try {
+    writeErr(`\x1b[cdpk:${n}m]\x1b`);
+    sendRecord(`{"barrier":${n},${body.slice(1)}`);
+  } finally {
+    sending = false;
+    const question = heldAfterSend;
+    heldAfterSend = 0;
+    if (question !== 0) holdFor(question);
+  }
+}
+
+/** Whether send() is between its two writes, and the question that found it there. */
+let sending = false;
+let heldAfterSend = 0;
+const HOLD_MS = 25;
+const holdCell = new Int32Array(new SharedArrayBuffer(4));
+/** Tells the host to terminate now, and blocks for its termination to arrive. */
+function holdFor(question) {
+  writeErr(`\x1b[cdpk:${question}h]\x1b`);
+  wait(holdCell, 0, 0, HOLD_MS);
 }
 
 // Read once, so a cell that changes the environment can't change it (#531).
@@ -206,7 +238,7 @@ const held = new Set();
 function hold(value) {
   const promise = Promise.resolve(value);
   held.add(promise);
-  const release = () => setTimeout(() => held.delete(promise), 0);
+  const release = () => nativeSetTimeout(() => held.delete(promise), 0);
   promise.then(release, release);
   return promise;
 }
@@ -217,25 +249,27 @@ function hold(value) {
 // create a timer list while the timer heap is mid-update, and the heap then
 // loses it: every later setTimeout of that duration never fires (#237).
 // setImmediate only appends to a linked list.
-const yieldTask = () => new Promise((resolve) => setImmediate(resolve));
+const yieldTask = () => new NativePromise((resolve) => nativeSetImmediate(resolve));
 
 // Interrupts on Node and Deno (#647); see Target.#stopRunning in src/target.ts.
 /** Cells and comm handlers up to this number that haven't begun must not. */
 let stoppedWork = 0;
+/** The highest number that has begun. */
+let begun = 0;
 /**
  * Whether cell or comm handler `n` may still begin. Asked without an await
  * between the answer and its code: a question answered just as it resumes
  * from one finds no frames, so nothing would be terminated.
  */
 function begin(n) {
-  return n > stoppedWork;
+  if (n <= stoppedWork) return false;
+  // A comm handler from before numbering passes Infinity.
+  if (n !== Infinity) begun = max(begun, n);
+  return true;
 }
 // Never settles. The host has stopped waiting for an interrupted cell.
-const never = () => new Promise(() => {});
+const never = () => new NativePromise(() => {});
 
-const HOLD_MS = 25;
-const holdCell = new Int32Array(new SharedArrayBuffer(4));
-const wait = Atomics.wait;
 const kernelDir = new URL("./", import.meta.url).href;
 const kernelPath = fileURLToPath(kernelDir);
 
@@ -250,20 +284,20 @@ function isRuntimeFrame(file) {
  * innermost code is the runtime's own, or "cell".
  */
 function running() {
-  const { prepareStackTrace, stackTraceLimit } = Error;
+  const { prepareStackTrace, stackTraceLimit } = NativeError;
   try {
-    Error.stackTraceLimit = 30;
-    Error.prepareStackTrace = (_, frames) => frames;
-    const frames = new Error().stack;
-    if (!Array.isArray(frames)) return "runtime";
+    NativeError.stackTraceLimit = 30;
+    NativeError.prepareStackTrace = (_, frames) => frames;
+    const frames = new NativeError().stack;
+    if (!isArray(frames)) return "runtime";
     // This function, interrupting() and the host's expression. V8's own
     // functions, such as Array.prototype.map, have no line.
     const below = frames.slice(3).filter((frame) => frame.getLineNumber() !== null);
     if (below.length === 0) return "idle";
     return isRuntimeFrame(below[0].getFileName() ?? "") ? "runtime" : "cell";
   } finally {
-    Error.prepareStackTrace = prepareStackTrace;
-    Error.stackTraceLimit = stackTraceLimit;
+    NativeError.prepareStackTrace = prepareStackTrace;
+    NativeError.stackTraceLimit = stackTraceLimit;
   }
 }
 
@@ -274,10 +308,10 @@ let turn = { since: 0, turned: true };
 function inMicrotasks(since) {
   if (turn.since !== since) {
     const probe = (turn = { since, turned: false });
-    setImmediate(() => (probe.turned = true));
+    nativeSetImmediate(() => (probe.turned = true));
     return false;
   }
-  return !turn.turned && Date.now() - since >= 10;
+  return !turn.turned && now() - since >= 10;
 }
 
 /**
@@ -288,15 +322,33 @@ function inMicrotasks(since) {
  * passed `since`: a cell may do nothing but wait in blocking calls. Between
  * two microtasks of a loop of them there are no frames either, but then the
  * event loop doesn't turn.
+ *
+ * `noneOlder`: the host waits for nothing up to `work`. Once something newer
+ * has begun, what runs may be its code: "over". In the middle of send() the
+ * answer is "sending", and send() writes the held marker at its end.
  */
-function interrupting(n, work, since, patience) {
-  stoppedWork = Math.max(stoppedWork, work);
+function interrupting(n, work, since, patience, noneOlder) {
+  if (noneOlder && begun > work) return "over";
+  stoppedWork = max(stoppedWork, work);
+  if (sending) {
+    heldAfterSend = n;
+    return "sending";
+  }
   const what = running();
   if (what === "idle" && !inMicrotasks(since)) return what;
-  if (what === "runtime" && Date.now() - since < patience) return what;
-  writeErr(`\x1b[cdpk:${n}h]\x1b`);
-  wait(holdCell, 0, 0, HOLD_MS);
+  if (what === "runtime" && now() - since < patience) return what;
+  holdFor(n);
   return "held";
+}
+
+// A runtime that answers this has outlived a termination: its event loop
+// has turned since.
+const turned = () => hold(yieldTask().then(yieldTask).then(() => true));
+
+/** A cell or comm handler begins: a termination may have cut a send() short. */
+function sendingIsOver() {
+  sending = false;
+  heldAfterSend = 0;
 }
 
 // Adds the cause to an error from a Deno member the --deno-compat shim
@@ -361,6 +413,7 @@ globalThis.__cdpk = {
   begin,
   never,
   interrupting,
+  turned,
   // Node: the resolve hook re-parents these imports. Deno would resolve
   // relative paths against this file, so denoImport does it here.
   import: (specifier, options) =>
@@ -388,7 +441,10 @@ globalThis.__cdpk = {
   formatJson: async (value) => JSON.stringify(await jupyter.namespace.format(value)),
   // ganymede.signal (#418, #421): a new one as each cell starts; the host
   // aborts the running ones on interrupt.
-  startCell: jupyter.startCell,
+  startCell() {
+    sendingIsOver();
+    jupyter.startCell();
+  },
   abortSignal: jupyter.abortSignal,
   // The debugger's rich variable viewer (#18), synchronously: it runs while
   // the target is paused. A value whose $display is async shows as text.
@@ -402,7 +458,7 @@ globalThis.__cdpk = {
   // Frontend comm messages (#9), from the host's shell channel. Handlers
   // run after one macrotask, like cells, so interrupt can reach them.
   async commDispatch(msgType, content, metadata, buffers64, ownSignal, work = Infinity) {
-    await yieldTask();
+    await globalThis.__cdpk.tick();
     if (!begin(work)) await never();
     const buffers = buffers64.map((b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0)));
     return await jupyter.commDispatch(msgType, content, metadata, buffers, ownSignal);
@@ -450,11 +506,23 @@ if (isDeno) {
     const native = globalThis[name];
     const { [name]: timer } = {
       [name](callback, ...args) {
-        if (typeof callback !== "function") return Reflect.apply(native, this, [callback, ...args]);
+        if (typeof callback !== "function") return apply(native, this, [callback, ...args]);
+        // An interrupt ends a callback before its `finally`. An interval
+        // found still busy was ended so, and would be busy again.
+        let busy = false;
+        let id;
         const later = function (...given) {
-          queueMicrotask(() => void Reflect.apply(callback, this, given));
+          if (busy && name === "setInterval") return nativeClearInterval(id);
+          microtask(() => {
+            busy = true;
+            try {
+              apply(callback, this, given);
+            } finally {
+              busy = false;
+            }
+          });
         };
-        return Reflect.apply(native, this, [later, ...args]);
+        return (id = apply(native, this, [later, ...args]));
       },
     };
     // Its name and length, and what util.promisify uses.
@@ -563,13 +631,15 @@ if (isBun) {
   });
 }
 
-function writeAllSync(stream, bytes) {
-  while (bytes.length > 0) bytes = bytes.subarray(stream.writeSync(bytes));
+function writeAllSync(writeSync, bytes) {
+  while (bytes.length > 0) bytes = bytes.subarray(writeSync(bytes));
 }
 
 async function platform() {
   if (isDeno) {
     const util = await import("node:util").catch(() => null);
+    const out = Deno.stdout.writeSync.bind(Deno.stdout);
+    const err = Deno.stderr.writeSync.bind(Deno.stderr);
     return {
       inspect: (v) => Deno.inspect(v, { colors: true, depth: 4 }),
       inspectPlain: (v) => Deno.inspect(v, { colors: false, depth: 2 }),
@@ -577,8 +647,8 @@ async function platform() {
       isNativeError: util?.types?.isNativeError,
       readFile: (p) => Deno.readFileSync(p),
       // writeSync can write part of the buffer; a record must go out whole.
-      writeOut: (s) => writeAllSync(Deno.stdout, ENC.encode(s)),
-      writeErr: (s) => writeAllSync(Deno.stderr, ENC.encode(s)),
+      writeOut: (s) => writeAllSync(out, ENC.encode(s)),
+      writeErr: (s) => writeAllSync(err, ENC.encode(s)),
       readStdin: (bytes) => Deno.stdin.readSync(bytes) ?? 0,
     };
   }
@@ -614,7 +684,7 @@ async function platform() {
           return fs.readSync(0, bytes, 0, bytes.length, null);
         } catch (err) {
           if (err.code !== "EAGAIN") throw err;
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+          wait(stdinWait, 0, 0, 10);
         }
       }
     },
@@ -625,10 +695,11 @@ async function platform() {
 // return, past the stream's own state.
 async function writeThrough() {
   const { writeAll } = await import(new URL("./bun-channel.mjs", import.meta.url).href);
+  const bytes = Buffer.from.bind(Buffer);
   for (const [stream, fd] of [[process.stdout, 1], [process.stderr, 2]]) {
     stream.write = (chunk, encoding, callback) => {
       if (typeof encoding === "function") [callback, encoding] = [encoding, undefined];
-      writeAll(fd, typeof chunk === "string" ? Buffer.from(chunk, encoding) : chunk);
+      writeAll(fd, typeof chunk === "string" ? bytes(chunk, encoding) : chunk);
       if (callback) process.nextTick(callback);
       return true;
     };

@@ -13,16 +13,23 @@ import fs from "node:fs";
 
 const CHANNEL_FD = 3;
 
+// Bound as this module loads: a cell that replaces one must not stop the
+// runtime's output (#271).
+const { writeSync } = fs;
+const bytesFrom = Buffer.from.bind(Buffer);
+const { wait } = Atomics;
+const pause = new Int32Array(new SharedArrayBuffer(4));
+
 /** Synchronous, like a CDP binding call, so output order is kept. */
 export function writeAll(fd, text) {
-  const bytes = typeof text === "string" ? Buffer.from(text) : Buffer.from(text.buffer, text.byteOffset, text.byteLength);
+  const bytes = typeof text === "string" ? bytesFrom(text) : bytesFrom(text.buffer, text.byteOffset, text.byteLength);
   for (let offset = 0; offset < bytes.length;) {
     try {
-      offset += fs.writeSync(fd, bytes, offset);
+      offset += writeSync(fd, bytes, offset);
     } catch (err) {
       // The reader's side of the pipe is full; the fd may be non-blocking.
       if (err.code !== "EAGAIN") throw err;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1);
+      wait(pause, 0, 0, 1);
     }
   }
 }

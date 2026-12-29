@@ -110,11 +110,13 @@ already holds (`src/debugger.ts`):
   reference ring and resolving `richInspectVariables` paths
   side-effect-free (`supportsPureEvaluate: false`, `debugger: false`,
   `"variable_inspector"` in `supported_features`).
-- **Interrupts.** To interrupt a cell stopped at a breakpoint, the kernel
-  resumes it first, since a paused isolate runs nothing to terminate, then
-  sends
-  `Runtime.terminateExecution` on the control session
-  ([Interrupts](integration-cdp.md#interrupts)).
+- **Interrupts.** While it interrupts, the kernel has the debugger skip
+  every pause, so that a breakpoint or `debugger` statement in a loop can't
+  stop the cell again. It resumes a paused cell, since a paused isolate runs
+  nothing to terminate. It then asks the target what runs, and terminates
+  only a cell's or comm handler's code
+  ([Interrupts](integration-cdp.md#interrupts)). A loop that the interrupt
+  doesn't stop can pause at its breakpoint again afterwards.
 - **Kernelspec.** `metadata.debugger` is set for Node and Deno kernelspecs,
   which is what JupyterLab checks.
 

@@ -38,8 +38,9 @@ deno run --allow-all --node-modules-dir=none --no-lock \
   `--no-lock` stops Deno from writing a `deno.lock` into the package.
 - **Node: `--no-force-async-hooks-checks`.** An interrupt that ends a
   timer's callback leaves Node's record of async contexts one entry too
-  long. Node checks that record only to catch bugs in add-ons, and exits
-  when it is off.
+  long. Node would exit when it next checks that record. The check is there
+  to catch add-ons that misuse Node's async hooks, so without it such an
+  add-on goes unreported.
 - **Node: the binary.** Under a Node host, the target is the same `node`
   as the host (`process.execPath`). Under a Deno host it is `node` on
   `PATH`.
@@ -195,8 +196,9 @@ Neither completion nor Shift+Tab inspection should run user code: typing
 
 ## Interrupts
 
-`interrupt()` resumes the target first if the debugger has it paused (a
-paused isolate runs nothing to terminate). It then stops what is running
+`interrupt()` first has an enabled debugger skip every pause, and resumes a
+paused target (a paused isolate runs nothing to terminate). It then stops
+what is running
 with `Runtime.terminateExecution` on the control session, and rejects the
 pending `Runtime.evaluate` on the shell session. A terminated script never
 settles the promise the inspector is waiting for, so the host abandons the
@@ -215,18 +217,30 @@ JavaScript is running, so the stack shows what that is:
 - **The runtime's code, or the kernel's.** The host asks again. After 1 s
   it terminates there, since a cell may do nothing but wait in blocking
   calls. Interrupting a cell that prints in a loop can therefore take up
-  to about a second.
+  to about a second. Whatever the target answers, the host terminates after
+  2 s.
+- **A message half sent**, between its marker on stderr and its record on
+  stdout. The target sends the held marker once both are written. If the
+  2 s limit cuts a message in two, the host drops it: stdout's next marker
+  shows that its record isn't coming.
 - **Nothing.** There is nothing to terminate, and terminating would end
   whatever runs next. Between two `await`s there are no frames either, so
-  the host asks several times over 50 ms, and the target checks that the
-  event loop has turned. A cell or comm handler that hasn't begun is told
-  not to.
+  the host asks 20 times, and the target checks that the event loop has
+  turned. A cell or comm handler that hasn't begun is told not to.
+
+An interrupt stops only what began before it. If all of that ends by itself,
+the host stops asking. A cell that starts meanwhile is left alone, with its
+`ganymede.signal`.
+
+A cell can replace `Date.now`, `setImmediate` and the like. So the target
+reads the functions an interrupt and its output need once, as it starts.
 
 On Node, `process.stdout.write` and `process.stderr.write` write through
 before they return, so that an ended write can't leave the stream queuing
 every later one. On Deno, a cell's `setTimeout`, `setInterval` and
 `setImmediate` run their callbacks in a microtask, since Deno exits when a
-timer's callback is terminated.
+timer's callback is terminated. A terminated callback would leave its
+`setInterval` armed, so the interval is cleared when it next fires.
 
 Some limits remain:
 

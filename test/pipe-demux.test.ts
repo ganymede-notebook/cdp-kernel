@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { launchCommand, PipeDemux } from "../src/target.ts";
+import { Gates, launchCommand, PipeDemux } from "../src/target.ts";
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -246,4 +246,34 @@ test("launchCommand for deno inside a project uses its config", () => {
 test("launchCommand ignores a deno config for node targets", () => {
   const { args } = launchCommand("node", "/x/bootstrap.mjs", { denoConfig: "/proj/deno.json" });
   assert.ok(!args.includes("--config"));
+});
+
+// An interrupt can cut send() between stderr's marker and stdout's record
+// (#647): the pipe must not wait for that message for good.
+test("a gate whose message never came opens once the message pipe is past it", async () => {
+  const gates = new Gates();
+  const c = collector();
+  const stderr = new PipeDemux(c.onText, (n) => gates.wait(n));
+  const stdout = new PipeDemux(
+    () => {},
+    (n) => gates.wait(n),
+    (msg) => gates.see(msg.barrier),
+    null,
+    (n) => gates.releaseBelow(n),
+  );
+  stderr.push("a\x1b[cdpk:1m]\x1bb");
+  // Message 2 did come: its gate waits for its delivery.
+  stderr.push("\x1b[cdpk:2m]\x1bc");
+  stdout.push(`\x1b[cdpk:<{"barrier":2,"kind":"iopub","msg_type":"display_data","content":{},"metadata":{},"buffers":[]}\x1b]`);
+  await tick();
+  assert.equal(c.joined(), "ab");
+  gates.open(2);
+  await tick();
+  assert.equal(c.joined(), "abc");
+  // One read only after the message pipe went past it, as stderr can lag.
+  stdout.push("\x1b[cdpk:5]\x1b");
+  await tick();
+  stderr.push("\x1b[cdpk:4m]\x1bd\x1b[cdpk:5]\x1b");
+  await stderr.waitFor(5);
+  assert.equal(c.joined(), "abcd");
 });

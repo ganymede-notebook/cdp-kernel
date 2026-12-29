@@ -8,7 +8,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { asEvaluateResult, CdpAbandoned, CdpError, CdpSession, type CdpParams, type EvaluateResult, type RemoteObject } from "./cdp.ts";
+import { asEvaluateResult, CdpAbandoned, CdpClosed, CdpError, CdpSession, type CdpParams, type EvaluateResult, type RemoteObject } from "./cdp.ts";
 import { type CellTransformOptions, numberCell, SHIM, transformCell } from "./transform.ts";
 import type { DebugChannel } from "./debugger.ts";
 import { hostRuntime, isInsideNodeModules, runtimeDir, VERSION } from "./package.ts";
@@ -163,17 +163,20 @@ export class PipeDemux {
   readonly gate: (n: number) => Promise<void>;
   readonly onMessage: ((msg: TargetMessage) => void) | null;
   readonly onHeld: ((n: number) => void) | null;
+  readonly onReached: ((n: number) => void) | null;
 
   constructor(
     onText: (text: string) => void,
     gate: (n: number) => Promise<void> = () => Promise.resolve(),
     onMessage: ((msg: TargetMessage) => void) | null = null,
     onHeld: ((n: number) => void) | null = null,
+    onReached: ((n: number) => void) | null = null,
   ) {
     this.onText = onText;
     this.gate = gate;
     this.onMessage = onMessage;
     this.onHeld = onHeld;
+    this.onReached = onReached;
   }
 
   push(chunk: string): void {
@@ -246,6 +249,7 @@ export class PipeDemux {
 
   #reach(n: number): void {
     this.#reached = Math.max(this.#reached, n);
+    this.onReached?.(n);
     this.#waiters = this.#waiters.filter((w) => {
       if (w.n > this.#reached) return true;
       w.resolve();
@@ -339,6 +343,10 @@ export class StderrFilter {
 /** Promises keyed by barrier number, resolvable before or after first use. */
 export class Gates {
   #map = new Map<number, { promise: Promise<void>; resolve: () => void }>();
+  /** Gates waited on whose message hasn't been seen. */
+  #unseen = new Set<number>();
+  #seen = new Set<number>();
+  #released = 0;
   #entry(n: number) {
     let entry = this.#map.get(n);
     if (!entry) {
@@ -350,7 +358,31 @@ export class Gates {
     return entry;
   }
   wait(n: number): Promise<void> {
-    return this.#entry(n).promise;
+    const entry = this.#entry(n);
+    if (!this.#seen.has(n)) {
+      if (n < this.#released) entry.resolve();
+      else this.#unseen.add(n);
+    }
+    return entry.promise;
+  }
+  /** Message `n` has arrived: its gate opens once it is delivered. */
+  see(n: number): void {
+    this.#seen.add(n);
+    this.#unseen.delete(n);
+  }
+  /**
+   * The pipe that carries the messages has reached `n`: one below it that
+   * hasn't arrived was never written, as when an interrupt cut send() in two
+   * (#647). Its gate would stay shut for good.
+   */
+  releaseBelow(n: number): void {
+    if (n <= this.#released) return;
+    this.#released = n;
+    for (const m of this.#unseen) {
+      if (m >= n) continue;
+      this.#unseen.delete(m);
+      this.open(m);
+    }
   }
   open(n: number): void {
     this.#entry(n).resolve();
@@ -367,9 +399,22 @@ export class Gates {
  */
 const STOP_MS = 1_000;
 
-/** How many "idle" answers, over how long, say that nothing runs. */
+/** How many "idle" answers say that nothing runs. */
 const IDLE_ANSWERS = 20;
-const IDLE_MS = 50;
+
+/** How long an interrupt waits for a send() it found the target in. */
+const SENDING_MS = 250;
+
+/** Whether `promise` settles within `ms`. */
+async function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), ms)));
+  try {
+    return await Promise.race([promise.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** A catch handler: a call interrupt() abandoned becomes Interrupted. */
 function interrupted(what: string): (err: unknown) => never {
@@ -398,8 +443,18 @@ export class Target implements KernelTarget {
   /** The question #stopRunning is asking, and what to do once the target is held for it. */
   #held: { n: number; reached: () => void } | null = null;
   #questions = 0;
-  /** Code was terminated and no cell has started since: an exit now is the interrupt's doing. */
-  #terminated = false;
+  /** The numbered cells and comm handlers whose call hasn't settled, and the latest cell's number. */
+  #unsettled = new Set<number>();
+  #lastCell = 0;
+  #terminations = 0;
+  /**
+   * The termination the runtime hasn't yet shown to have outlived, or 0: an
+   * exit now is the interrupt's doing.
+   */
+  #terminated = 0;
+  #debugging = false;
+  /** Interrupts under way with the debugger's pauses skipped. */
+  #skippingPauses = 0;
   /** Cells running: a comm handler that starts with none gets its own ganymede.signal (#421). */
   #cells = 0;
   /** Settles with the running cell, if that one stops by itself on interrupt. */
@@ -522,8 +577,12 @@ export class Target implements KernelTarget {
       (text) => events.stream("stdout", text),
       (n) => gates.wait(n),
       (msg) => {
-        if (target) target.#deliver(msg, events);
+        if (!target) return;
+        gates.see(msg.barrier);
+        target.#deliver(msg, events);
       },
+      null,
+      (n) => gates.releaseBelow(n),
     );
     const stderr = new PipeDemux(
       (text) => events.stream("stderr", text),
@@ -656,7 +715,11 @@ export class Target implements KernelTarget {
           // Applied when the kernel's own call in flight finishes.
           if (this.#unpausable > 0) return Promise.resolve({});
         }
-        if (method === "Debugger.disable") this.#pauseOnExceptions = "none";
+        if (method === "Debugger.enable") this.#debugging = true;
+        if (method === "Debugger.disable") {
+          this.#pauseOnExceptions = "none";
+          this.#debugging = false;
+        }
         return this.#shell.send(method, params);
       },
       on: (method, listener) => this.#shell.on(method, listener),
@@ -806,14 +869,16 @@ export class Target implements KernelTarget {
   async evaluate(script: string, options: EvaluateOptions = {}): Promise<EvaluateResult> {
     const interrupts = this.#interrupts;
     this.#cells++;
-    this.#terminated = false;
+    const work = ++this.#work;
+    this.#lastCell = work;
+    this.#unsettled.add(work);
     try {
-      const evaluated = this.#evaluateRaw(numberCell(script, ++this.#work));
+      const evaluated = this.#evaluateRaw(numberCell(script, work));
       if (!options.stopsItself) {
         const result = await evaluated;
-        // Terminated code can settle the evaluate first, with nothing thrown.
-        const thrown = result.exceptionDetails;
-        if (thrown && this.#interrupts !== interrupts && (thrown.exception === undefined || thrown.exception.subtype === "null")) {
+        // Deno can settle the evaluate with "Uncaught null" for terminated
+        // code, such as a custom inspect in the middle of console.log.
+        if (result.exceptionDetails?.exception?.subtype === "null" && this.#interrupts !== interrupts) {
           throw new Interrupted("Execution interrupted");
         }
         return result;
@@ -838,6 +903,7 @@ export class Target implements KernelTarget {
       throw err;
     } finally {
       this.#cells--;
+      this.#unsettled.delete(work);
       if (options.stopsItself) this.#stopping = null;
     }
   }
@@ -870,16 +936,36 @@ export class Target implements KernelTarget {
     this.#interrupts++;
     // Before abandoning the evaluate, which ends the count.
     const cellRunning = this.#cells > 0;
-    // A paused isolate runs nothing to terminate: let it go first (#18).
-    if (this.#paused) await this.#shell.send("Debugger.resume").catch(() => {});
-    if (this.#stopping !== null && await this.#stopsItself(this.#stopping)) return;
-    await this.#stopRunning();
-    this.#shell.abandonPending();
-    await this.#abortSignal(cellRunning);
+    // What a call sent from here on is for, this interrupt leaves alone.
+    const work = this.#work;
+    const lastSent = this.#shell.lastSent;
+    // A `debugger` statement or breakpoint in a loop would pause it again
+    // before it could be asked or terminated.
+    const skip = this.#debugging;
+    try {
+      if (skip && this.#skippingPauses++ === 0) await this.#shell.send("Debugger.setSkipAllPauses", { skip: true });
+      // A paused isolate runs nothing to terminate: let it go first (#18).
+      if (this.#paused) await this.#shell.send("Debugger.resume").catch(() => {});
+      if (this.#stopping !== null && await this.#stopsItself(this.#stopping)) return;
+      await this.#stopRunning(work);
+      this.#shell.abandonPending(lastSent);
+      // A cell that started meanwhile has its own signal.
+      if (this.#lastCell <= work) await this.#abortSignal(cellRunning);
+    } catch (err) {
+      // The runtime ended under the interrupt, which fails the cell's call.
+      if (!(err instanceof CdpClosed)) throw err;
+    } finally {
+      if (skip && --this.#skippingPauses === 0 && this.#debugging) {
+        await this.#shell.send("Debugger.setSkipAllPauses", { skip: false }).catch(() => {
+          // The runtime is gone, and its debugger with it.
+        });
+      }
+    }
   }
 
   /**
-   * Terminates what is running, if anything is (#647).
+   * Terminates what is running of the cells and comm handlers up to `work`,
+   * if anything is (#647).
    *
    * Terminated code runs no `finally`, the runtime's own included: ended in
    * the middle of its timers, either runtime can exit. So the target is
@@ -887,52 +973,88 @@ export class Target implements KernelTarget {
    * whatever runs. When that is a cell's own code, the target writes a held
    * marker and blocks for a moment, for the termination to arrive before
    * the code goes on. When it is the runtime's, it is asked again, for up to
-   * STOP_MS. When nothing runs, there is nothing to terminate, and a cell
-   * that hasn't begun is told not to. A cell of awaits also has no frames
-   * between two of them, so "nothing runs" takes IDLE_ANSWERS answers over
-   * IDLE_MS, with none that says otherwise.
+   * STOP_MS by the target's clock and twice that by this one. When nothing
+   * runs, there is nothing to terminate, and a cell that hasn't begun is told
+   * not to. A cell of awaits also has no frames between two of them, so
+   * "nothing runs" takes IDLE_ANSWERS answers with none that says otherwise.
    */
-  async #stopRunning(): Promise<void> {
-    const work = this.#work;
+  async #stopRunning(work: number): Promise<void> {
     const since = Date.now();
+    const pending = () => [...this.#unsettled].some((n) => n <= work);
+    const had = pending();
+    // All that was to be stopped has ended by itself: what runs now is newer.
+    const over = () => had && !pending();
     let idle = 0;
-    for (;;) {
+    while (!over()) {
       const n = ++this.#questions;
       const sent: Promise<unknown>[] = [];
+      let reached = () => {};
+      const marker = new Promise<void>((resolve) => (reached = resolve));
       this.#held = {
         n,
         reached: () => {
-          this.#terminated = true;
-          sent.push(this.#control.send("Runtime.terminateExecution"));
+          reached();
+          if (over()) return;
+          const terminated = this.#terminate();
+          // Awaited below; the runtime can end before that.
+          terminated.catch(() => {
+            // Thrown by the await below.
+          });
+          sent.push(terminated);
         },
       };
       const answer = await this.#control
         .send("Runtime.evaluate", {
-          expression: `${SHIM}.interrupting(${n}, ${work}, ${since}, ${STOP_MS})`,
+          expression: `${SHIM}.interrupting(${n}, ${work}, ${since}, ${STOP_MS}, ${!pending()})`,
           contextId: this.#contextId,
           returnByValue: true,
           silent: true,
         })
         .then((res) => (res.result as RemoteObject | undefined)?.value, (err: unknown) => {
-          // A cell can break the question, by filling the stack say:
-          // terminated without one below. A runtime that is gone fails there too.
-          return `failed: ${err}`;
+          if (err instanceof CdpClosed) throw err;
+          // A cell can break the question, by filling the stack say: asked
+          // again, and terminated without an answer below.
+          return undefined;
         });
+      // send() writes the marker when it is done.
+      if (answer === "sending") await within(marker, SENDING_MS);
       this.#held = null;
       if (sent.length > 0) {
         await Promise.all(sent);
         return;
       }
-      if (answer === "idle") {
-        if (++idle >= IDLE_ANSWERS && Date.now() - since >= IDLE_MS) return;
-      } else if (answer !== "runtime") {
-        break;
+      if (answer === "over") return;
+      if (answer === "idle" && ++idle >= IDLE_ANSWERS) return;
+      if (Date.now() - since >= 2 * STOP_MS) {
+        await this.#terminate();
+        return;
       }
       // Not at once: a loop is then at another point than the last time.
       await new Promise((resolve) => setTimeout(resolve, Math.random() * 2));
     }
-    this.#terminated = true;
-    await this.#control.send("Runtime.terminateExecution");
+  }
+
+  #terminate(): Promise<unknown> {
+    const mine = ++this.#terminations;
+    this.#terminated = mine;
+    const sent = this.#control.send("Runtime.terminateExecution");
+    void sent.then(() => this.#outlived(mine), () => {
+      // The caller has the failure; #terminated stays, for the exit.
+    });
+    return sent;
+  }
+
+  /** Notes that the runtime lived through termination `mine`: a later exit isn't its doing. */
+  async #outlived(mine: number): Promise<void> {
+    // Twice: a termination still pending can end the first.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await this.#control
+        .send("Runtime.evaluate", { expression: `${SHIM}.turned()`, contextId: this.#contextId, awaitPromise: true, returnByValue: true })
+        .catch((): CdpParams => ({}));
+      if ((res.result as RemoteObject | undefined)?.value !== true) continue;
+      if (this.#terminated === mine) this.#terminated = 0;
+      return;
+    }
   }
 
   /**
@@ -941,12 +1063,8 @@ export class Target implements KernelTarget {
    * timer callbacks (#647).
    * False if it doesn't in time, as when other code keeps the thread busy.
    */
-  async #stopsItself(settled: Promise<void>): Promise<boolean> {
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), STOP_MS)));
-    const stopped = await Promise.race([Promise.all([this.#abortSignal(true), settled]).then(() => true), late]);
-    clearTimeout(timer);
-    return stopped;
+  #stopsItself(settled: Promise<void>): Promise<boolean> {
+    return within(Promise.all([this.#abortSignal(true), settled]), STOP_MS);
   }
 
   /**
@@ -1034,6 +1152,7 @@ export class Target implements KernelTarget {
     buffers: Uint8Array[],
   ): Promise<{ handled: boolean } | { error: { name: string; message: string; stack: string } }> {
     const interrupts = this.#interrupts;
+    const work = ++this.#work;
     // Over stdin, not as call arguments: V8 caches an argument's source,
     // so the data would stay in the target's memory (#287).
     const record = Buffer.from(JSON.stringify({
@@ -1042,8 +1161,9 @@ export class Target implements KernelTarget {
       metadata,
       buffers: buffers.map((b) => Buffer.from(b).toString("base64")),
       ownSignal: this.#cells === 0,
-      work: ++this.#work,
+      work,
     }));
+    this.#unsettled.add(work);
     this.#child.stdin.write(`comm ${record.length}\n`);
     this.#child.stdin.write(record);
     let res: CdpParams;
@@ -1052,6 +1172,8 @@ export class Target implements KernelTarget {
     } catch (err) {
       if (err instanceof CdpAbandoned || this.#interrupts !== interrupts) throw new Interrupted("Comm handler interrupted");
       throw err;
+    } finally {
+      this.#unsettled.delete(work);
     }
     const details = res.exceptionDetails as EvaluateResult["exceptionDetails"];
     if (details) {

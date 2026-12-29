@@ -10,7 +10,8 @@ Issue and pull request numbers refer to
 - An interrupt on Node or Deno no longer reports a cell stopped that then
   runs, or leaves a cell printing in a loop without a reply. An interrupt
   is also much less likely to end the runtime. When it does, the kernel
-  says that the state is gone
+  says that the state is gone. Interrupting a cell that prints in a loop
+  can take up to about a second
   ([#647](https://github.com/ganymede-notebook/cdp-kernel/issues/647)).
 - On Node, `process.stdout.write` and `process.stderr.write` now write
   before they return
