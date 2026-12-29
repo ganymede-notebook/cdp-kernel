@@ -83,9 +83,15 @@ for (const runtime of ["node", "deno"] as const) {
     const ask = (since: number) => `__cdpk.interrupting(0, 0, ${since}, 0)`;
     const twice = (first: number, second: number) =>
       `var a = ${ask(first)}; for (const end = Date.now() + 20; Date.now() < end;); a + " " + ${ask(second)}`;
+    // Asked again when it lands in the runtime's own code, such as the end of
+    // its start: the answer is then "runtime", as it should be.
     const answer = async (expression: string) => {
-      const res = await k.target.debug.send("Runtime.evaluate", { expression, returnByValue: true, replMode: false });
-      return (res.result as { value: unknown }).value;
+      for (;;) {
+        const res = await k.target.debug.send("Runtime.evaluate", { expression, returnByValue: true, replMode: false });
+        const { value } = res.result as { value: unknown };
+        if (value !== "runtime runtime") return value;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
     };
     const since = LATER();
     // Twice close together: the loop may simply not have turned yet.
