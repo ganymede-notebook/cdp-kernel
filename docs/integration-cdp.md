@@ -227,11 +227,14 @@ JavaScript is running, so the stack shows what that is:
   the host asks 20 times, and the target checks that the event loop has
   turned. A cell or comm handler that hasn't begun is told not to.
 
-Interrupts run one after another, and each stops only what began before it
-was called. If all of that ends by itself, the host stops asking. A cell
-that throws while it is interrupted is reported `Interrupted`, whatever it
-threw; one that finishes keeps its result. A cell that starts meanwhile is left alone, with its
-`ganymede.signal`.
+Interrupts run one after another. While any is in flight or waiting its
+turn, a new cell or comm handler waits to be sent, so that no termination
+can land in it; they then go in the order they came. Another `interrupt()`
+rejects the ones waiting with `Interrupted`, and they never run. If all
+that an interrupt was called for ends by itself, the host stops asking,
+and it leaves alone the kernel's calls that follow, such as formatting the
+result. A cell that throws while it is interrupted is reported
+`Interrupted`, whatever it threw; one that finishes keeps its result.
 
 A cell can replace `Date.now`, `setImmediate` and the like. So the target
 reads the functions an interrupt and its output need once, as it starts.
@@ -245,6 +248,16 @@ timer's callback is terminated. A terminated callback would leave its
 
 Some limits remain:
 
+- **Node with async hooks on** (`createHook`, or `AsyncLocalStorage` before
+  Node 24) aborts when a terminated callback leaves its async context on
+  Node's stack. On Node 22 the target empties that stack just before the
+  termination, with `process.binding("async_wrap")`. Node 24 removed that
+  way in, so there an interrupt after `createHook` ends the runtime. The
+  kernel says that the state is gone, and starts a new one on the next
+  cell.
+- An `abort` listener on `ganymede.signal` that never returns runs inside
+  the inspector's own call, which no later interrupt reaches. Restart the
+  kernel.
 - A loop that mostly waits, such as one that sleeps between steps, is not
   stopped. The cell is abandoned and `ganymede.signal` aborts, as below.
 - Deno can still exit for a timer imported from `node:timers`, or an

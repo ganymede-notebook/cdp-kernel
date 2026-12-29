@@ -211,7 +211,7 @@ Jupyter interrupts with an `interrupt_request` on the control socket
 (kernelspecs set `interrupt_mode: "message"`). How the host stops the cell
 depends on the channel:
 
-![The frontend's interrupt_request arrives on the control socket. On Node and Deno the host resumes a paused debugger, sends Runtime.terminateExecution on a second CDP session and abandons the pending evaluate, keeping state. On Bun and workerd the host pings the target: a waiting cell answers within 500 ms, so its request is abandoned and state kept; a busy cell can't, so the runtime is killed and restarts on the next cell without the earlier state.](images/integrations/interrupt.svg)
+![The frontend's interrupt_request arrives on the control socket. On Node and Deno the host resumes a paused debugger, asks on a second CDP session what runs, sends Runtime.terminateExecution there if it is a cell or comm handler, and abandons the pending evaluate, keeping state. On Bun and workerd the host pings the target: a waiting cell answers within 500 ms, so its request is abandoned and state kept; a busy cell can't, so the runtime is killed and restarts on the next cell without the earlier state.](images/integrations/interrupt.svg)
 
 On Node and Deno, a cell starts with `await __cdpk.tick()`, one macrotask.
 Without it, a busy loop would run inside the inspector's dispatch of

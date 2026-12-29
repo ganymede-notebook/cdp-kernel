@@ -11,7 +11,11 @@ Issue and pull request numbers refer to
   runs, or leaves a cell printing in a loop without a reply. An interrupt
   is also much less likely to end the runtime. When it does, the kernel
   says that the state is gone. Interrupting a cell that prints in a loop
-  can take up to about a second
+  can take up to about a second. A cell or comm handler sent while an
+  interrupt is under way waits for it to end, and runs after it
+  ([#647](https://github.com/ganymede-notebook/cdp-kernel/issues/647)).
+- The inspector's "Waiting for the debugger to disconnect..." no longer
+  shows up when a runtime exits on Node or Deno after a cell has run
   ([#647](https://github.com/ganymede-notebook/cdp-kernel/issues/647)).
 - On Node, `process.stdout.write` and `process.stderr.write` now write
   before they return

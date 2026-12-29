@@ -58,3 +58,20 @@ test("StderrFilter never holds or drops a barrier marker", () => {
   assert.equal(run("node", ["Debugger listening on " + marker]).join(""), "Debugger listening on " + marker);
   assert.equal(run("node", ["Debugger \x1b[", "cdpk:3]\x1b"]).join(""), "Debugger \x1b[cdpk:3]\x1b");
 });
+
+const filtered = (...chunks: string[]) => run("node", chunks).join("");
+
+// PipeDemux's markers, which end no line, as send(), flush() and an interrupt
+// write them (#647).
+test("StderrFilter judges a line without the markers in it, and keeps them", () => {
+  for (const marker of ["\x1b[cdpk:7]\x1b", "\x1b[cdpk:7m]\x1b", "\x1b[cdpk:7h]\x1b"]) {
+    const notice = "Waiting for the debugger to disconnect...\n";
+    assert.equal(filtered(marker, notice), marker);
+    assert.equal(filtered("a\n" + marker, notice, "b\n"), `a\n${marker}b\n`);
+    assert.equal(filtered(marker + notice), marker);
+    assert.equal(filtered(marker + "Waiting for", " the debugger to disconnect...\n"), marker);
+    // Within a line, it stays within it.
+    assert.equal(filtered("partial ", marker, notice), `partial ${marker}${notice}`);
+    assert.equal(filtered(`${marker}kept\n`), `${marker}kept\n`);
+  }
+});

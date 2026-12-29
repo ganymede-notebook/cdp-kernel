@@ -166,6 +166,8 @@ test("deno: the wrapped timers behave as timers", { skip: !hasDeno && "deno not 
     })`),
     '[1,"two","object"]',
   );
+  // What isn't a function is Deno's to reject, at once.
+  assert.equal(await k.value(`try { setImmediate(5); "taken" } catch { "thrown" }`), "thrown");
   assert.equal(
     await k.value(`const fired = [];
       clearTimeout(setTimeout(() => fired.push("cleared"), 0));
@@ -190,3 +192,35 @@ test("deno: the wrapped timers behave as timers", { skip: !hasDeno && "deno not 
   assert.equal(await k.value("kept"), 42);
   assert.deepEqual(k.exits, []);
 });
+
+// With async hooks on, Node aborts after a terminated callback. Node 22 lets
+// the kernel put that right first; later versions don't, and the kernel can
+// only say so.
+const clearsAsyncStack = Number(process.versions.node.split(".")[0]) < 24;
+const HOOKS = {
+  "createHook": `(await import("node:async_hooks")).createHook({ init() {} }).enable();`,
+  // Since Node 24 this no longer turns async hooks on.
+  ...(clearsAsyncStack
+    ? { "AsyncLocalStorage": `new (await import("node:async_hooks")).AsyncLocalStorage().run(1, () => 0);` }
+    : {}),
+};
+for (const [what, setup] of Object.entries(HOOKS)) {
+  const name = clearsAsyncStack ? "the runtime survives an interrupt" : "a runtime that an interrupt ends says so";
+  test(`node: after ${what}, ${name}`, async (t) => {
+    const k = await launch(t, "node");
+    await k.value(`${setup} globalThis.kept = 42; 0`);
+    const { reply } = await k.start(`console.log("in"); for (;;);`, "in");
+    await interrupt(k.target, reply, "the loop");
+    if (clearsAsyncStack) {
+      assert.equal(await k.value("kept"), 42);
+      assert.deepEqual(k.exits, []);
+      // Nor does asking for Node's binding warn about it.
+      assert.doesNotMatch(k.output.stderr, /DEP0111/);
+    } else {
+      await k.until(() => k.exits.length > 0, "the runtime's exit");
+      const [, note, reason] = k.exits[0]!;
+      assert.match(String(note), /stopping the cell ended node, so variables and loaded modules are gone/);
+      assert.equal(reason, "interrupt");
+    }
+  });
+}

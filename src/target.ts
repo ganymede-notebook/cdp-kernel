@@ -42,6 +42,8 @@ const CELL_GROUP = "cdpk-cell";
 const LOOKUP_GROUP = "cdpk-lookup";
 
 const MARKER_RE = /\x1b\[cdpk:(\d+)([mh]?)\]\x1b/;
+/** The PipeDemux markers a line begins with. */
+const LEADING_MARKERS_RE = /^(?:\x1b\[cdpk:\d+[mh]?\]\x1b)*/;
 const MAX_MARKER_LEN = 24;
 // Lines the runtimes print to stderr on their own: inspector notices, and
 // Deno's npm/jsr "Download https://..." progress (which `deno jupyter`
@@ -312,10 +314,19 @@ export class StderrFilter {
     }
     const lines = text.split("\n");
     const last = lines.pop()!;
-    for (const line of lines) if (!this.#isChatter(line, false)) out += line + "\n";
-    if (last && this.#isChatter(last, true)) this.#held = last;
-    else out += last;
-    this.#atLineStart = last === "" || this.#held !== "";
+    // A marker ends no line and shows nothing, so what follows one begins
+    // the line: it is judged alone, and the marker goes on either way (#647).
+    for (const line of lines) {
+      const [markers] = LEADING_MARKERS_RE.exec(line)!;
+      out += this.#isChatter(line.slice(markers.length), false) ? markers : line + "\n";
+    }
+    const [markers] = LEADING_MARKERS_RE.exec(last)!;
+    const rest = last.slice(markers.length);
+    if (rest && this.#isChatter(rest, true)) {
+      out += markers;
+      this.#held = rest;
+    } else out += last;
+    this.#atLineStart = rest === "" || this.#held !== "";
     if (out) this.#emit(out);
   }
 
@@ -411,9 +422,8 @@ export class Target implements KernelTarget {
   /** The question #stopRunning is asking, and what to do once the target is held for it. */
   #held: { n: number; reached: () => void } | null = null;
   #questions = 0;
-  /** The numbered cells and comm handlers whose call hasn't settled, and the latest cell's number. */
-  #unsettled = new Set<number>();
-  #lastCell = 0;
+  /** Numbered cells and comm handlers whose call hasn't settled. */
+  #unsettled = 0;
   #terminations = 0;
   /**
    * The termination the runtime hasn't yet shown to have outlived, or 0: an
@@ -422,6 +432,8 @@ export class Target implements KernelTarget {
   #terminated = 0;
   /** Settles once every interrupt() called so far has. */
   #interrupting: Promise<void> = Promise.resolve();
+  /** Interrupts in flight or queued, and calls waiting for them: any makes the next call wait. */
+  #holding = 0;
   #debugging = false;
   /** Cells running: a comm handler that starts with none gets its own ganymede.signal (#421). */
   #cells = 0;
@@ -679,11 +691,9 @@ export class Target implements KernelTarget {
           // Applied when the kernel's own call in flight finishes.
           if (this.#unpausable > 0) return Promise.resolve({});
         }
+        // Not unset on disable: skipping pauses works without it all the same.
         if (method === "Debugger.enable") this.#debugging = true;
-        if (method === "Debugger.disable") {
-          this.#pauseOnExceptions = "none";
-          this.#debugging = false;
-        }
+        if (method === "Debugger.disable") this.#pauseOnExceptions = "none";
         return this.#shell.send(method, params);
       },
       on: (method, listener) => this.#shell.on(method, listener),
@@ -829,13 +839,28 @@ export class Target implements KernelTarget {
       .then(asEvaluateResult);
   }
 
+  /**
+   * Waits for every interrupt() called so far, so that nothing begins while
+   * one is under way: its termination could land in the newer code (#647).
+   * Rejects if another is called meanwhile, and nothing is then sent.
+   */
+  async #waitForInterrupts(what: string): Promise<void> {
+    const interrupts = this.#interrupts;
+    this.#holding++;
+    // Callers resume in the order they came.
+    await this.#interrupting;
+    this.#holding--;
+    if (this.#interrupts !== interrupts) throw new Interrupted(`${what} interrupted`);
+  }
+
   /** Runs transformed cell code. Rejects with Interrupted after interrupt(). */
   async evaluate(script: string, options: EvaluateOptions = {}): Promise<EvaluateResult> {
+    // Only then: with no interrupt, the cell is sent before this returns.
+    if (this.#holding > 0) await this.#waitForInterrupts("Execution");
     const interrupts = this.#interrupts;
     this.#cells++;
     const work = ++this.#work;
-    this.#lastCell = work;
-    this.#unsettled.add(work);
+    this.#unsettled++;
     try {
       const evaluated = this.#evaluateRaw(numberCell(script, work));
       if (options.stopsItself) {
@@ -863,7 +888,7 @@ export class Target implements KernelTarget {
       throw err;
     } finally {
       this.#cells--;
-      this.#unsettled.delete(work);
+      this.#unsettled--;
       if (options.stopsItself) this.#stopping = null;
     }
   }
@@ -894,33 +919,23 @@ export class Target implements KernelTarget {
    */
   interrupt(): Promise<void> {
     this.#interrupts++;
-    // What it is for is noted now: what starts later, it leaves alone.
+    this.#holding++;
+    // What it is for is noted now, before an earlier interrupt ends it.
     const asked = {
       // Before abandoning the evaluate, which ends the count.
       cellRunning: this.#cells > 0,
-      work: this.#work,
-      covered: [...this.#unsettled],
-      stopping: this.#stopping,
+      had: this.#unsettled > 0,
       lastSent: this.#shell.lastSent,
     };
     // One after the other: two at once would take each other's answers.
-    const done = this.#interrupting.then(() => this.#interruptNow(asked));
+    const done = this.#interrupting.then(() => this.#interruptNow(asked)).finally(() => this.#holding--);
     this.#interrupting = done.catch(() => {
-      // The caller has the failure; the next interrupt goes ahead.
+      // The caller has the failure; what waits goes ahead.
     });
     return done;
   }
 
-  async #interruptNow({ cellRunning, work, covered, stopping, lastSent }: {
-    cellRunning: boolean;
-    work: number;
-    covered: number[];
-    stopping: Promise<void> | null;
-    lastSent: number;
-  }): Promise<void> {
-    // An earlier interrupt has stopped all this one was for. With nothing
-    // covered it is for background code, and asks all the same.
-    if (covered.length > 0 && !covered.some((n) => this.#unsettled.has(n))) return;
+  async #interruptNow({ cellRunning, had, lastSent }: { cellRunning: boolean; had: boolean; lastSent: number }): Promise<void> {
     // A `debugger` statement or breakpoint in a loop would pause it again
     // before it could be asked or terminated.
     const skip = this.#debugging;
@@ -928,16 +943,17 @@ export class Target implements KernelTarget {
       if (skip) await this.#shell.send("Debugger.setSkipAllPauses", { skip: true });
       // A paused isolate runs nothing to terminate: let it go first (#18).
       if (this.#paused) await this.#shell.send("Debugger.resume").catch(() => {});
-      if (stopping !== null && stopping === this.#stopping && await this.#stopsItself(stopping)) return;
-      await this.#stopRunning(work);
+      if (this.#stopping !== null && await this.#stopsItself(this.#stopping)) return;
+      await this.#stopRunning(had);
+      // Not the calls sent since, such as to format the result of a cell
+      // that ended by itself.
       this.#shell.abandonPending(lastSent);
-      // A cell that started meanwhile has its own signal.
-      if (this.#lastCell <= work) await this.#abortSignal(cellRunning);
+      await this.#abortSignal(cellRunning);
     } catch (err) {
       // The runtime ended under the interrupt, which fails the cell's call.
       if (!(err instanceof CdpClosed)) throw err;
     } finally {
-      if (skip && this.#debugging) {
+      if (skip) {
         await this.#shell.send("Debugger.setSkipAllPauses", { skip: false }).catch(() => {
           // The runtime is gone, and its debugger with it.
         });
@@ -946,8 +962,8 @@ export class Target implements KernelTarget {
   }
 
   /**
-   * Terminates what is running of the cells and comm handlers up to `work`,
-   * if anything is (#647).
+   * Terminates what is running of the cells and comm handlers, if anything
+   * is (#647). `had`: there were some when interrupt() was called.
    *
    * Terminated code runs no `finally`, the runtime's own included: ended in
    * the middle of its timers, either runtime can exit. So the target is
@@ -960,12 +976,11 @@ export class Target implements KernelTarget {
    * not to. A cell of awaits also has no frames between two of them, so
    * "nothing runs" takes IDLE_ANSWERS answers with none that says otherwise.
    */
-  async #stopRunning(work: number): Promise<void> {
+  async #stopRunning(had: boolean): Promise<void> {
     const since = Date.now();
-    const pending = () => [...this.#unsettled].some((n) => n <= work);
-    const had = pending();
-    // All that was to be stopped has ended by itself: what runs now is newer.
-    const over = () => had && !pending();
+    // All that was to be stopped has ended by itself: what runs now is the
+    // kernel's, or a callback left behind.
+    const over = () => had && this.#unsettled === 0;
     let idle = 0;
     while (!over()) {
       const n = ++this.#questions;
@@ -987,7 +1002,7 @@ export class Target implements KernelTarget {
       };
       const answer = await this.#control
         .send("Runtime.evaluate", {
-          expression: `${SHIM}.interrupting(${n}, ${work}, ${since}, ${STOP_MS}, ${!pending()})`,
+          expression: `${SHIM}.interrupting(${n}, ${this.#work}, ${since}, ${STOP_MS})`,
           contextId: this.#contextId,
           returnByValue: true,
           silent: true,
@@ -1005,7 +1020,6 @@ export class Target implements KernelTarget {
         await Promise.all(sent);
         return;
       }
-      if (answer === "over") return;
       if (answer === "idle" && ++idle >= IDLE_ANSWERS) return;
       if (Date.now() - since >= 2 * STOP_MS) {
         await this.#terminate();
@@ -1133,6 +1147,7 @@ export class Target implements KernelTarget {
     metadata: CdpParams,
     buffers: Uint8Array[],
   ): Promise<{ handled: boolean } | { error: { name: string; message: string; stack: string } }> {
+    if (this.#holding > 0) await this.#waitForInterrupts("Comm handler");
     const interrupts = this.#interrupts;
     const work = ++this.#work;
     // Over stdin, not as call arguments: V8 caches an argument's source,
@@ -1145,7 +1160,7 @@ export class Target implements KernelTarget {
       ownSignal: this.#cells === 0,
       work,
     }));
-    this.#unsettled.add(work);
+    this.#unsettled++;
     this.#child.stdin.write(`comm ${record.length}\n`);
     this.#child.stdin.write(record);
     let res: CdpParams;
@@ -1155,7 +1170,7 @@ export class Target implements KernelTarget {
       if (err instanceof CdpAbandoned || this.#interrupts !== interrupts) throw new Interrupted("Comm handler interrupted");
       throw err;
     } finally {
-      this.#unsettled.delete(work);
+      this.#unsettled--;
     }
     const details = res.exceptionDetails as EvaluateResult["exceptionDetails"];
     if (details) {

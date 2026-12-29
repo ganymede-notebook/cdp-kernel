@@ -112,8 +112,24 @@ let sending = false;
 let heldAfterSend = 0;
 const HOLD_MS = 25;
 const holdCell = new Int32Array(new SharedArrayBuffer(4));
+// With async hooks on, a callback that is terminated leaves its async
+// context on Node's stack, and Node 22 aborts on finding it there. Emptying
+// the stack first avoids that; Node 24 and later give no way to (#647).
+let clearAsyncStack;
+if (!isDeno && !isBun) {
+  const { noDeprecation } = process;
+  try {
+    process.noDeprecation = true;
+    clearAsyncStack = process.binding("async_wrap").clearAsyncIdStack;
+  } catch {
+    // Node 24 and later.
+  }
+  process.noDeprecation = noDeprecation;
+}
+
 /** Tells the host to terminate now, and blocks for its termination to arrive. */
 function holdFor(question) {
+  clearAsyncStack?.();
   writeErr(`\x1b[cdpk:${question}h]\x1b`);
   wait(holdCell, 0, 0, HOLD_MS);
 }
@@ -256,18 +272,13 @@ const yieldTask = () => new NativePromise((resolve) => nativeSetImmediate(resolv
 // Interrupts on Node and Deno (#647); see Target.#stopRunning in src/target.ts.
 /** Cells and comm handlers up to this number that haven't begun must not. */
 let stoppedWork = 0;
-/** The highest number that has begun. */
-let begun = 0;
 /**
  * Whether cell or comm handler `n` may still begin. Asked without an await
  * between the answer and its code: a question answered just as it resumes
  * from one finds no frames, so nothing would be terminated.
  */
 function begin(n) {
-  if (n <= stoppedWork) return false;
-  // A comm handler from before numbering passes Infinity.
-  if (n !== Infinity) begun = max(begun, n);
-  return true;
+  return n > stoppedWork;
 }
 // Never settles. The host has stopped waiting for an interrupted cell.
 const never = () => new NativePromise(() => {});
@@ -325,12 +336,10 @@ function inMicrotasks(since) {
  * two microtasks of a loop of them there are no frames either, but then the
  * event loop doesn't turn.
  *
- * `noneOlder`: the host waits for nothing up to `work`. Once something newer
- * has begun, what runs may be its code: "over". In the middle of send() the
- * answer is "sending", and send() writes the held marker at its end.
+ * In the middle of send() the answer is "sending", and send() writes the held
+ * marker at its end.
  */
-function interrupting(n, work, since, patience, noneOlder) {
-  if (noneOlder && begun > work) return "over";
+function interrupting(n, work, since, patience) {
   stoppedWork = max(stoppedWork, work);
   if (sending) {
     heldAfterSend = n;

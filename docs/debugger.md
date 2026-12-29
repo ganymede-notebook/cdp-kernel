@@ -73,7 +73,7 @@ screenshot.
 
 ## How it works
 
-![JupyterLab sends setBreakpoints, and the kernel host sets the breakpoint with Debugger.setBreakpointByUrl on the cell's path, its line taken through the source map. The cell runs as a Runtime.evaluate ending in a sourceURL comment. V8's Debugger.paused reaches the host, which sends JupyterLab a stopped event on IOPub. While paused, stackTrace maps frame lines back to the cell, variables call Runtime.getProperties, the debug console's evaluate calls Debugger.evaluateOnCallFrame, and stepping maps to Debugger.resume and stepOver. An interrupt resumes a paused target first, then sends Runtime.terminateExecution on the control session.](images/integrations/debugger-flow.svg)
+![JupyterLab sends setBreakpoints, and the kernel host sets the breakpoint with Debugger.setBreakpointByUrl on the cell's path, its line taken through the source map. The cell runs as a Runtime.evaluate ending in a sourceURL comment. V8's Debugger.paused reaches the host, which sends JupyterLab a stopped event on IOPub. While paused, stackTrace maps frame lines back to the cell, variables call Runtime.getProperties, the debug console's evaluate calls Debugger.evaluateOnCallFrame, and stepping maps to Debugger.resume and stepOver. An interrupt resumes a paused target first, asks on the control session what runs, and there sends Runtime.terminateExecution if it is a cell or comm handler.](images/integrations/debugger-flow.svg)
 
 The kernel translates the Jupyter debug protocol (DAP over
 `debug_request`) to V8's `Debugger` domain on the shell CDP session it
