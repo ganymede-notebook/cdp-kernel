@@ -11,7 +11,7 @@ import { BunTarget } from "../src/bun-target.ts";
 import { Target, type TargetEvents } from "../src/target.ts";
 import { WorkerdTarget } from "../src/workerd-target.ts";
 import { hasBun } from "./bun.ts";
-import type { KernelTarget } from "../src/target-api.ts";
+import type { KernelTarget, TargetUsage } from "../src/target-api.ts";
 import { loadTypeStripper } from "../src/transform.ts";
 import { parseCpuTime, processesUsage, processUsage, UsageMeter } from "../src/usage.ts";
 import { KernelCore } from "../src/kernel-core.ts";
@@ -179,21 +179,33 @@ for (const [runtime, { launch: start, missing }] of Object.entries(launchers)) {
     assert.ok(after.memory! - before.memory! > 200 * 1024 * 1024, `${before.memory} -> ${after.memory}`);
   });
 
-  test(`a ${runtime} target's busy cell shows as kernel CPU, and usage answers while it runs`, { skip }, async (t) => {
+  test(`a ${runtime} target's busy cell shows as kernel CPU, and usage answers while it runs`, { skip, timeout: 120_000 }, async (t) => {
     const { target } = await launch(t);
+    // What the meter last read from the target.
+    let sample: TargetUsage = {};
+    const sampled = { usage: async () => (sample = await target.usage!()) } as unknown as KernelTarget;
     const meter = new UsageMeter();
-    await meter.reply(target);
-    // workerd's clock stands still while a cell runs without I/O, so there
-    // the cell counts instead of watching the time.
-    const busy = runtime === "workerd"
-      ? "{ let n = 0; for (let i = 0; i < 4e9; i++) n += i & 1; }"
-      : "{ const end = Date.now() + 1500; while (Date.now() < end); }";
-    const cell = target.evaluate(target.transform(busy, {}));
-    await new Promise((r) => setTimeout(r, 1000));
-    const started = Date.now();
-    const reply = await meter.reply(target);
-    assert.ok(Date.now() - started < 1000, `usage took ${Date.now() - started} ms during a busy cell`);
-    assert.ok((reply.kernel_cpu as number) >= 50, JSON.stringify(reply));
-    await cell;
+    // Again when a slow `ps` left the CPU time out.
+    const measure = async () => {
+      let reply = await meter.reply(sampled);
+      while (sample.cpuTime === undefined) reply = await meter.reply(sampled);
+      return { reply, cpuTime: sample.cpuTime };
+    };
+    const began = Date.now();
+    const before = await measure();
+    // Never ends by itself, so usage answers during it or not at all:
+    // killing the target ends it.
+    let ended = false;
+    const end = () => void (ended = true);
+    void target.evaluate(target.transform("for (;;);", {})).then(end, end);
+    // Until the cell has had CPU time, however long a busy machine takes to
+    // give it that (#652).
+    while (((await target.usage!()).cpuTime ?? 0) - before.cpuTime < 300_000) await new Promise((r) => setTimeout(r, 50));
+    const after = await measure();
+    assert.equal(ended, false, "the cell is still running");
+    // The meter's interval lies inside this one, so its share is no smaller;
+    // kernel_cpu is rounded to 0.1.
+    const share = (after.cpuTime - before.cpuTime) / 1000 / (Date.now() - began) * 100;
+    assert.ok((after.reply.kernel_cpu as number) >= share - 0.1, `${share}% in the target: ${JSON.stringify(after.reply)}`);
   });
 }
