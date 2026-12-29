@@ -12,6 +12,8 @@ Issue and pull request numbers refer to
   bound parameter, `--out NAME` keeps the result, and statements separated
   by `;` run in order
   ([#646](https://github.com/ganymede-notebook/cdp-kernel/issues/646)).
+- On workerd, `ganymede.sql` now fails with the reason: workerd has no
+  DuckDB ([#646](https://github.com/ganymede-notebook/cdp-kernel/issues/646)).
 - On the browser target, a `?` in a dollar-quoted or `E'...'` string or a
   nested comment is no longer taken for a `ganymede.sql` parameter
   ([#646](https://github.com/ganymede-notebook/cdp-kernel/issues/646)).

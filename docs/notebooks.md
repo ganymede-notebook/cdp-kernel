@@ -297,8 +297,8 @@ the next query waits until that step ends.
 SQL cells work on Node, Deno, Bun and the browser target, which the iPad
 and iPhone apps use. workerd has no DuckDB, so they fail there. Editors
 and frontends see no TypeScript in them beyond `--out`'s variable, and
-rename won't change a name that a SQL cell uses. To check whether a cell
-is complete, end it with `;` or a blank line.
+rename won't change a name that a SQL cell uses. In a console, a SQL cell
+runs once it ends with `;` or a blank line.
 
 ## Interrupt
 

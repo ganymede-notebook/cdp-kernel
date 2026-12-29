@@ -1271,7 +1271,7 @@ def checks(runtime, workdir, offline):
                 interrupt_await_keeps_state, interrupt_busy_restarts]
 
     tests = [
-        kernel_info, stdout_stream, shell_cell, sql_cell, execute_result, params_and_result, version_and_runtime, typescript, redeclare_const,
+        kernel_info, stdout_stream, shell_cell, execute_result, params_and_result, version_and_runtime, typescript, redeclare_const,
         top_level_await, object_literal, thrown_error, structured_traceback, syntax_error,
         display_ordering, display_symbol, markdown_template, tex_template, plotly_chart, update_display,
         png_bytes, node_builtin_import, relative_ts_import, import_meta,
@@ -1285,7 +1285,8 @@ def checks(runtime, workdir, offline):
     if runtime == "workerd":
         # A request can't block on stdin, and workerd has no cwd of its own.
         tests = [t for t in tests if t not in (prompt_stdin, import_meta)]
-        tests += [request_scoped_apis, import_meta_workerd, session_carries_over]
+        # A %%sql cell only says here that there is no DuckDB.
+        tests += [request_scoped_apis, import_meta_workerd, session_carries_over, sql_cell]
         if not offline:
             tests.append(workerd_fetch)
     else:
@@ -1301,6 +1302,9 @@ def checks(runtime, workdir, offline):
         tests.append(usage_request)
     if not offline:
         tests += [npm_import, jsr_import, typed_jsr_import, typed_globals]
+        # Its first query installs DuckDB from the npm registry.
+        if runtime != "workerd":
+            tests.append(sql_cell)
         # Deno targets resolve npm: themselves; the lockfile is the kernel's.
         if not runtime.startswith("deno"):
             tests.append(npm_lockfile)

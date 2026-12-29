@@ -5,8 +5,10 @@
 // No imports: the kernel and every target load it.
 
 // A character an unquoted name can go on with, so `a$b` opens no dollar quote.
-const WORD = /[\p{ID_Continue}$\u200c\u200d]/u;
-const DOLLAR_QUOTE = /\$(?:[\p{ID_Start}_]\p{ID_Continue}*)?\$/uy;
+// As DuckDB has it: any outside ASCII, but for the spaces it reads as ' '.
+const WORD = /[\w$]|[^\0-\x7f\xa0\u2000-\u200b\u202f\u205f\u3000\ufeff]/u;
+// A dollar quote's tag takes any character outside ASCII, those spaces too.
+const DOLLAR_QUOTE = /\$(?:[a-z_\x80-\u{10ffff}][\w\x80-\u{10ffff}]*)?\$/iuy;
 
 /** From the quote at `at` to past its closing one; a doubled quote is part of the text. */
 function quoted(text, at, escapes) {

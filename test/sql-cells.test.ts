@@ -4,9 +4,11 @@
 import { suite, type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { getEventListeners } from "node:events";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { BunTarget } from "../src/bun-target.ts";
+import { CdpSession } from "../src/cdp.ts";
 import { KernelCore } from "../src/kernel-core.ts";
 import { LanguageService } from "../src/language-service.ts";
 import { cellSource, languageCode, parseMagicCell, type SqlCell } from "../src/magic-cell.ts";
@@ -25,6 +27,18 @@ await loadTypeStripper("esbuild");
 const hasDeno = spawnSync("deno", ["--version"]).status === 0;
 const hasWorkerd = existsSync(fileURLToPath(new URL("../node_modules/.bin/workerd", import.meta.url))) && process.platform !== "win32";
 type Runtime = "node" | "deno" | "bun" | "workerd";
+
+/** Why the tests that install DuckDB can't run, or false. In CI they always do. */
+function registryUnreachable(): string | false {
+  if (process.env.CI) return false;
+  // npm's own ping, for its registry and proxy settings.
+  const ping = spawnSync("npm", ["ping", "--fetch-retries=0", "--fetch-timeout=15000"], { encoding: "utf8", timeout: 30_000 });
+  // Only failures to connect: a registry that answers with an error fails the tests.
+  const code = /\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ERR_SOCKET_TIMEOUT)\b/
+    .exec(`${(ping.error as NodeJS.ErrnoException | undefined)?.code ?? ""} ${ping.stderr}`)?.[1];
+  return ping.status !== 0 && code !== undefined ? `can't reach the npm registry, which DuckDB is installed from (${code})` : false;
+}
+const noRegistry = registryUnreachable();
 
 const VALUES = "%%sql takes ${name} or a path such as ${a.b}; set a variable in a TypeScript cell first.";
 
@@ -54,6 +68,18 @@ test("sqlRegions: quotes, comments, dollar quotes, E strings and values", () => 
     ["select $1, a$$b ; ?", []],
     ["select ${a} + ${o[\"}\"]} ;", [["value", "${a}"], ["value", '${o["}"]}']]],
     ["$${x}", [["quoted", "$${x}"]]],
+    // A `}` in a string, after an escaped quote, or of an inner `{`, ends no value.
+    ["select ${o['}']} ;", [["value", "${o['}']}"]]],
+    ['select ${o["a\\"}"]} ;', [["value", '${o["a\\"}"]}']]],
+    ["select ${ {a:1} } ;", [["value", "${ {a:1} }"]]],
+    ["1 -- ;\r;", [["comment", "-- ;"]]],
+    // Outside ASCII, a tag takes any character, and a name goes on with one.
+    ["$\u{1f600}$ ;? $\u{1f600}$ ;", [["quoted", "$\u{1f600}$ ;? $\u{1f600}$"]]],
+    ["$\u00a0$ ; $\u00a0$ ;", [["quoted", "$\u00a0$ ; $\u00a0$"]]],
+    ["select a\u{1f600}$$ ; ?", []],
+    ["select a\u200c$$ ; a\u200d$$ ; ?", []],
+    // But for a space DuckDB reads as ' '.
+    ["select\u00a0$$;$$", [["quoted", "$$;$$"]]],
     ["'open ;?", [["quoted", "'open ;?"]]],
     ["/* open ;", [["comment", "/* open ;"]]],
   ];
@@ -71,6 +97,11 @@ test("inlineParams skips dollar quotes, E strings and nested comments, and keeps
   // E? must not make an E'' string, where a backslash would end the literal.
   assert.equal(inlineParams("select E?", ["\\'; drop table t; --"]), "select E '\\''; drop table t; --'");
   assert.equal(inlineParams("select ?'b'", ["a"]), "select 'a' 'b'");
+  // $1 would be a parameter, and 1e or 1\u{1d465} one word.
+  assert.equal(inlineParams("select $?", [1]), "select $ 1");
+  assert.equal(inlineParams("select ?e, ?2", [1, 3]), "select 1 e, 3 2");
+  // A letter of two UTF-16 units.
+  assert.equal(inlineParams("select ?\u{1d465}", [1]), "select 1 \u{1d465}");
 });
 
 test("a %%sql cell's statements: values apart, empty ones and trailing comments left out", () => {
@@ -80,6 +111,14 @@ test("a %%sql cell's statements: values apart, empty ones and trailing comments 
     { strings: ["create table t as select 1"], values: [] },
     { strings: ["select ", ", ", ", ", ""], values: ["a.b", "rows[0].id", 'o["k"]'] },
   ]);
+  // A statement that is only a value, or only quoted, runs.
+  assert.deepEqual(sql("%%sql\n${query}").statements, [{ strings: ["", ""], values: ["query"] }]);
+  assert.deepEqual(sql("%%sql\n'a';\"b\"").statements, [{ strings: ["'a'"], values: [] }, { strings: ['"b"'], values: [] }]);
+  // Reserved words that are values.
+  const words = sql("%%sql\nselect ${null}, ${undefined}");
+  assert.equal(words.error, undefined);
+  assert.deepEqual(words.statements[0].values, ["null", "undefined"]);
+  assert.deepEqual(sql("%%sql\r\nselect 1,\r\n2").statements, [{ strings: ["select 1,\n2"], values: [] }]);
   assert.deepEqual(sql("%%sql").statements, []);
   assert.deepEqual(sql("%%sql\n \n-- nothing\n;").statements, []);
   // Backticks, backslashes and $$ go as written.
@@ -132,7 +171,7 @@ test("the TypeScript of a %%sql cell reads each value once, before anything runs
   assert.deepEqual(await evaluate("%%sql\n-- nothing"), []);
 });
 
-function fakeSql(options: { signal?: () => AbortSignal; fail?: string; opening?: Promise<void> } = {}) {
+function fakeSql(options: { signal?: () => AbortSignal; fail?: string; opening?: Promise<void>; deaf?: boolean } = {}) {
   const calls: { text: string; params: unknown[] }[] = [];
   let interrupted = 0;
   let release: (() => void) | undefined;
@@ -140,7 +179,7 @@ function fakeSql(options: { signal?: () => AbortSignal; fail?: string; opening?:
     connection: null,
     interrupt: () => {
       interrupted++;
-      release?.();
+      if (!options.deaf) release?.();
     },
     async query(text, params) {
       calls.push({ text, params });
@@ -157,7 +196,7 @@ function fakeSql(options: { signal?: () => AbortSignal; fail?: string; opening?:
     openEngine: async () => (await options.opening, engine),
   });
   const run = (...texts: string[]) => made[RUN_CELL](texts.map((text) => ({ strings: [text], values: [] })));
-  return { calls, run, made, interrupted: () => interrupted };
+  return { calls, run, made, interrupted: () => interrupted, release: () => release!() };
 }
 
 test("statements run in order, the last one's result, and a failure stops and says which", async () => {
@@ -182,6 +221,32 @@ test("an interrupt stops the running statement, and no later one runs", async ()
   await assert.rejects(done, { name: "AbortError" });
   assert.equal(f.interrupted(), 1);
   assert.deepEqual(f.calls.map((c) => c.text), ["slow"]);
+});
+
+test("an interrupted cell stays stopped once another has begun", async () => {
+  let controller = new AbortController();
+  const f = fakeSql({ signal: () => controller.signal, deaf: true });
+  const done = f.run("slow", "insert");
+  await new Promise((r) => setImmediate(r));
+  controller.abort(new DOMException("stop", "AbortError"));
+  // The next cell's signal, while the database, which missed the interrupt, is still busy.
+  controller = new AbortController();
+  f.release();
+  await assert.rejects(done, { name: "AbortError" });
+  assert.deepEqual(f.calls.map((c) => c.text), ["slow"]);
+});
+
+test("a signal that had already aborted ends the cell before the database opens", { timeout: 5_000 }, async () => {
+  const signal = AbortSignal.abort(new DOMException("stop", "AbortError"));
+  const f = fakeSql({ signal: () => signal, opening: new Promise(() => {}) });
+  await assert.rejects(f.run("a"), { name: "AbortError" });
+  assert.deepEqual(f.calls, []);
+});
+
+test("a cell leaves no listener on its signal", async () => {
+  const { signal } = new AbortController();
+  await fakeSql({ signal: () => signal }).run("a", "b");
+  assert.equal(getEventListeners(signal, "abort").length, 0);
 });
 
 test("an interrupt while the database is still opening ends the cell at once", { timeout: 5_000 }, async () => {
@@ -266,7 +331,7 @@ function kernel(t: TestContext, runtime: Runtime, types?: LanguageService) {
 }
 
 for (const [runtime, installed] of [["node", true], ["deno", hasDeno], ["bun", hasBun()]] as [Runtime, boolean][]) {
-  suite(`%%sql cells on ${runtime}`, { skip: installed ? false : `needs ${runtime}`, timeout: 240_000 }, () => {
+  suite(`%%sql cells on ${runtime}`, { skip: installed ? noRegistry : `needs ${runtime}`, timeout: 240_000 }, () => {
     test("shows the result, binds values, keeps --out and runs statements on one connection", async (t) => {
       const k = kernel(t, runtime);
       await k.ok(`const min = 2; const q = "x' or '1'='1"; const o = { "a b": [3] };`);
@@ -320,6 +385,8 @@ for (const [runtime, installed] of [["node", true], ["deno", hasDeno], ["bun", h
       const k = kernel(t, runtime);
       const pid = (await k.ok("process.pid")).result;
       await k.ok("%%sql\ncreate table ran(i int)");
+      // It stops by itself: terminating can end the runtime (#647).
+      const sent = t.mock.method(CdpSession.prototype, "send");
       const id = k.send(
         "%%sql\ninsert into ran values (1);\nselect count(*) from range(1000000) a, range(1000000) b where a.range + b.range = 7;\ninsert into ran values (2)",
       );
@@ -328,6 +395,7 @@ for (const [runtime, installed] of [["node", true], ["deno", hasDeno], ["bun", h
       await k.interrupt();
       const stopped = await k.wait(id);
       assert.equal(stopped.ename, "Interrupted");
+      assert.deepEqual(sent.mock.calls.filter((c) => c.arguments[0] === "Runtime.terminateExecution"), []);
       assert.match((await k.ok("%%sql\nselect sum(i) as s from ran")).result ?? "", /0 \| 1/);
       assert.equal((await k.ok("process.pid")).result, pid);
     });
@@ -343,7 +411,7 @@ test("on workerd a %%sql cell fails with the reason ganymede.sql gives", { skip:
   assert.match(failed.evalue ?? "", /workerd has no DuckDB/);
 });
 
-test("editor features treat a %%sql cell as they do a %%bash one", { timeout: 60_000 }, async (t) => {
+test("editor features treat a %%sql cell as they do a %%bash one", { skip: noRegistry, timeout: 60_000 }, async (t) => {
   const types = new LanguageService(
     { notebookDir: process.cwd(), npmCache: null, deno: null, denoTypes: false, typeFiles: [], typePackages: [] },
     { budgetMs: 30_000 },
@@ -359,7 +427,9 @@ test("editor features treat a %%sql cell as they do a %%bash one", { timeout: 60
   const code = "%%sql\nbig.";
   assert.deepEqual((await k.ask("complete_request", { code, cursor_pos: code.length }, "complete_reply")).matches, []);
   assert.equal((await k.ask("inspect_request", { code: "%%sql\nbig", cursor_pos: 9 }, "inspect_reply")).found, false);
-  const typed = await k.ask("complete_request", { code: "big.", cursor_pos: 4 }, "complete_reply");
+  // The runtime has no `ghost`, so only the language service, from --out, knows its type.
+  assert.equal((await k.run("%%sql --out ghost\nselect * from nope")).status, "error");
+  const typed = await k.ask("complete_request", { code: "ghost.", cursor_pos: 6 }, "complete_reply");
   assert.ok((typed.matches as string[]).includes("columns"), JSON.stringify(typed.matches));
 
   const comm = async (target: string, data: Record<string, unknown>) => {
