@@ -3,8 +3,9 @@
 // with executed cells, gives each request a time budget, after which the
 // kernel answers from the runtime alone (an inspection waits longer while the
 // worker loads), and ends the worker after a while without requests, which
-// gives its memory back (about 150 MB). A Node worker thread (src/language-service.ts) and a page's Web Worker
-// (src/browser/mod.ts) both run it. No Node imports.
+// gives its memory back (about 150 MB). A Node worker thread
+// (src/language-service.ts) and a page's Web Worker (src/browser/mod.ts) both
+// run it. No Node imports.
 
 import type { CellDiagnostic, CellSpan, CompletionResult, RenameResult, SignatureHelp } from "./notebook-types-core.ts";
 
@@ -23,7 +24,8 @@ export type Result = CompletionResult | CellDiagnostic[] | SignatureHelp | CellS
 type Query = WorkerRequest extends infer R ? R extends { id: number } ? Omit<R, "id"> : never : never;
 
 export type WorkerResponse =
-  | { id: number; result: Result }
+  /** `loading`: a type package wasn't in yet, so a later answer may say more (#654). */
+  | { id: number; result: Result; loading?: true }
   | { id: number; error: string }
   /** TypeScript couldn't be loaded or installed (#513): the worker is of no use. */
   | { unavailable: string }
@@ -74,8 +76,11 @@ export class LanguageClient {
   readonly #pending = new Map<number, (response: WorkerResponse | null) => void>();
   #worker: WorkerHandle | null = null;
   #startedAt = 0;
-  /** The worker has answered with something, so TypeScript is loaded and has a program. */
-  #warm = false;
+  /**
+   * The worker that has answered with something, its type packages in: it
+   * has TypeScript and a program.
+   */
+  #warm: WorkerHandle | null = null;
   #nextId = 1;
   #idle: ReturnType<typeof setTimeout> | null = null;
   /** The worker couldn't start: don't keep trying. */
@@ -159,7 +164,7 @@ export class LanguageClient {
     const id = this.#nextId++;
     // Counted from the worker's start, so inspections in a row don't each
     // wait that long for one that is still installing TypeScript.
-    const wait = type === "quickInfo" && !this.#warm
+    const wait = type === "quickInfo" && this.#warm !== worker
       ? Math.max(this.#budgetMs, this.#startedAt + this.#loadingMs - Date.now())
       : this.#budgetMs;
     return new Promise((resolve) => {
@@ -213,9 +218,9 @@ export class LanguageClient {
         if (this.#worker === worker) this.close();
         return;
       }
-      // A late answer counts too. A null one doesn't: a worker that is still
-      // loading answers null at once (src/language-server.ts).
-      if (this.#worker === worker && (!("result" in response) || response.result !== null)) this.#warm = true;
+      // A late answer counts too. A null one doesn't, nor one from before the
+      // type packages were in (src/language-server.ts).
+      if ("result" in response && response.result !== null && !response.loading) this.#warm = worker;
       this.#pending.get(response.id)?.(response);
     });
     worker.onError((err) => {
@@ -230,7 +235,6 @@ export class LanguageClient {
     for (const code of this.#cells) worker.postMessage({ type: "cell", code } satisfies WorkerRequest);
     this.#worker = worker;
     this.#startedAt = startedAt;
-    this.#warm = false;
     return worker;
   }
 }

@@ -6,7 +6,8 @@
 //
 // TypeScript itself is located, or installed into the npm cache, when the
 // worker starts (#513, src/typescript-package.ts). Until it's loaded,
-// requests get a null result, so the kernel answers from the runtime.
+// requests get a null result, so the kernel answers from the runtime;
+// inspections are held until then (#654, src/language-server.ts).
 
 import { parentPort, workerData } from "node:worker_threads";
 import { readFileSync } from "node:fs";
@@ -85,9 +86,11 @@ async function start(): Promise<void> {
     if (declarations !== null) service.addVirtualTypeFile("__cdpk_deno__.d.ts", declarations);
     else process.stderr.write("[cdp-kernel] no Deno types for completion: `deno types` failed\n");
   }
+  // Before the server starts, so that a package the project has is in for
+  // the inspections it held.
+  for (const pkg of options.typePackages) void addTypePackage(service, pkg);
   server.start(service);
   parentPort?.postMessage({ loaded: ts.version } satisfies WorkerResponse);
-  for (const pkg of options.typePackages) void addTypePackage(service, pkg);
 }
 
 void start();

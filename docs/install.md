@@ -318,7 +318,9 @@ through Deno's own npm support instead, into Deno's cache, so it doesn't
 need npm.
 
 Offline, with neither available, completion shows runtime values only and
-the server log has one line saying why. The [container image](#in-a-container)
+the server log has one line saying why. The first Shift-Tab can then take
+up to 5 seconds, as the kernel waits to learn that the install failed. The
+[container image](#in-a-container)
 comes with TypeScript in its cache. To have typed completion offline,
 add TypeScript to the notebook project while online
 (`npm install --save-dev typescript@6`), or open a notebook and press Tab

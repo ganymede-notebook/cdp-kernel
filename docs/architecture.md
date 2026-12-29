@@ -174,8 +174,8 @@ Each request gets 500 ms, since JupyterLab gives a kernel's completions a
 second; past that the kernel answers from the runtime alone, so a slow
 first load never delays Tab. An inspection is the exception: a tooltip
 without the declared type looks complete, so until the worker has answered
-with something, it waits up to 5 s from the worker's start
-(`src/language-client.ts`). The design and its measurements, including why
+with something, its type packages in, it waits up to 5 s from the worker's
+start (`src/language-client.ts`). The design and its measurements, including why
 TypeScript 6 in process rather than TypeScript 7's LSP server, are in
 [`probes/ts-language-service.md`](https://github.com/ganymede-notebook/cdp-kernel/blob/main/probes/ts-language-service.md).
 

@@ -292,6 +292,28 @@ test("a late answer warms the worker; a null one, as while loading, doesn't (#65
   assert.equal(await state(next), null);
 });
 
+test("an answer from before the type packages were in, an error and a closed worker's answer don't warm (#654)", async (t) => {
+  const { client, workers, state, answer, tick } = fakeClient(t);
+  const last = () => workers.at(-1)!.asked.at(-1)!.id;
+  const early = client.quickInfo("a", 1);
+  workers[0].answer({ id: last(), result: "const a: 1", loading: true });
+  assert.equal(await state(early), "const a: 1");
+  const failed = client.quickInfo("a", 1);
+  workers[0].answer({ id: last(), error: "boom" });
+  assert.equal(await state(failed), null);
+  const afterBoth = client.quickInfo("a", 1);
+  tick(600);
+  assert.equal(await state(afterBoth), "waiting");
+  client.close();
+  const cold = client.quickInfo("a", 1);
+  assert.equal(workers.length, 2);
+  answer("late, from the closed worker", 0);
+  const next = client.quickInfo("a", 1);
+  tick(600);
+  assert.equal(await state(cold), "waiting");
+  assert.equal(await state(next), "waiting");
+});
+
 test("requests other than inspections are cut at the budget on a loading worker (#654)", async (t) => {
   const { client, state, tick } = fakeClient(t);
   const requests = [
@@ -315,7 +337,9 @@ test("the longer wait counts from the worker's start (#654)", async (t) => {
   assert.equal(await state(second), null);
   // Past it, an inspection has the budget like any request.
   const third = client.quickInfo("a", 1);
-  tick(500);
+  tick(499);
+  assert.equal(await state(third), "waiting");
+  tick(1);
   assert.equal(await state(third), null);
 });
 
@@ -351,8 +375,26 @@ test("the server holds inspections until TypeScript has loaded, and answers the 
   server.handle({ type: "complete", id: 2, code: "a", cursor: 1 });
   assert.deepEqual(posted, [{ id: 2, result: null }]);
   server.start({ addCell() {}, quickInfo: () => "const a: 1" } as unknown as NotebookTypesCore);
-  await Promise.resolve();
   assert.deepEqual(posted.slice(1), [{ id: 1, result: "const a: 1" }]);
+});
+
+test("the server holds an inspection with nothing to say until the type packages are in (#654)", () => {
+  for (const failed of [false, true]) {
+    const posted: WorkerResponse[] = [];
+    const server = new LanguageServer((response) => posted.push(response), 1);
+    /** Set once the package is in; `process.cwd` needs it, `ganymede` doesn't. */
+    let cwd: string | null = null;
+    const quickInfo = (code: string) => (code === "ganymede" ? "const ganymede" : cwd);
+    // One before TypeScript loaded, two after it, all before the package.
+    server.handle({ type: "quickInfo", id: 1, code: "process.cwd", cursor: 11 });
+    server.start({ addCell() {}, quickInfo } as unknown as NotebookTypesCore);
+    server.handle({ type: "quickInfo", id: 2, code: "process.cwd", cursor: 11 });
+    server.handle({ type: "quickInfo", id: 3, code: "ganymede", cursor: 8 });
+    assert.deepEqual(posted, [{ id: 3, result: "const ganymede", loading: true }]);
+    if (!failed) cwd = "cwd(): string";
+    server.typePackageDone(failed);
+    assert.deepEqual(posted.slice(1), [{ id: 1, result: cwd }, { id: 2, result: cwd }]);
+  }
 });
 
 test("the first inspection in a new kernel has the declared type and documentation (#654)", async () => {

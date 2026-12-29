@@ -42,8 +42,8 @@ const TS_LIB = join(ROOT, "node_modules/typescript/lib");
 // The page's query string sets what the test varies: `plain` starts the
 // kernel without the `typescript` option; `hang` makes the language
 // Worker one that never answers; `nort` leaves out `runtimeTypes`;
-// `budget`, `tsbase`, `module`, `libs` and `rt` set the option of those
-// names (tsbase is a path on this origin).
+// `budget`, `loading`, `tsbase`, `module`, `libs` and `rt` set the option
+// of those names (tsbase is a path on this origin).
 const PAGE = `<!doctype html><script type="module">
 import { startBrowserKernel } from "./kernel.js";
 const q = new URLSearchParams(location.search);
@@ -63,6 +63,7 @@ const typescript = q.has("plain") ? undefined : {
   libs: q.get("libs") ?? "./ts/lib/",
   ...(q.has("nort") ? {} : { runtimeTypes: q.get("rt") ?? "./runtime/" }),
   budgetMs: q.has("budget") ? Number(q.get("budget")) : 20000,
+  ...(q.has("loading") ? { loadingMs: Number(q.get("loading")) } : {}),
   ...(q.has("tsbase") ? { base: location.origin + q.get("tsbase") } : {}),
 };
 const kernel = startBrowserKernel({
@@ -325,6 +326,14 @@ test("the first tooltip in a new page waits for TypeScript to load (#654)", { sk
   assert.match(String((tip.data as Record<string, string>)["text/plain"]), /\(property\)|\(method\)/);
 });
 
+test("the first tooltip in a new page has an imported package's types (#654)", { skip }, async (t) => {
+  // Asked before TypeScript loaded, so held: it must still fetch the types.
+  const { request } = await open(t, "?cdn=/cdn/");
+  const code = 'import { makePair } from "npm:esm-pkg@1";\nmakePair';
+  const tip = of(await request("shell", "inspect_request", { code, cursor_pos: code.length, detail_level: 0 }), "inspect_reply")[0];
+  assert.match(String((tip.data as Record<string, string>)["text/plain"]), /makePair\(first: string\): .*Pair/);
+});
+
 test("type errors from the diagnostics comm; Worker globals and unfetched packages are not errors", { skip }, async (t) => {
   const { execute, ask } = await open(t);
   await execute("const n: number = 1;");
@@ -453,6 +462,18 @@ test("budgetMs bounds how long a request waits for the Worker", { skip }, async 
   assert.deepEqual(reply.metadata, {});
   // The default is 500 ms.
   assert.ok(took < 400, `took ${took} ms`);
+});
+
+test("loadingMs bounds how long the first tooltip waits for the Worker", { skip }, async (t) => {
+  // A Worker that never answers: an inspection waits past the budget.
+  const { request, execute } = await open(t, "?hang&budget=50&loading=300");
+  await execute(U);
+  const started = Date.now();
+  const reply = of(await request("shell", "inspect_request", { code: "u", cursor_pos: 1, detail_level: 0 }), "inspect_reply")[0];
+  const took = Date.now() - started;
+  assert.equal(reply.status, "ok");
+  // The default is 5 s.
+  assert.ok(took >= 300 && took < 3_000, `took ${took} ms`);
 });
 
 test("typescript.base resolves the option's URLs", { skip }, async (t) => {

@@ -2,9 +2,10 @@
 // (src/language-client.ts), the same in a Node worker thread
 // (src/language-service-worker.ts) and a page's Web Worker
 // (src/browser/language-worker.ts, #524): holds the cells that arrive
-// before TypeScript has loaded, answers null until it has (inspections are
-// held until then, #654), and answers the requests that need the target's
-// type packages with null until they are in. No Node imports.
+// before TypeScript has loaded, answers null until it has, and answers the
+// requests that need the target's type packages with null until they are in.
+// Inspections are held rather than answered null while either is loading
+// (#654). No Node imports.
 
 import type { NotebookTypesCore } from "./notebook-types-core.ts";
 import type { Result, WorkerRequest, WorkerResponse } from "./language-client.ts";
@@ -15,8 +16,9 @@ export class LanguageServer {
   #types: NotebookTypesCore | null = null;
   /** Cells that ran before TypeScript loaded, replayed to it. */
   #cells: string[] = [];
-  /** Inspections that arrived before TypeScript loaded. */
+  /** Inspections waiting for TypeScript or a type package, to be asked again. */
   #held: WorkerRequest[] = [];
+  readonly #again: (request: WorkerRequest) => void;
   /**
    * Type packages still loading, or failed: diagnostics wait for them, as
    * without them a target's globals are errors (#514).
@@ -24,9 +26,15 @@ export class LanguageServer {
   #typePackagesPending: number;
   #typePackagesFailed = false;
 
-  constructor(post: (response: WorkerResponse) => void, typePackages = 0) {
+  /** `again` takes a held inspection back the way its caller takes a new request. */
+  constructor(
+    post: (response: WorkerResponse) => void,
+    typePackages = 0,
+    again: (request: WorkerRequest) => void = (request) => this.handle(request),
+  ) {
     this.#post = post;
     this.#typePackagesPending = typePackages;
+    this.#again = again;
   }
 
   /** TypeScript has loaded: the service takes over, after the cells that ran so far. */
@@ -34,16 +42,20 @@ export class LanguageServer {
     for (const code of this.#cells) types.addCell(code);
     this.#cells = [];
     this.#types = types;
-    // After the caller's own setup, such as adding the type packages.
-    const held = this.#held;
-    this.#held = [];
-    queueMicrotask(() => held.forEach((request) => this.handle(request)));
+    this.#release();
   }
 
   /** One of the type packages given to the constructor is in, or failed. */
   typePackageDone(failed: boolean): void {
     if (failed) this.#typePackagesFailed = true;
     this.#typePackagesPending--;
+    if (this.#typePackagesPending === 0) this.#release();
+  }
+
+  #release(): void {
+    const held = this.#held;
+    this.#held = [];
+    for (const request of held) this.#again(request);
   }
 
   handle(request: WorkerRequest): void {
@@ -64,14 +76,18 @@ export class LanguageServer {
       case "definition":
       case "rename":
         if (types === null) {
-          // The client waits longer for an inspection than for the rest (#654),
-          // which answers it nothing while TypeScript is fetched or installed.
+          // The client waits longer for an inspection than for the rest, so it
+          // is held, not answered null, until TypeScript has loaded (#654).
           if (request.type === "quickInfo") this.#held.push(request);
           else this.#post({ id: request.id, result: null });
           return;
         }
         try {
-          this.#post({ id: request.id, result: this.#answer(types, request) });
+          const result = this.#answer(types, request);
+          // Nothing to say may only mean a type package isn't in yet (#654).
+          if (result === null && request.type === "quickInfo" && this.#typePackagesPending > 0) this.#held.push(request);
+          else if (this.#typePackagesPending > 0) this.#post({ id: request.id, result, loading: true });
+          else this.#post({ id: request.id, result });
         } catch (err) {
           this.#post({ id: request.id, error: err instanceof Error ? err.stack ?? err.message : String(err) });
         }

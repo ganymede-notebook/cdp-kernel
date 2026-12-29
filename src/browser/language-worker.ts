@@ -37,7 +37,9 @@ const LIB_DIR = "/lib";
 const RUNTIME_DIR = "/runtime";
 
 const post = (response: WorkerResponse) => (self as unknown as { postMessage(message: unknown): void }).postMessage(response);
-const server = new LanguageServer(post);
+// A held inspection goes through the queue again, so that it gets the
+// package types its imports need. No type packages of the target's here.
+const server = new LanguageServer(post, 0, enqueue);
 let loader: PackageTypesLoader | null = null;
 let messageQueue: Promise<void> = Promise.resolve();
 
@@ -169,11 +171,15 @@ async function handleRequest(data: WorkerRequest): Promise<void> {
   server.handle(data);
 }
 
+function enqueue(request: WorkerRequest): void {
+  messageQueue = messageQueue.then(() => handleRequest(request)).catch(() => {});
+}
+
 self.addEventListener("message", (event) => {
   const data = (event as MessageEvent).data as WorkerRequest | LanguageInit;
   if (data.type === "init") {
     startOrGiveUp(data);
     return;
   }
-  messageQueue = messageQueue.then(() => handleRequest(data)).catch(() => {});
+  enqueue(data);
 });
