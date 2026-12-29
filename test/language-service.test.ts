@@ -12,6 +12,7 @@ import { LanguageClient, type WorkerHandle, type WorkerRequest, type WorkerRespo
 import { LanguageServer } from "../src/language-server.ts";
 import { LanguageService, workerEntry, type WorkerOptions } from "../src/language-service.ts";
 import { Target } from "../src/target.ts";
+import type { KernelTarget } from "../src/target-api.ts";
 import type { NotebookTypesCore } from "../src/notebook-types-core.ts";
 import { TYPESCRIPT_RANGE } from "../src/typescript-package.ts";
 import { FakeChannels } from "./fake-channels.ts";
@@ -387,13 +388,16 @@ test("unavailable settles a waiting inspection at once, and a new worker is cold
   assert.equal(await state(client.quickInfo("a", 1)), null);
 });
 
+/** A stand-in's quickInfoParts for an answer without JSDoc. */
+const parts = (text: string | null) => (text === null ? null : { display: text, text });
+
 test("the server holds inspections until TypeScript has loaded, and answers the rest null (#654)", async () => {
   const posted: WorkerResponse[] = [];
   const server = new LanguageServer((response) => posted.push(response));
   server.handle({ type: "quickInfo", id: 1, code: "a", cursor: 1 });
   server.handle({ type: "complete", id: 2, code: "a", cursor: 1 });
   assert.deepEqual(posted, [{ id: 2, result: null }]);
-  server.start({ addCell() {}, quickInfo: () => "const a: 1" } as unknown as NotebookTypesCore);
+  server.start({ addCell() {}, quickInfoParts: () => parts("const a: 1") } as unknown as NotebookTypesCore);
   assert.deepEqual(posted.slice(1), [{ id: 1, result: "const a: 1" }]);
 });
 
@@ -403,10 +407,10 @@ test("the server holds an inspection with nothing to say until the type packages
     const server = new LanguageServer((response) => posted.push(response), 1);
     /** Set once the package is in; `process.cwd` needs it, `ganymede` doesn't. */
     let cwd: string | null = null;
-    const quickInfo = (code: string) => (code === "ganymede" ? "const ganymede" : cwd);
+    const quickInfoParts = (code: string) => parts(code === "ganymede" ? "const ganymede" : cwd);
     // One before TypeScript loaded, two after it, all before the package.
     server.handle({ type: "quickInfo", id: 1, code: "process.cwd", cursor: 11 });
-    server.start({ addCell() {}, quickInfo } as unknown as NotebookTypesCore);
+    server.start({ addCell() {}, quickInfoParts } as unknown as NotebookTypesCore);
     server.handle({ type: "quickInfo", id: 2, code: "process.cwd", cursor: 11 });
     server.handle({ type: "quickInfo", id: 3, code: "ganymede", cursor: 8 });
     // The other requests aren't held.
@@ -429,7 +433,7 @@ test("the server holds an inspection that says any until every type package is i
   const server = new LanguageServer((response) => posted.push(response), 2);
   // `URL` is declared by the second package.
   let type = "const p: any";
-  server.start({ addCell() {}, quickInfo: () => type } as unknown as NotebookTypesCore);
+  server.start({ addCell() {}, quickInfoParts: () => parts(type) } as unknown as NotebookTypesCore);
   server.handle({ type: "quickInfo", id: 1, code: "p", cursor: 1 });
   server.typePackageDone(false);
   server.handle({ type: "quickInfo", id: 2, code: "p", cursor: 1 });
@@ -443,6 +447,97 @@ test("the server holds an inspection that says any until every type package is i
   type = "const q: any";
   server.handle({ type: "quickInfo", id: 3, code: "q", cursor: 1 });
   assert.deepEqual(posted.slice(released.length), [{ id: 3, result: "const q: any" }]);
+});
+
+test("the server holds an inspection whose signature says unknown, not one whose JSDoc says any (#654)", () => {
+  const posted: WorkerResponse[] = [];
+  const server = new LanguageServer((response) => posted.push(response), 1);
+  const concat = "(method) concat(): number[]";
+  const entries = "const e: [string, unknown][]";
+  const quickInfoParts = (code: string) =>
+    code === "e" ? parts(entries) : { display: concat, text: `${concat}\nWithout modifying any existing arrays.` };
+  server.start({ addCell() {}, quickInfoParts } as unknown as NotebookTypesCore);
+  server.handle({ type: "quickInfo", id: 1, code: "e", cursor: 1 });
+  server.handle({ type: "quickInfo", id: 2, code: "[1].concat", cursor: 10 });
+  assert.deepEqual(posted, [
+    { id: 1, provisional: entries },
+    { id: 2, result: `${concat}\nWithout modifying any existing arrays.`, loading: true },
+  ]);
+});
+
+test("a worker started after the idle close gets the full wait (#654)", async (t) => {
+  const { client, workers, state, answer, tick } = fakeClient(t);
+  const first = client.quickInfo("a", 1);
+  answer("const a: 1");
+  await first;
+  tick(10 * 60 * 1000);
+  const next = client.quickInfo("a", 1);
+  assert.equal(workers.length, 2);
+  tick(4_999);
+  assert.equal(await state(next), "waiting");
+  tick(1);
+  assert.equal(await state(next), null);
+});
+
+test("an inspection where there is no name waits the budget (#654)", async (t) => {
+  const { client, workers, state, tick } = fakeClient(t);
+  const none = [["", 0], ["  ", 1], ["42", 2], ["f(42", 3], ["a + ", 4]] as const;
+  const named = [["foo(", 4], ["é", 1], ["a", 0], ["x2", 2]] as const;
+  const short = none.map(([code, cursor]) => client.quickInfo(code, cursor));
+  const long = named.map(([code, cursor]) => client.quickInfo(code, cursor));
+  // The worker is asked all the same.
+  assert.equal(workers[0].asked.length, none.length + named.length);
+  tick(500);
+  for (const [i, request] of short.entries()) assert.equal(await state(request), null, JSON.stringify(none[i]));
+  for (const [i, request] of long.entries()) assert.equal(await state(request), "waiting", JSON.stringify(named[i]));
+});
+
+test("an interrupt ends the wait of inspections, not of other requests (#654)", async (t) => {
+  const { client, workers, state } = fakeClient(t);
+  const bare = client.quickInfo("a", 1);
+  const provisional = client.quickInfo("p", 1);
+  workers[0].answer({ id: workers[0].asked.at(-1)!.id, provisional: "const p: any" });
+  const completion = client.complete("a", 1);
+  client.interrupt();
+  assert.equal(await state(bare), null);
+  assert.equal(await state(provisional), "const p: any");
+  assert.equal(await state(completion), "waiting");
+});
+
+test("an interrupt request ends a waiting inspection (#654)", async () => {
+  let asked: () => void;
+  const waiting = new Promise<void>((resolve) => (asked = resolve));
+  // A worker that never answers, and a runtime that has nothing to add.
+  const types = new LanguageClient({
+    start: () => ({ postMessage: () => asked(), onMessage() {}, onError() {}, onExit() {}, terminate() {} }),
+    loadingMs: 120_000,
+  });
+  const channels = new FakeChannels();
+  const core = new KernelCore({
+    runtime: "test",
+    version: "0",
+    channels,
+    launchTarget: async () => ({ inspect: async () => null }) as unknown as KernelTarget,
+    types,
+    log: () => {},
+    exit: () => {},
+  });
+  core.run().catch(assert.fail);
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const inspect = channels.push("shell", "inspect_request", { code: "a", cursor_pos: 1, detail_level: 0 });
+    await waiting;
+    channels.push("control", "interrupt_request");
+    const reply = await Promise.race([
+      channels.replyOf("inspect_reply", inspect),
+      new Promise<null>((resolve) => (deadline = setTimeout(resolve, 30_000, null))),
+    ]);
+    assert.equal(reply?.content.found, false, "no reply long before the wait's end");
+  } finally {
+    clearTimeout(deadline);
+    core.stopping();
+    types.close();
+  }
 });
 
 test("a clock set back doesn't lengthen an inspection's wait (#654)", async (t) => {
@@ -531,9 +626,6 @@ test("the first inspection in a new kernel has the declared type and documentati
   try {
     const code = "ganymede.table";
     const inspect = channels.push("shell", "inspect_request", { code, cursor_pos: code.length, detail_level: 0 });
-    // An interrupt is answered while the inspection waits.
-    const interrupt = channels.push("control", "interrupt_request");
-    await channels.replyOf("interrupt_reply", interrupt);
     const reply = await channels.replyOf("inspect_reply", inspect);
     const text = (reply.content.data as Record<string, string>)["text/plain"];
     assert.match(text, /table\(value: unknown, options\?: TableOptions\): Displayable\nShow rows and columns as a table\./);

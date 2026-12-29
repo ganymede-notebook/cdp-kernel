@@ -59,6 +59,8 @@ export interface TypeService {
   addCell(code: string): void;
   complete(code: string, cursor: number): Promise<CompletionResult | null>;
   quickInfo(code: string, cursor: number): Promise<string | null>;
+  /** Stops inspections waiting for the service (#654). */
+  interrupt?(): void;
   /** Type and syntax errors in a cell being edited (#514); null when unknown. */
   diagnostics?(code: string): Promise<CellDiagnostic[] | null>;
   /** The signature of the call the cursor is in, checked against the cells that ran (#522); null when unknown. */
@@ -635,6 +637,8 @@ export class KernelCore {
    * order: what is queued behind it was sent after it, and must run.
    */
   async #interrupt(abortQueued: boolean): Promise<void> {
+    // An inspection that waits for the language service holds up the queue.
+    this.#types?.interrupt?.();
     // With no cell running there is no Interrupted error to make
     // stop_on_error abort what waits (a comm handler may be running, or
     // nothing). Abort the queued cells here instead, so an interrupt that

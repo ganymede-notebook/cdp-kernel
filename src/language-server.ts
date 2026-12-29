@@ -5,8 +5,8 @@
 // before TypeScript has loaded, answers null until it has, and answers the
 // requests that need the target's type packages with null until they are in.
 // Inspections are held rather than answered null while either is loading, and
-// so are ones that say `any` before the type packages are in, which the client
-// gets as provisional (#654). No Node imports.
+// so are ones whose signature says `any` or `unknown` before the type packages
+// are in, which the client gets as provisional (#654). No Node imports.
 
 import type { NotebookTypesCore } from "./notebook-types-core.ts";
 import type { Result, WorkerRequest, WorkerResponse } from "./language-client.ts";
@@ -84,11 +84,16 @@ export class LanguageServer {
           return;
         }
         try {
-          const result = this.#answer(types, request);
-          // Nothing to say, or an `any`, may only mean a type package isn't in
-          // yet (#654).
-          const unsure = result === null || /\bany\b/.test(String(result));
-          if (unsure && request.type === "quickInfo" && this.#typePackagesPending > 0) {
+          let result: Result;
+          // Nothing to say, or an `any` or `unknown` in the signature (not the
+          // JSDoc), may only mean a type package isn't in yet (#654).
+          let unsure = false;
+          if (request.type === "quickInfo") {
+            const info = types.quickInfoParts(request.code, request.cursor);
+            result = info?.text ?? null;
+            unsure = info === null || /\b(any|unknown)\b/.test(info.display);
+          } else result = this.#answer(types, request);
+          if (unsure && this.#typePackagesPending > 0) {
             this.#held.push(request);
             // It may also be the whole answer, such as `(x: any) => void`.
             if (result !== null) this.#post({ id: request.id, provisional: String(result) });
@@ -100,16 +105,14 @@ export class LanguageServer {
     }
   }
 
-  /** The answer to a request for a loaded service. */
-  #answer(types: NotebookTypesCore, request: Exclude<WorkerRequest, { type: "cell" | "reset" }>): Result {
+  /** The answer to a request for a loaded service, other than an inspection. */
+  #answer(types: NotebookTypesCore, request: Exclude<WorkerRequest, { type: "cell" | "reset" | "quickInfo" }>): Result {
     // Without the target's type packages, its globals would be errors and
     // unknown names, so these answer null until they are in (#514, #522).
     const typesReady = this.#typePackagesPending === 0 && !this.#typePackagesFailed;
     switch (request.type) {
       case "complete":
         return types.complete(request.code, request.cursor);
-      case "quickInfo":
-        return types.quickInfo(request.code, request.cursor);
       case "diagnostics":
         return typesReady ? types.diagnostics(request.code, request.budgetMs) : null;
       case "signature":

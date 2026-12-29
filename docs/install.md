@@ -319,7 +319,8 @@ need npm.
 
 Offline, with neither available, completion shows runtime values only and
 the server log has one line saying why. The first Shift-Tab can then take
-up to 5 seconds, as the kernel waits to learn that the install failed. The
+up to 5 seconds, as the kernel waits to learn that the install failed, and
+later ones up to half a second each until the install gives up. The
 [container image](#in-a-container)
 comes with TypeScript in its cache. To have typed completion offline,
 add TypeScript to the notebook project while online

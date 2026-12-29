@@ -12,7 +12,8 @@ import type { CellDiagnostic, CellSpan, CompletionResult, RenameResult, Signatur
 export type WorkerRequest =
   | { type: "cell"; code: string }
   | { type: "reset" }
-  | { type: "complete" | "quickInfo"; id: number; code: string; cursor: number }
+  | { type: "complete"; id: number; code: string; cursor: number }
+  | { type: "quickInfo"; id: number; code: string; cursor: number }
   | { type: "diagnostics"; id: number; code: string; budgetMs: number }
   | { type: "signature"; id: number; code: string; cursor: number; budgetMs: number }
   | { type: "definition"; id: number; cells: string[]; cell: number; cursor: number; budgetMs: number }
@@ -47,6 +48,18 @@ export const BUDGET_MS = 500;
 export const LOADING_MS = 5000;
 const IDLE_MS = 10 * 60 * 1000;
 
+/**
+ * Whether there is a name where NotebookTypesCore.quickInfo looks: the callee
+ * right after "name(", else the word the cursor is in, just after or before.
+ * A number isn't one.
+ */
+function atName(code: string, cursor: number): boolean {
+  const before = code.slice(0, cursor);
+  const word = /([$\p{ID_Continue}]+)\(\s*$/u.exec(before)?.[1] ??
+    /[$\p{ID_Continue}]*$/u.exec(before)![0] + /^[$\p{ID_Continue}]*/u.exec(code.slice(cursor))![0];
+  return word !== "" && !/^\d/.test(word);
+}
+
 /** A running worker, as the client uses it: Node's worker_threads Worker or a page's Web Worker. */
 export interface WorkerHandle {
   postMessage(message: unknown): void;
@@ -76,6 +89,8 @@ export class LanguageClient {
   /** Executed cells, replayed to a new worker. */
   readonly #cells: string[] = [];
   readonly #pending = new Map<number, (response: WorkerResponse | null) => void>();
+  /** The ids in #pending that are inspections. */
+  readonly #inspections = new Set<number>();
   #worker: WorkerHandle | null = null;
   #startedAt = 0;
   /**
@@ -123,8 +138,8 @@ export class LanguageClient {
 
   /**
    * Type, signature and JSDoc for the name at the cursor, or null. Unlike the
-   * other requests, it waits up to LOADING_MS from the start of a worker that
-   * isn't warm (#654).
+   * other requests, where there is a name it waits up to LOADING_MS from the
+   * start of a worker that isn't warm, unless interrupted (#654).
    */
   async quickInfo(code: string, cursor: number): Promise<string | null> {
     return (await this.#request({ type: "quickInfo", code, cursor })) as string | null;
@@ -159,6 +174,14 @@ export class LanguageClient {
     return (await this.#request({ type: "rename", cells, cell, cursor, newName, budgetMs: this.#budgetMs })) as RenameResult | null;
   }
 
+  /**
+   * Stops inspections waiting: each gets its provisional answer, or null. The
+   * kernel's other shell requests wait behind them (#654).
+   */
+  interrupt(): void {
+    for (const id of this.#inspections) this.#pending.get(id)!(null);
+  }
+
   #request(request: Query): Promise<Result> {
     const type = request.type;
     const worker = this.#ensureWorker();
@@ -169,7 +192,7 @@ export class LanguageClient {
     // answers one shell request at a time, so what is sent after a waiting
     // inspection, a Tab too, waits behind it. A clock set back doesn't
     // lengthen the wait.
-    const wait = type === "quickInfo" && this.#warm !== worker
+    const wait = request.type === "quickInfo" && this.#warm !== worker && atName(request.code, request.cursor)
       ? Math.max(this.#budgetMs, Math.min(this.#loadingMs, this.#startedAt + this.#loadingMs - Date.now()))
       : this.#budgetMs;
     return new Promise((resolve) => {
@@ -182,10 +205,12 @@ export class LanguageClient {
         }
         clearTimeout(timer);
         this.#pending.delete(id);
+        this.#inspections.delete(id);
         if (response !== null && "error" in response) this.#log(`${type} failed: ${response.error}`);
         resolve(response !== null && "result" in response ? response.result : provisional);
       };
       this.#pending.set(id, settle);
+      if (type === "quickInfo") this.#inspections.add(id);
       worker.postMessage({ ...request, id } satisfies WorkerRequest);
     });
   }
