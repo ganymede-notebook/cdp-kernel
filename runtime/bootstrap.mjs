@@ -10,7 +10,9 @@
 // Plain JavaScript on purpose: the same file must load unmodified in Node,
 // Deno and Bun.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { createContext, runInContext } from "node:vm";
 import { createJupyter, shellFailure } from "./display.mjs";
 import { quietRejections, ShellCellError, shellOffMessage } from "./shell-error.mjs";
 import { describeValue, inspectPath, resolvePath } from "./introspect.mjs";
@@ -171,6 +173,13 @@ const jupyter = createJupyter({
   send(msgType, content, metadata, buffers) {
     send({ kind: "iopub", msg_type: msgType, content, metadata, buffers: buffers.map(base64) });
   },
+  // Work that reads ganymede.signal is left to stop by itself (#656).
+  signalRead() {
+    const owner = ownerNow();
+    if (owner) owner.readsSignal = true;
+  },
+  // For kernel loops that run a cell's callback, and must outlive its interrupt.
+  detached: (fn) => runAs(undefined, fn),
   // Synchronous like Deno's op_jupyter_input: ask the host, then block on
   // stdin for its JSON-line reply.
   input(prompt, password) {
@@ -268,6 +277,57 @@ function hold(value) {
 // setImmediate only appends to a linked list.
 const yieldTask = () => new NativePromise((resolve) => nativeSetImmediate(resolve));
 
+// Which cell or comm handler a timer belongs to, so that an interrupt can stop
+// a loop that waits on one (#656). Only where the runtime keeps this in
+// AsyncContextFrame: otherwise AsyncLocalStorage turns on async hooks, which
+// are slow.
+const ownsWork = isDeno ||
+  (!isBun &&
+    (Number(process.versions.node.split(".")[0]) >= 24 ||
+      process.execArgv.includes("--experimental-async-context-frame")));
+const owners = ownsWork ? new AsyncLocalStorage() : null;
+/** The running work, `{ n, readsSignal }`, or undefined. */
+const ownerNow = () => owners?.getStore();
+const runAs = (owner, fn) => (owners ? owners.run(owner, fn) : fn());
+const newOwner = (n) => ({ n, readsSignal: false });
+
+// An interrupted cell's timers don't call back (#656): mostly the inspector
+// finds a loop that yields between two tasks, with nothing to terminate.
+/** Numbers of the work the interrupt under way is to stop. */
+let stopping = new Set();
+/**
+ * Work interrupts have stopped, each with the epoch its interrupt ended in.
+ * Only the timers it had set by then stay quiet: what it made, a server say,
+ * may call back for a later cell, which then runs in the stopped work's context.
+ */
+const stopped = new Map();
+let epoch = 0;
+/** Timeouts that fired while their work was only being stopped; it may yet end by itself. */
+let kept = [];
+
+/** Work that reads ganymede.signal stops by itself. */
+function isStopped(owner, at) {
+  return !owner.readsSignal && (stopping.has(owner.n) || at <= stopped.get(owner.n));
+}
+
+// A realm no cell can reach: V8 captures and formats a stack there with that
+// realm's Error, whatever a cell did to its own, such as freezing it or
+// setting stackTraceLimit to 0.
+const capture = ownsWork
+  ? runInContext(
+    "Error.prepareStackTrace = (_, frames) => frames; (below) => { const site = {}; Error.captureStackTrace(site, below); return site; }",
+    createContext(),
+  )
+  : undefined;
+
+/** Whether a cell's own code called `below`: its frames name no file. */
+function calledByCell(below) {
+  const frames = capture(below).stack;
+  // V8's own functions, such as the Promise constructor, have no line.
+  const caller = isArray(frames) ? frames.find((frame) => frame.getLineNumber() !== null) : undefined;
+  return caller !== undefined && !caller.getFileName();
+}
+
 // Interrupts on Node and Deno (#647); see Target.#stopRunning in src/target.ts.
 /** Cells and comm handlers up to this number that haven't begun must not. */
 let stoppedWork = 0;
@@ -277,7 +337,9 @@ let stoppedWork = 0;
  * from one finds no frames, so nothing would be terminated.
  */
 function begin(n) {
-  return n > stoppedWork;
+  if (n <= stoppedWork) return false;
+  owners?.enterWith(newOwner(n));
+  return true;
 }
 // Never settles. The host has stopped waiting for an interrupted cell.
 const never = () => new NativePromise(() => {});
@@ -340,9 +402,10 @@ function inMicrotasks(since) {
  * In the middle of send() the answer is "sending", and send() writes the held
  * marker at its end.
  */
-function interrupting(n, work, since, patience) {
+function interrupting(n, work, since, patience, unsettled) {
   // Never lower than before: interrupts run one after another.
   stoppedWork = work;
+  stopping = new Set(unsettled || []);
   if (sending) {
     heldAfterSend = n;
     return "sending";
@@ -457,7 +520,19 @@ globalThis.__cdpk = {
     sendingIsOver();
     jupyter.startCell();
   },
-  abortSignal: jupyter.abortSignal,
+  // `abandoned` numbers the work the interrupt stopped (#656): the timers it
+  // has set stay quiet. Work that ended by itself gets the timeouts kept back.
+  abortSignal(cellRunning, abandoned = []) {
+    for (const n of abandoned) stopped.set(n, epoch);
+    epoch++;
+    stopping = new Set();
+    // Not from inside this call, which a later interrupt couldn't reach.
+    for (const { owner, run } of kept) {
+      if (!stopped.has(owner.n)) nativeSetImmediate(run);
+    }
+    kept = [];
+    jupyter.abortSignal(cellRunning);
+  },
   // The debugger's rich variable viewer (#18), synchronously: it runs while
   // the target is paused. A value whose $display is async shows as text.
   richBundle(value) {
@@ -471,10 +546,10 @@ globalThis.__cdpk = {
   // run after one macrotask, like cells, so interrupt can reach them.
   async commDispatch(msgType, content, metadata, buffers64, ownSignal, work = Infinity) {
     await globalThis.__cdpk.tick();
-    if (!begin(work)) await never();
+    if (work <= stoppedWork) await never();
     sendingIsOver();
     const buffers = buffers64.map((b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0)));
-    return await jupyter.commDispatch(msgType, content, metadata, buffers, ownSignal);
+    return await runAs(newOwner(work), () => jupyter.commDispatch(msgType, content, metadata, buffers, ownSignal));
   },
   // The same, for a message the host wrote to stdin (Node and Deno). A
   // value passed as a CDP call argument is compiled as source, and V8's
@@ -511,29 +586,46 @@ globalThis.__cdpk = {
 };
 Object.defineProperty(globalThis, "__cdpk", { enumerable: false });
 
+// A cell's timers are wrapped. Those an interrupted cell had set don't call
+// back (#656), unless a library set them: later cells may share its state. And
 // Deno exits when an interrupt ends a timer's callback, and the notebook's
-// state goes with it; a microtask it can end safely (#647). So a cell's
+// state goes with it; a microtask it can end safely (#647). So on Deno a cell's
 // timers run their callbacks in one, right after the timer fires.
-if (isDeno) {
+if (isDeno || ownsWork) {
   for (const name of ["setTimeout", "setInterval", "setImmediate"]) {
     const native = globalThis[name];
     const { [name]: timer } = {
       [name](callback, ...args) {
         if (typeof callback !== "function") return apply(native, this, [callback, ...args]);
+        const owner = ownerNow();
+        const at = epoch;
+        // Now, not as it fires: refresh() fires a timeout again, and a call
+        // site kept for later would keep each link of a chain of timeouts.
+        const fromCell = owner !== undefined && calledByCell(timer);
         // An interrupt ends a callback before its `finally`. An interval
         // found still busy was ended so, and would be busy again.
         let busy = false;
         let id;
-        const later = function (...given) {
-          if (busy && name === "setInterval") return nativeClearInterval(id);
+        const run = (self, given) => {
+          if (!isDeno) return apply(callback, self, given);
           microtask(() => {
             busy = true;
             try {
-              apply(callback, this, given);
+              apply(callback, self, given);
             } finally {
               busy = false;
             }
           });
+        };
+        const later = function (...given) {
+          if (busy && name === "setInterval") return nativeClearInterval(id);
+          if (!fromCell || !isStopped(owner, at)) return run(this, given);
+          if (name === "setInterval") {
+            // One only being stopped fires again by itself.
+            if (stopped.has(owner.n)) nativeClearInterval(id);
+          } else if (!stopped.has(owner.n)) {
+            kept.push({ owner, id, run: () => run(this, given) });
+          }
         };
         return (id = apply(native, this, [later, ...args]));
       },
@@ -542,6 +634,19 @@ if (isDeno) {
     const { prototype: _, ...own } = Object.getOwnPropertyDescriptors(native);
     Object.defineProperties(timer, own);
     Object.defineProperty(globalThis, name, { value: timer, writable: true, enumerable: true, configurable: true });
+  }
+}
+// Clearing a timeout that has fired also takes it from those kept back.
+if (ownsWork) {
+  for (const name of ["clearTimeout", "clearInterval", "clearImmediate"]) {
+    const native = globalThis[name];
+    globalThis[name] = {
+      [name](id) {
+        // Node also takes a timeout's number.
+        if (kept.length > 0) kept = kept.filter((timeout) => timeout.id !== id && +timeout.id !== id);
+        return apply(native, this, [id]);
+      },
+    }[name];
   }
 }
 

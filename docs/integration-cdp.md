@@ -44,6 +44,12 @@ deno run --allow-all --node-modules-dir=none --no-lock \
 - **Node: the binary.** Under a Node host, the target is the same `node`
   as the host (`process.execPath`). Under a Deno host it is `node` on
   `PATH`.
+- **Node below 24: `--experimental-async-context-frame`.** With it
+  `AsyncLocalStorage` says which cell a timer belongs to without turning
+  async hooks on, so that an [interrupt](#interrupts) can stop a loop that
+  waits on one. Node 24 and later do this without the flag, and refuse it.
+  So the host adds it only when it launches its own `node` and that is
+  below 24.
 
 The child gets `FORCE_COLOR=1` (and no `NO_COLOR`), so `console.log` of an
 object is colored as in a terminal; Jupyter renders ANSI colors.
@@ -116,7 +122,8 @@ The two added lines solve problems with that call:
   `Runtime.evaluate`. Inside that dispatch the inspector reads no other
   message, so an interrupt would wait until a busy loop ended.
   `begin(n)` then keeps a cell that was [interrupted](#interrupts) before
-  its code began from running. `n` numbers the cells and comm handlers.
+  its code began from running, and notes that what follows belongs to the
+  cell. `n` numbers the cells and comm handlers.
 - **The trailing tick** lets the script settle with nothing queued ahead
   of the inspector's own callback. The inspector holds the result promise
   only weakly until that callback runs; a garbage collection in between
@@ -232,6 +239,28 @@ The host stops asking after 2 s. Unless it has stopped before, after those
 20 answers or because all that was to be stopped has ended, it then
 terminates, whatever the answer.
 
+A loop that yields, such as one that sleeps between steps, is mostly
+between two of them when asked, with nothing to terminate. So an
+interrupted cell's or comm handler's timers don't call back: those its
+code set with the global `setTimeout`, `setInterval` and `setImmediate`
+before the interrupt ended. Its loop then stays where it waits, and its
+intervals stop. This needs to know whose a timer is, which the target does
+on Deno, on Node 24 and later, and on an older Node launched with the flag
+[above](#launch).
+
+- A timer that a library or the kernel set still calls back, since later
+  cells may share what waits on it. So does one set after the interrupt,
+  say by a listener on a server the cell made. The function that
+  `ganymede.controls.interact` reruns isn't counted as the cell's.
+- Work that has read `ganymede.signal` keeps its timers, so that a
+  `while (!signal.aborted)` loop reaches the code after it.
+  `ganymede.sql`, `ganymede.sh`, shell cells and
+  [`ganymede.host()`](ganymede-api.md#other-notebooks-ganymede-host) calls
+  without a signal of their own read it too.
+- A cell or handler that ends by itself during an interrupt isn't stopped:
+  what it left running goes on, and a timeout of its that fired meanwhile
+  calls back when the interrupt ends.
+
 Interrupts run one after another. While any is in flight or waiting its
 turn, a new cell or comm handler waits to be sent, so that no termination
 can land in it; they then go in the order they came. Another `interrupt()`
@@ -249,13 +278,15 @@ before they return, so that an ended write can't leave the stream queuing
 every later one. On Deno, a cell's `setTimeout`, `setInterval` and
 `setImmediate` run their callbacks in a microtask, since Deno exits when a
 timer's callback is terminated. A terminated callback would leave its
-`setInterval` armed, so the interval is cleared when it next fires.
+`setInterval` armed, so the interval is cleared when it next fires. On Node
+the same timers are wrapped, for the above, and run their callbacks as
+usual.
 
 Some limits remain:
 
-- **Node with async hooks on** (`createHook`, or `AsyncLocalStorage` before
-  Node 24) aborts when a terminated callback leaves its async context on
-  Node's stack. On Node 22 the target empties that stack just before the
+- **Node with async hooks on** (`createHook`, or `AsyncLocalStorage` on a
+  Node below 24 launched without the flag [above](#launch)) aborts when a
+  terminated callback leaves its async context on Node's stack. On Node 22 the target empties that stack just before the
   termination, with `process.binding("async_wrap")`. Node 24 removed that
   way in, so there an interrupt after `createHook` ends the runtime. The
   kernel says that the state is gone, and starts a new one on the next
@@ -263,11 +294,19 @@ Some limits remain:
 - An `abort` listener on `ganymede.signal` that never returns runs inside
   the inspector's own call, which no later interrupt reaches. Restart the
   kernel.
-- A loop that yields to the event loop, such as one that sleeps or reads a
-  file between steps, can be missed: the host may find nothing running
-  between two steps, and the loop then runs on. The cell is reported
-  `Interrupted` all the same, and `ganymede.signal` aborts, as below, so a
-  loop that checks it stops.
+- A loop that waits on something the runtime settles itself, such as a
+  file, `fetch` or `node:timers/promises` (which is also what
+  `util.promisify(setTimeout)` calls), can be missed and run on. Nothing
+  runs between two of its steps, and holding what resumes it would also end
+  library work that later cells share. The cell is reported `Interrupted`
+  all the same, and `ganymede.signal` aborts, as below, so a loop that
+  checks it stops.
+- A promise that waits on a timer of the interrupted cell never settles. A
+  later cell that shares it, say one that a function from an earlier cell
+  cached, waits too.
+- Work that has read `ganymede.signal` runs on unless it heeds it.
+- A Node target below 24 launched without the flag, as under a Deno host,
+  can't tell whose a timer is, so a loop that waits on one can run on.
 - Deno can still exit for a timer imported from `node:timers`, or an
   `AbortSignal.timeout` listener. The runtime calls these itself, so they
   don't run in a microtask as the global timers' callbacks do, and Deno

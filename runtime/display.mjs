@@ -523,7 +523,7 @@ export function createJupyter(host) {
   const sql = createSql({
     importModule: cellImport("ganymede.sql"),
     mapped: (specifier) => globalThis.__cdpk?.mapped?.(specifier) ?? null,
-    signal: () => current.signal,
+    signal: () => signalNow(),
   });
 
   // ganymede.chart (#479): vega, vega-lite or linkedom, loaded on first use.
@@ -544,6 +544,11 @@ export function createJupyter(host) {
   let current = cell;
   /** Controllers of running comm handlers, with how many handlers use each. */
   const handlers = new Map();
+  /** ganymede.signal, telling the host it was read (#656). */
+  function signalNow() {
+    host.signalRead?.();
+    return current.signal;
+  }
   function startCell() {
     current = cell = new AbortController();
   }
@@ -557,7 +562,7 @@ export function createJupyter(host) {
   // ganymede.host() (#461): Ganymede's host API. Registers its comm target
   // now, so the comm the server opens at kernel start finds it. A call
   // without a signal watches the ganymede.signal of whatever started it.
-  const hostApi = createHost(comms.api, () => current.signal);
+  const hostApi = createHost(comms.api, signalNow);
 
   async function commDispatch(msgType, content, metadata, buffers, ownSignal = false) {
     // A handler during a cell shares the cell's signal, and is tracked
@@ -591,7 +596,7 @@ export function createJupyter(host) {
     sqlCell: (statements) => sql[RUN_CELL](statements),
     namespace: {
       get signal() {
-        return current.signal;
+        return signalNow();
       },
       broadcast,
       display,
@@ -621,7 +626,7 @@ export function createJupyter(host) {
       HostError,
       device: unavailableDevice,
       widget,
-      controls: createControls(widget, display),
+      controls: createControls(widget, display, host.detached),
     },
     broadcastResult,
     formatNow,

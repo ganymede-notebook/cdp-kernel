@@ -246,4 +246,6 @@ export interface Controls {
 export function createControls(
   widget: (options: { esm: string; css?: string; state?: WidgetState }) => Widget,
   display: (value: unknown, options?: { raw?: boolean; update?: boolean; display_id?: string }) => Promise<void>,
+  /** Runs interact's loop as no cell's work, so that an interrupt doesn't stop its timers (#656). */
+  detached?: <T>(fn: () => T) => T,
 ): Controls;

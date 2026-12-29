@@ -96,12 +96,19 @@ export function launchCommand(
         : ["run", "--allow-all", "--config", denoConfig, "--no-lock", ...inspect, bootstrap],
     };
   }
+  // Under a Deno host, process.execPath is deno; find node on PATH instead.
+  const thisNode = hostRuntime() === "node";
+  // Lets the runtime tell which cell a timer belongs to, to stop a cell that
+  // loops on one (#656). Node 24 does without and refuses the flag, so it goes
+  // only to the host's own node, whose version is known.
+  if (thisNode && executable === undefined && Number(process.versions.node.split(".")[0]) < 24) {
+    inspect.push("--experimental-async-context-frame");
+  }
   // An interrupt that ends a timer's callback leaves Node's record of async
   // contexts one entry too long. Node only checks that record to catch bugs
   // in add-ons, and exits when it is off (#647).
   const args = [...inspect, "--no-force-async-hooks-checks", bootstrap];
-  // Under a Deno host, process.execPath is deno; find node on PATH instead.
-  const node = hostRuntime() === "node" ? process.execPath : "node";
+  const node = thisNode ? process.execPath : "node";
   return { cmd: executable ?? node, args };
 }
 
@@ -422,8 +429,8 @@ export class Target implements KernelTarget {
   /** The question #stopRunning is asking, and what to do once the target is held for it. */
   #held: { n: number; reached: () => void } | null = null;
   #questions = 0;
-  /** Numbered cells and comm handlers whose call hasn't settled. */
-  #unsettled = 0;
+  /** The numbers of the cells and comm handlers whose call hasn't settled. */
+  readonly #unsettled = new Set<number>();
   #terminations = 0;
   /**
    * The termination the runtime hasn't yet shown to have outlived, or 0: an
@@ -860,7 +867,7 @@ export class Target implements KernelTarget {
     const interrupts = this.#interrupts;
     this.#cells++;
     const work = ++this.#work;
-    this.#unsettled++;
+    this.#unsettled.add(work);
     try {
       const evaluated = this.#evaluateRaw(numberCell(script, work));
       if (options.stopsItself) {
@@ -888,7 +895,7 @@ export class Target implements KernelTarget {
       throw err;
     } finally {
       this.#cells--;
-      this.#unsettled--;
+      this.#unsettled.delete(work);
       if (options.stopsItself) this.#stopping = null;
     }
   }
@@ -924,7 +931,7 @@ export class Target implements KernelTarget {
     const asked = {
       // Before abandoning the evaluate, which ends the count.
       cellRunning: this.#cells > 0,
-      had: this.#unsettled > 0,
+      had: this.#unsettled.size > 0,
       lastSent: this.#shell.lastSent,
     };
     // One after the other: two at once would take each other's answers.
@@ -947,8 +954,12 @@ export class Target implements KernelTarget {
       // Those a termination may have ended, or, without one, those sent
       // before the interrupt: not the calls since, such as to format the
       // result of a cell that ended by itself.
-      this.#shell.abandonPending((await this.#stopRunning(had)) ?? lastSent);
-      await this.#abortSignal(cellRunning);
+      const cut = await this.#stopRunning(had);
+      // Read first: abandoning their calls ends them. What ended by itself
+      // isn't stopped, and what it left behind runs on (#656).
+      const abandoned = [...this.#unsettled];
+      this.#shell.abandonPending(cut ?? lastSent);
+      await this.#abortSignal(cellRunning, abandoned);
     } catch (err) {
       // The runtime ended under the interrupt, which fails the cell's call.
       if (!(err instanceof CdpClosed)) throw err;
@@ -983,7 +994,7 @@ export class Target implements KernelTarget {
     const since = Date.now();
     // All that was to be stopped has ended by itself: what runs now is the
     // kernel's, or a callback left behind.
-    const over = () => had && this.#unsettled === 0;
+    const over = () => had && this.#unsettled.size === 0;
     let idle = 0;
     let cut: number | undefined;
     const terminate = () => {
@@ -1010,7 +1021,7 @@ export class Target implements KernelTarget {
       };
       const answer = await this.#control
         .send("Runtime.evaluate", {
-          expression: `${SHIM}.interrupting(${n}, ${this.#work}, ${since}, ${STOP_MS})`,
+          expression: `${SHIM}.interrupting(${n}, ${this.#work}, ${since}, ${STOP_MS}, [${[...this.#unsettled]}])`,
           contextId: this.#contextId,
           returnByValue: true,
         })
@@ -1077,11 +1088,12 @@ export class Target implements KernelTarget {
    * can then stop. A termination still pending would end the first call,
    * so it gets a second.
    */
-  async #abortSignal(cellRunning: boolean): Promise<void> {
+  async #abortSignal(cellRunning: boolean, abandoned: number[] = []): Promise<void> {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await this.callFunctionOn(`function (cell) { globalThis.${SHIM}.abortSignal(cell); return true; }`, [
-        { value: cellRunning },
-      ])
+      const res = await this.callFunctionOn(
+        `function (cell, abandoned) { globalThis.${SHIM}.abortSignal(cell, abandoned); return true; }`,
+        [{ value: cellRunning }, { value: abandoned }],
+      )
         .catch((): CdpParams => ({}));
       if ((res.result as RemoteObject | undefined)?.value === true) return;
     }
@@ -1168,7 +1180,7 @@ export class Target implements KernelTarget {
       ownSignal: this.#cells === 0,
       work,
     }));
-    this.#unsettled++;
+    this.#unsettled.add(work);
     this.#child.stdin.write(`comm ${record.length}\n`);
     this.#child.stdin.write(record);
     let res: CdpParams;
@@ -1178,7 +1190,7 @@ export class Target implements KernelTarget {
       if (err instanceof CdpAbandoned || this.#interrupts !== interrupts) throw new Interrupted("Comm handler interrupted");
       throw err;
     } finally {
-      this.#unsettled--;
+      this.#unsettled.delete(work);
     }
     const details = res.exceptionDetails as EvaluateResult["exceptionDetails"];
     if (details) {

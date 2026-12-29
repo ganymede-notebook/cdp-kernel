@@ -100,8 +100,9 @@
   lists what's there.
 - On Node and Deno, interrupting a cell can still end the runtime and lose
   state in a few cases, such as a busy callback of a `node:timers` timer on
-  Deno, or an enabled async hook on Node 24 and later. A loop that yields to
-  the event loop can run on after an interrupt.
+  Deno, or an enabled async hook on Node 24 and later. A loop that waits on
+  something other than a timer, such as a file or `fetch`, can run on after
+  an interrupt.
   [Interrupts](integration-cdp.md#interrupts) lists the cases.
 - On Bun:
   - Interrupting a busy cell restarts Bun and loses state. An awaiting cell
