@@ -974,9 +974,13 @@ accept it as is: `fetch(url, { signal: ganymede.signal })`,
 - A [comm handler](widgets.md#comms) that starts while no cell runs gets
   its own signal too, which an interrupt during it aborts. A handler that
   runs during a cell (on a kernel subshell) shares the cell's.
-- Read it once, when the work starts, and keep it. The kernel can't tell
-  which cell a timer callback or a later `await` belongs to, so reading
-  `ganymede.signal` there gets the signal of whatever started last.
+- Read it once, when the work starts, and keep it. `ganymede.signal` is the
+  signal of whatever started last, also when read from a timer callback or
+  after a later `await`.
+- On Node and Deno, an interrupt also stops the timers of a cell that
+  hasn't read the signal, so a loop that sleeps stops. A cell that has read
+  it, itself or through `ganymede.sql`, `ganymede.sh` or a host API call,
+  is left to stop by itself ([Interrupts](integration-cdp.md#interrupts)).
 - It behaves the same on every runtime. It matters most on Bun, workerd
   and the browser target, where an interrupted cell's pending work
   keeps running.

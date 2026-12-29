@@ -7,9 +7,16 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- An interrupt on Node or Deno now stops a cell or comm handler that loops
+  on a timer, such as one that sleeps between steps: the timers an
+  interrupted cell had set don't call back, so its `setInterval` stops too.
+  Work that has read `ganymede.signal` is left to stop by itself. A loop
+  that waits on a file or `fetch`, or that sleeps through a module's
+  function (your own or a library's), can still run on, and interrupting a
+  file loop on Deno can end the runtime
+  ([#656](https://github.com/ganymede-notebook/cdp-kernel/issues/656)).
 - An interrupt on Node or Deno no longer reports a busy cell stopped that
-  then runs (a loop that yields to the event loop can still be missed), or
-  leaves a cell printing in a loop without a reply. An interrupt
+  then runs, or leaves a cell printing in a loop without a reply. An interrupt
   is also much less likely to end the runtime. When it does, the kernel
   says that the state is gone. Interrupting a cell that prints in a loop
   can take up to about a second. A cell or comm handler sent while an

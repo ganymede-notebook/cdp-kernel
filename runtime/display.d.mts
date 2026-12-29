@@ -24,6 +24,10 @@ export const $display: unique symbol;
 export type MediaBundle = { [mediaType: string]: unknown };
 
 export interface DisplayHost {
+  /** Called on each read of ganymede.signal (#656). */
+  signalRead?: () => void;
+  /** Runs kernel work that calls a cell's callbacks as no cell's (#656). */
+  detached?: <T>(fn: () => T) => T;
   inspect: (value: unknown) => string;
   base64: (bytes: Uint8Array) => string;
   readFile: (path: string) => Uint8Array;

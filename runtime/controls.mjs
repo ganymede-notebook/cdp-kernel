@@ -439,8 +439,9 @@ function errorText(err) {
 /**
  * @param {Function} widget `ganymede.widget`
  * @param {(value: unknown, options?: object) => Promise<void>} display `ganymede.display`
+ * @param {<T>(fn: () => T) => T} [detached] runs interact's loop as no cell's work
  */
-export function createControls(widget, display) {
+export function createControls(widget, display, detached = (fn) => fn()) {
   const control = (name, state) => widget({ esm: VIEWS[name], css: CSS, state });
 
   async function interact(fn, controls) {
@@ -493,7 +494,9 @@ export function createControls(widget, display) {
         return current;
       }
       running = true;
-      current = (async () => {
+      // Not the cell's work: an interrupt that dropped the timers of `fn`
+      // would leave `running` set, and the control dead (#656).
+      current = detached(async () => {
         try {
           do {
             again = false;
@@ -508,7 +511,7 @@ export function createControls(widget, display) {
         } finally {
           running = false;
         }
-      })();
+      });
       return current;
     }
 
