@@ -112,7 +112,7 @@ the inspector:
 | Cells run by | `Runtime.evaluate` with `replMode` | Indirect `eval` of global code | `UnsafeEval` of global code |
 | Output | Pipes, messages as records on stdout, ordered by barrier markers | Pipes + fd 3, ordered by barrier markers | All on the session, already in order |
 | Imports resolved by | Node resolve hooks / Deno's loader | `bootstrap.mjs`, with `bun add` | The host, which bundles them with esbuild |
-| Interrupt | `Runtime.terminateExecution`; state kept | Ping, else kill and restart | Ping, else kill and restart |
+| Interrupt | `Runtime.terminateExecution`; state kept, with [exceptions](integration-cdp.md#interrupts) | Ping, else kill and restart | Ping, else kill and restart |
 | `prompt()` | Yes, over stdin | Yes, over stdin | Returns `null` |
 | Debugger | Yes | No | No |
 

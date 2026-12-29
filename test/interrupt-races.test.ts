@@ -52,11 +52,17 @@ for (const runtime of ["node", "deno"] as const) {
     const k = await launch(t, runtime);
     await k.value(`const { default: fs } = await import("node:fs");
       const fail = () => { throw new Error("replaced"); };
-      fs.writeSync = fail; Buffer.from = fail; Atomics.wait = fail; 0`);
+      fs.writeSync = fail; Buffer.from = fail; Atomics.wait = fail; process.nextTick = fail;
+      if (globalThis.Deno) Deno.stdout.writeSync = fail;
+      0`);
     k.output.stdout = "";
     await k.value(`console.log("still here"); 0`);
     await bounded(k.target.flush(), "flush");
     assert.match(k.output.stdout, /still here/);
+    if (runtime === "node") {
+      // On Deno, process.stdout is the runtime's own.
+      await k.value(`await new Promise((resolve) => process.stdout.write("called back", () => resolve(0)))`);
+    }
     const { reply } = await k.start(`console.log("in"); for (;;) console.log("tick");`, "in");
     await interrupt(k.target, reply, "the loop");
     await bounded(k.target.flush(), "flush after the interrupt");

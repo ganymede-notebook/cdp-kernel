@@ -203,7 +203,8 @@ with `Runtime.terminateExecution` on the control session, and rejects the
 pending `Runtime.evaluate` on the shell session. A terminated script never
 settles the promise the inspector is waiting for, so the host abandons the
 call and ignores any late reply. The session stays usable, and every
-earlier cell's state survives, whether the cell was busy or waiting.
+earlier cell's state survives, whether the cell was busy or waiting, apart
+from the limits at the end of this section.
 
 Terminated code runs no `finally`, the runtime's own included. Ended in the
 middle of its timers or its streams, the runtime can exit or stop writing.

@@ -24,7 +24,7 @@ page covers what differs.
 | `prompt()`, `confirm()` | yes | yes | no: return `null` / `false` |
 | `ganymede.image(path)` | yes | yes | no file system: pass bytes |
 | Interrupt a waiting cell | keeps state | keeps state | keeps state |
-| Interrupt a busy cell (`while (true) {}`) | keeps state | restarts, state lost | restarts, state lost |
+| Interrupt a busy cell (`while (true) {}`) | keeps state ([with exceptions](integration-cdp.md#interrupts)) | restarts, state lost | restarts, state lost |
 | Packages with native add-ons | yes | yes | no |
 | `const` and global names | as in a module | `globalThis` properties | `globalThis` properties |
 
@@ -34,7 +34,8 @@ page covers what differs.
 
 Node and Deno run cells the way `deno jupyter` does, so they behave the
 most like an ordinary module: top-level `const` stays constant, any final
-expression is the cell's result, and interrupt never loses state. They're
+expression is the cell's result, and an interrupt keeps state, apart from a
+[few cases that end the runtime](integration-cdp.md#interrupts). They're
 the only targets with JupyterLab's debugger.
 
 On Deno, `Deno.jupyter` is available alongside `jupyter`, and a
