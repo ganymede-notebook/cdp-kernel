@@ -19,3 +19,6 @@ export const shellOffMessage = (runtime) =>
 
 export const SHELL_UNAVAILABLE =
   "This kernel can't run shell commands: it can't start processes here. Use a kernel on a computer, such as a connected machine.";
+
+/** Rejections that are no error when nothing handles them (bootstrap.mjs). */
+export const quietRejections = new WeakSet();

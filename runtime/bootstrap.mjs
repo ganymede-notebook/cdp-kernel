@@ -12,7 +12,7 @@
 
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createJupyter, shellFailure } from "./display.mjs";
-import { ShellCellError, shellOffMessage } from "./shell-error.mjs";
+import { quietRejections, ShellCellError, shellOffMessage } from "./shell-error.mjs";
 import { describeValue, inspectPath, resolvePath } from "./introspect.mjs";
 import { configureVariableInspector, describeVariableForCdp, sliceVariableForCdp } from "./variables.mjs";
 
@@ -402,6 +402,7 @@ function stackOf(err) {
 
 // An error thrown later by a cell's timer or promise must not kill the kernel.
 function reportUncaught(kind, err) {
+  if (quietRejections.has(err)) return;
   writeErr(`${kind}: ${explainError(err instanceof Error ? (stackOf(err) || err.message) : inspect(err))}\n`);
 }
 if (isDeno) {

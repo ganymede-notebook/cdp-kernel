@@ -2,10 +2,11 @@
 // targets, what a session keeps between them, interrupts and background
 // processes, and what the kernel does with their text. Under bash 3.2, put
 // it first on PATH.
-import { type TestContext, test } from "node:test";
+import { suite, type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startBrowserKernel } from "../src/browser/mod.ts";
@@ -19,7 +20,7 @@ import { Target } from "../src/target.ts";
 import type { KernelTarget } from "../src/target-api.ts";
 import { loadTypeStripper } from "../src/transform.ts";
 import { createJupyter } from "../runtime/display.mjs";
-import { createShell, REAPER_SCRIPT } from "../runtime/shell.mjs";
+import { createShell, REAPER_SCRIPT, stepProcesses } from "../runtime/shell.mjs";
 import { hasBun } from "./bun.ts";
 import { FakeChannels } from "./fake-channels.ts";
 
@@ -283,7 +284,12 @@ test("a variable inherited by the kernel doesn't turn shell cells on", async (t)
 
 // --- on the targets --------------------------------------------------------------
 
-for (const [runtime, installed] of RUNTIMES) {
+// The runtimes side by side, each one's tests in turn.
+suite("on the targets", { concurrency: true }, () => {
+  for (const [runtime, installed] of RUNTIMES) suite(runtime, { concurrency: false }, () => onTarget(runtime, installed)).catch(assert.ifError);
+}).catch(assert.ifError);
+
+function onTarget(runtime: Runtime, installed: boolean) {
   const skip = !installed;
   const name = (what: string) => `${runtime}: ${what}`;
 
@@ -653,7 +659,7 @@ for (const [runtime, installed] of RUNTIMES) {
     const changed = await k.ok(`%%bash\n${show}`);
     assert.equal(changed.stdout, "y q fixed\ny\nq\n");
     assert.match(changed.stderr, /^ro is readonly in this shell session, so it keeps its value\.\n$/);
-    for (const code of ["ganymede.sh('', { env: { UID: '1' } })", "ganymede.sh('', { env: { 'a-b': '1' } })", "ganymede.sh(5)", "ganymede.sh(['ls'])"]) {
+    for (const code of ["ganymede.sh('', { env: { 'a-b': '1' } })", "ganymede.sh(5)", "ganymede.sh(['ls'])"]) {
       assert.equal((await k.run(`await ${code}`)).ename, "TypeError", code);
     }
   });
@@ -865,11 +871,14 @@ for (const [runtime, installed] of RUNTIMES) {
     assert.equal(after.stdout, "here\nodd\n ff 61 fe\n");
   });
 
-  test(name("cat is found on PATH when command -p can't"), { skip }, async (t) => {
+  test(name("cat is found on PATH, for later steps too"), { skip }, async (t) => {
     const k = kernel(t, runtime);
-    // A function of this name, from the environment, finds nothing.
-    await k.ok("process.env['BASH_FUNC_command%%'] = '() { return 1; }'");
-    assert.equal((await k.ok("%%bash\necho out")).stdout, "out\n");
+    await k.ok(`%%bash\nmkdir bin && printf '#!/bin/sh\\necho used >>${k.dir}/used\\nexec /bin/cat\\n' >bin/cat && chmod +x bin/cat`);
+    await k.ok(`process.env.PATH = ${JSON.stringify(join(k.dir, "bin"))} + ":" + process.env.PATH`);
+    assert.equal((await k.ok("%%bash\necho one")).stdout, "one\n");
+    assert.equal((await k.ok("%%bash\necho two")).stdout, "two\n");
+    // Two in each step.
+    assert.equal(readFileSync(join(k.dir, "used"), "utf8"), "used\n".repeat(4));
   });
 
   test(name("env replaces a nameref, and localvar_unset doesn't keep a local"), { skip }, async (t) => {
@@ -896,6 +905,58 @@ for (const [runtime, installed] of RUNTIMES) {
     }
     // Well before the second a background process that prints is given.
     assert.ok(Math.min(...times) < 900, String(times));
+  });
+
+  test(name("env and process.env leave the shell its own PWD, OLDPWD and bash's variables"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("%%bash\nmkdir sub && cd sub");
+    const show = 'echo "$PWD $OLDPWD $UID ${FOO-unset}"';
+    const uid = (await k.ok('%%bash\necho "$UID"')).stdout.trim();
+    const want = (foo: string) => `${k.dir}/sub ${k.dir} ${uid} ${foo}\n`;
+    const call = await k.ok(
+      `process.stdout.write((await ganymede.sh('${show}', { env: { ...process.env, FOO: "1", PWD: "/", OLDPWD: "/", UID: "1", __cdpk_s: "x" } })).stdout)`,
+    );
+    assert.deepEqual([call.stdout, call.stderr], [want("1"), ""]);
+    assert.equal((await k.ok(`%%bash\n${show}`)).stdout, want("unset"));
+    await k.ok("process.env.PWD = '/'; process.env.OLDPWD = '/'; process.env.UID = '1'");
+    const changed = await k.ok(`%%bash\n${show}`);
+    assert.deepEqual([changed.stdout, changed.stderr], [want("unset"), ""]);
+    assert.equal((await k.ok("%%bash\npwd")).stdout, `${k.dir}/sub\n`);
+  });
+
+  test(name("a process.env name bash can't take doesn't keep the script from running"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    // U+0100: its low byte, taken alone, is the NUL that ends a field.
+    await k.ok("process.env['\u0100'] = 'x'");
+    assert.equal((await k.ok("%%bash\necho ran")).stdout, "ran\n");
+    assert.equal((await k.ok("%%bash\necho again")).stdout, "again\n");
+  });
+
+  test(name("an unawaited step ended by a waiting cell is waited for, quietly"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    const pid = await targetPid(k);
+    const interruptWaiting = async () => {
+      const id = k.send("%%bash\ntouch ran");
+      await sleep(500);
+      await k.interrupt();
+      assert.equal((await k.wait(id)).ename, "Interrupted");
+    };
+    await k.ok(`ganymede.sh(\`bash -c 'trap "sleep 2; echo cleaned >cleaned; exit" INT; touch up; sleep 30'\`); void 0`);
+    await until(() => existsSync(join(k.dir, "up")), "the unawaited step");
+    await interruptWaiting();
+    assert.equal((await k.ok("%%bash\ncat cleaned")).stdout, "cleaned\n");
+
+    const tag = sleepTag();
+    await k.ok(`ganymede.sh(\`bash -c 'trap "" INT TERM; sleep ${tag}'\`); void 0`);
+    await until(() => sleeping(tag), "the stubborn one");
+    await interruptWaiting();
+    assert.equal(sleeping(tag), true, "only SIGINT so far");
+    await interruptWaiting();
+    await until(() => !sleeping(tag), "SIGKILL", 10_000);
+    assert.equal((await k.ok("%%bash\necho after")).stdout, "after\n");
+    assert.equal(existsSync(join(k.dir, "ran")), false);
+    assert.equal(await targetPid(k), pid);
+    assert.doesNotMatch(stderr(k), /Uncaught|Interrupted/);
   });
 }
 
@@ -930,6 +991,130 @@ test("the reaper is told of each group, and to forget it once empty", async (t) 
   assert.equal(told.includes(`-${pid}`), false);
   await until(() => told.includes(`-${pid}`), "the empty group to be forgotten");
   t.diagnostic(told.join(" "));
+});
+
+/** A session in this process, in a directory of its own. */
+function session(t: TestContext, signal: () => AbortSignal = () => new AbortController().signal) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "cdpk-shell-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return { dir, shell: createShell({ signal, reaper: () => {} }) };
+}
+
+test("input that is cut short or malformed is an error, not a success", async (t) => {
+  const { dir, shell } = session(t);
+  const from = Buffer.from.bind(Buffer) as (data: unknown, encoding?: unknown) => Buffer;
+  for (const [what, spoil] of [
+    ["cut short", (input: string) => input.slice(0, -"ok\0".length)],
+    ["a field too many", (input: string) => input.replace("\0touch ", "\0\0touch ")],
+  ] as const) {
+    for (const collect of [true, false]) {
+      t.mock.method(Buffer, "from", ((data: unknown, encoding: unknown) =>
+        from(typeof data === "string" && data.endsWith("\0ok\0") ? spoil(data) : data, encoding)) as typeof Buffer.from);
+      await assert.rejects(
+        shell.run(`touch ${dir}/ran`, { collect }),
+        { name: "ShellCellError", message: "The shell didn't get the whole script, so it didn't run." },
+        what,
+      );
+      t.mock.restoreAll();
+      assert.equal(existsSync(join(dir, "ran")), false, what);
+    }
+  }
+});
+
+test("a missing cat is said", async (t) => {
+  const { shell } = session(t);
+  const access = fs.accessSync;
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  t.mock.method(fs, "accessSync", (path: string, mode?: number) => {
+    if (path.endsWith("/cat")) throw new Error("not here");
+    access(path, mode);
+  });
+  syncBuiltinESMExports();
+  await assert.rejects(shell.run("echo"), { name: "ShellCellError", message: "cat isn't installed, or isn't on PATH, in /bin or in /usr/bin" });
+});
+
+test("a call interrupted while it waits its turn rejects at once", async (t) => {
+  let current = new AbortController();
+  const { shell } = session(t, () => current.signal);
+  let firstDone = false;
+  const first = shell.run("sleep 2").then(() => (firstDone = true));
+  current = new AbortController();
+  const second = shell.run(":");
+  current.abort(new Error("stop"));
+  await assert.rejects(second, /stop/);
+  assert.equal(firstDone, false);
+  await first;
+});
+
+test("an interrupt while a step is starting ends bash, and the script doesn't run", { timeout: 20_000 }, async (t) => {
+  const interrupt = new AbortController();
+  const { dir, shell } = session(t, () => interrupt.signal);
+  // Read once to check it, and again just before bash is spawned.
+  let reads = 0;
+  const value = {
+    toString() {
+      if (++reads === 2) interrupt.abort(new Error("stop"));
+      return "x";
+    },
+  };
+  await assert.rejects(shell.run(`touch ${dir}/ran`, { env: { T: value as unknown as string } }), /stop/);
+  await sleep(300);
+  assert.equal(existsSync(join(dir, "ran")), false);
+});
+
+test("two calls of one cell: an interrupt leaves the first its time to clean up", async (t) => {
+  const interrupt = new AbortController();
+  const { dir, shell } = session(t, () => interrupt.signal);
+  const first = shell.run(`bash -c 'trap "sleep 1; echo cleaned >${dir}/cleaned; exit" INT; touch ${dir}/up; sleep 30'`);
+  const second = shell.run(`touch ${dir}/ran`);
+  await until(() => existsSync(join(dir, "up")), "the first");
+  interrupt.abort(new Error("stop"));
+  await Promise.all([assert.rejects(first, /stop/), assert.rejects(second, /stop/)]);
+  await until(() => existsSync(join(dir, "cleaned")), "it to clean up", 5_000);
+  assert.equal(existsSync(join(dir, "ran")), false);
+});
+
+test("a finished step's state pipe is closed, though a background process holds it", async (t) => {
+  const { dir, shell } = session(t);
+  await shell.run(
+    `cd ${dir}; (trap '' PIPE; while [ ! -e go ]; do sleep 0.05; done; if echo x >&17; then echo open; else echo closed; fi >said) >/dev/null 2>&1 &`,
+  );
+  writeFileSync(join(dir, "go"), "");
+  const said = () => (existsSync(join(dir, "said")) ? readFileSync(join(dir, "said"), "utf8") : "");
+  await until(() => said().endsWith("\n"), "it to write");
+  assert.equal(said(), "closed\n");
+});
+
+test("a step's processes: those of its groups, and no number that has ended", () => {
+  const row = (pid: number, ppid: number, pgid: number, zombie = false) => ({ pid, ppid, pgid, sess: 0, zombie });
+  let rows: ReturnType<typeof row>[] = [];
+  const signalled: number[] = [];
+  const processes = stepProcesses(100, () => rows, (pgid: number, name: string | number) => {
+    if (name !== 0) signalled.push(pgid);
+    return rows.some((r) => r.pgid === pgid);
+  });
+  const signal = (table: typeof rows) => {
+    rows = table;
+    signalled.length = 0;
+    processes.signal("SIGINT");
+    return signalled.toSorted((a, b) => a - b);
+  };
+  processes.add([row(100, 1, 100), row(101, 100, 100), row(102, 101, 102)]);
+  // 103 is no descendant: it is in a group of the step's.
+  assert.deepEqual(signal([row(100, 1, 100), row(101, 100, 100), row(102, 101, 102), row(103, 1, 102), row(104, 103, 104)]), [100, 102, 104]);
+  // Zombies aren't running.
+  rows = [row(101, 1, 100, true)];
+  assert.equal(processes.alive(), false);
+  // Bash has ended; its group has a member, so the number is still its own.
+  assert.deepEqual(signal([row(101, 1, 100)]), [100]);
+  // 102 to 104 have ended, and their numbers are others' now.
+  assert.deepEqual(signal([row(101, 1, 100), row(102, 1, 500), row(200, 102, 200), row(300, 1, 102), row(104, 1, 104)]), [100]);
+  // Then the group empties, and bash's number too may be another's.
+  assert.deepEqual(signal([row(400, 1, 400)]), []);
+  assert.deepEqual(signal([row(100, 1, 100), row(105, 100, 100)]), []);
 });
 
 /** REAPER_SCRIPT over a file of `lines`, told at once that its parent is gone. */

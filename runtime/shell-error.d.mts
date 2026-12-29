@@ -7,3 +7,4 @@ export class ShellCellError extends Error {
 }
 export function shellOffMessage(runtime: string): string;
 export const SHELL_UNAVAILABLE: string;
+export const quietRejections: WeakSet<object>;

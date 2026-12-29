@@ -28,6 +28,18 @@ export interface Shell {
   ): Promise<Result>;
 }
 
+/** A step's processes; for tests. */
+export function stepProcesses(
+  root: number,
+  table?: () => { pid: number; ppid: number; pgid: number; sess: number; zombie: boolean }[],
+  kill?: (pgid: number, signal: NodeJS.Signals | 0) => boolean,
+): {
+  groups: Set<number>;
+  add(rows: { pid: number; ppid: number; pgid: number; sess: number; zombie: boolean }[]): void;
+  signal(name: NodeJS.Signals): boolean;
+  alive(): boolean;
+};
+
 /** Ends the steps' processes when its stdin closes. */
 export const REAPER_SCRIPT: string;
 

@@ -7,15 +7,15 @@
 
 // Deno loads this, which spawn needs, at the first spawn; stopped by an
 // interrupt halfway through that, it stays broken and takes the process down.
-// So it is loaded with this module, before any cell runs.
+// So it is loaded with this module, before any cell runs. No test proves it.
 import "node:net";
 import { Buffer } from "node:buffer";
 import { spawn, spawnSync } from "node:child_process";
 import { accessSync, appendFileSync, constants, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, resolve as absolute } from "node:path";
 import process from "node:process";
-import { ShellCellError } from "./shell-error.mjs";
+import { quietRejections, ShellCellError } from "./shell-error.mjs";
 
 // The descriptors a step's state goes out on and comes in on, above those
 // scripts use for their own redirections.
@@ -44,14 +44,18 @@ const KILL_MS = 2_000;
 const MAX_OUTPUT = 256 * 1024 * 1024;
 const TOO_MUCH_OUTPUT = "The output is over 256 MB. Send it to a file instead.";
 
+/** What the wrapper says on STATE_OUT when it didn't get all of its input. */
+const UNREAD = "unread\0";
+const NOT_RUN = "The shell didn't get the whole script, so it didn't run.";
+
 // Bash's stdout and stderr are pipes only through these `cat`s: Node and Bun
 // give a child sockets, which `>/dev/stderr` or `tee /dev/stderr` can't
 // open. The first bash starts them and becomes the step's bash, which
 // doesn't count them among its jobs, so `wait` doesn't wait for them. They
 // ignore SIGINT, so what a command prints as an interrupt has it clean up
-// arrives.
-const LAUNCH =
-  'c=$(command -pv cat) || c=cat; exec "$0" -c "$1" bash > >(trap "" INT; exec "$c") 2> >(trap "" INT; exec "$c" >&2)';
+// arrives. The arguments are bash, the wrapper and cat, found from here:
+// later steps have no PATH, and bash's default one may have no cat.
+const LAUNCH = 'exec "$0" -c "$1" bash > >(trap "" INT; exec "$2") 2> >(trap "" INT; exec "$2" >&2)';
 
 // Bash's own variables, 3.2 to 5.3, which aren't carried over, and ours.
 const BASH_OWN = [
@@ -132,19 +136,20 @@ const DUMP = [
 // each function, an empty field, the changes to the environment, the script
 // (so in no argument list: `ps` shows those, and Linux limits each to
 // 128 KB), and "ok". Nothing runs until all of it is in; cut short, as when
-// an interrupt stops the sender, bash just exits. The parts are eval'd at
-// the top level, each apart, so one that fails leaves the rest; functions
-// with extglob on, as they may need it.
-const readField = (name) => `IFS= builtin read -r -d '' ${name} <&${STATE_IN} || builtin exit 0`;
+// an interrupt stops the sender, bash says so on STATE_OUT and exits. The
+// parts are eval'd at the top level, each apart, so one that fails leaves the
+// rest; functions with extglob on, as they may need it.
+const readField = (name) => `IFS= builtin read -r -d '' ${name} <&${STATE_IN} || __cdpk_unread`;
 const WRAPPER = [
   DUMP,
+  `__cdpk_unread() { builtin printf 'unread\\0' >&${STATE_OUT}; builtin exit 1; }`,
   readField("__cdpk_v"),
   "__cdpk_f=()",
   `while ${readField("__cdpk_r")}; [ -n "$__cdpk_r" ]; do __cdpk_f+=("$__cdpk_r"); done`,
   readField("__cdpk_e"),
   readField("__cdpk_s"),
   readField("__cdpk_r"),
-  `[ "$__cdpk_r" = ok ] || builtin exit 0`,
+  `[ "$__cdpk_r" = ok ] || __cdpk_unread`,
   // And the two the process substitutions leave open for the cats' pipes,
   // which would keep those from ending for anything left in the background.
   `exec ${STATE_IN}<&- 62>&- 63>&-`,
@@ -203,8 +208,10 @@ command -p rm -rf "\${1%/*}"
 `;
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
-/** Bash refuses to set these. */
-const READONLY = new Set(["UID", "EUID", "PPID", "SHELLOPTS", "BASHOPTS", "BASH_VERSINFO"]);
+/** BASH_OWN's names, and OLDPWD, which is carried over but is the shell's to set. */
+const MANAGED = new Set([...BASH_OWN.split("|"), "OLDPWD"]);
+/** Neither `env` nor a change to process.env sets these. */
+const managed = (name) => MANAGED.has(name) || name.startsWith("__cdpk");
 
 const ignore = () => {};
 
@@ -283,16 +290,19 @@ function processTable() {
  * The processes of the step whose bash is `root`, a session leader: its
  * descendants, and on Linux its session (macOS gives no session here). They
  * are in bash's group or in one of their own (`timeout`, `set -m`). `add`
- * takes in what a process table shows; `groups` are theirs.
+ * takes in what a process table shows; `groups` are theirs. Exported, with
+ * the table and the signalling as arguments, for tests.
  */
-function stepProcesses(root) {
+export function stepProcesses(root, table = processTable, kill = killGroup) {
   const found = new Set([root]);
   const groups = new Set([root]);
+  // Set once nothing has bash's number, which may then be another's.
+  let gone = false;
   const grow = (rows) => {
     for (let more = true; more;) {
       more = false;
       for (const row of rows) {
-        if (found.has(row.pid) || !(row.sess === root || found.has(row.ppid) || (row.pgid !== root && groups.has(row.pgid)))) continue;
+        if (found.has(row.pid) || !((!gone && row.sess === root) || found.has(row.ppid) || (row.pgid !== root && groups.has(row.pgid)))) continue;
         found.add(row.pid);
         more = true;
       }
@@ -300,10 +310,16 @@ function stepProcesses(root) {
   };
   function add(rows) {
     if (rows.length === 0) return;
-    // A group none of them is in any more may be another's by now. Bash's
-    // own is not: nothing else takes its number while it has members.
+    // The number of one that has ended may be another process's by now.
+    const pids = new Set(rows.map((r) => r.pid));
+    for (const pid of found) {
+      if (!pids.has(pid)) found.delete(pid);
+    }
+    // So may a group none of them is in any more. Bash's own is not while
+    // it has members, though bash has ended.
+    gone ||= !rows.some((r) => r.pid === root || r.pgid === root || r.sess === root);
     for (const group of groups) {
-      if (group !== root && !rows.some((r) => r.pgid === group && found.has(r.pid))) groups.delete(group);
+      if (group === root ? gone : !rows.some((r) => r.pgid === group && found.has(r.pid))) groups.delete(group);
     }
     grow(rows);
     // Never this process's group: the step's are in a session of their own.
@@ -313,25 +329,27 @@ function stepProcesses(root) {
   }
   /** Signals the groups; false when none has anyone left. */
   function signal(name) {
-    add(processTable());
+    add(table());
     let any = false;
-    for (const group of groups) any = killGroup(group, name) || any;
+    for (const group of groups) any = kill(group, name) || any;
     return any;
   }
   /** Whether any of them is still running. */
   function alive() {
     // Asks the kernel first; a group of zombies answers too.
-    if (![...groups].some((group) => killGroup(group, 0))) return false;
-    const rows = processTable();
+    if (![...groups].some((group) => kill(group, 0))) return false;
+    const rows = table();
     add(rows);
     return rows.some((r) => groups.has(r.pgid) && !r.zombie);
   }
   return { groups, add, signal, alive };
 }
 
-function findBash() {
-  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-    const path = join(dir || ".", "bash");
+/** The first `name` that can be run, on PATH and then in `more`. */
+function findProgram(name, more = []) {
+  for (const dir of [...(process.env.PATH ?? "").split(delimiter), ...more]) {
+    // Absolute: a step is spawned in the session's directory.
+    const path = absolute(dir || ".", name);
     try {
       accessSync(path, constants.X_OK);
       if (statSync(path).isFile()) return path;
@@ -366,7 +384,7 @@ const quote = (value) => `'${String(value).replaceAll("'", `'\\''`)}'`;
 const bytes = (text) => Buffer.from(text, "utf8").toString("latin1");
 const text = (binary) => Buffer.from(binary, "latin1").toString("utf8");
 const declaration = (name, value) => `declare -x ${name}=${quote(bytes(value))}`;
-const settable = (name) => IDENTIFIER.test(name) && !READONLY.has(name);
+const settable = (name) => IDENTIFIER.test(name) && !managed(name);
 /** Whether a `declare -p` line says it has the attribute. */
 const has = (line, attribute) => new RegExp(`^declare -[A-Za-z]*${attribute}`).test(line ?? "");
 
@@ -419,6 +437,18 @@ export class ShellResult {
 
 const tick = (ms = TICK_MS) => new Promise((resolve) => setTimeout(resolve, ms));
 const exited = (child) => child.exitCode !== null || child.signalCode !== null;
+/** Its cell was interrupted, or a waiting one's interrupt ended it. */
+const isInterrupted = (step) => step.interrupt.aborted || step.ended === true;
+
+/** What an interrupted step rejects with. */
+function interruption(step) {
+  if (step.interrupt.aborted) return step.interrupt.reason;
+  // Ended by another cell's interrupt. Nothing may be awaiting it, which is
+  // no error to report.
+  const reason = new DOMException("Execution interrupted", "AbortError");
+  quietRejections.add(reason);
+  return reason;
+}
 
 /**
  * A shell session. `signal` gives the AbortSignal of what starts a step,
@@ -436,8 +466,11 @@ export function createShell({ signal, maxOutput = MAX_OUTPUT, reaper: tell = tel
   async function run(script, { show = false, env = {}, collect = true } = {}) {
     if (typeof script !== "string") throw new TypeError("ganymede.sh: the script must be a string");
     if (script.includes("\0")) throw new ShellCellError("The script has a NUL character, which bash can't take.");
+    const callEnv = {};
     for (const [name, value] of Object.entries(env)) {
-      if (!settable(name)) throw new TypeError(`ganymede.sh: ${JSON.stringify(name)} can't be set as an environment variable`);
+      if (!IDENTIFIER.test(name)) throw new TypeError(`ganymede.sh: ${JSON.stringify(name)} can't be set as an environment variable`);
+      if (managed(name)) continue;
+      callEnv[name] = value;
       if (value !== undefined && String(value).includes("\0")) {
         throw new ShellCellError(`env: the value of ${name} has a NUL character, which bash can't take.`);
       }
@@ -446,17 +479,17 @@ export function createShell({ signal, maxOutput = MAX_OUTPUT, reaper: tell = tel
     const interrupt = signal();
     if (interrupt.aborted) throw interrupt.reason;
     // Recorded, and listening, before anything is started. `beat` counts
-    // the looks this step's own code takes, a sign that it is still there.
+    // the looks this step takes at its output, a sign that it is still there.
     const step = { interrupt, beat: 0, sent: false, done: false };
-    const abort = () => interrupted(step);
+    const abort = () => onInterrupt(step);
     steps.push(step);
     interrupt.addEventListener("abort", abort, { once: true });
     try {
       await turn(step);
-      return await execute(step, script, shown, env, collect);
+      return await execute(step, script, shown, callEnv, collect);
     } finally {
       // An interrupted one stays, for the next to wait for its processes.
-      if (!interrupt.aborted) step.done = true;
+      if (!isInterrupted(step)) step.done = true;
       interrupt.removeEventListener("abort", abort);
     }
   }
@@ -479,8 +512,7 @@ export function createShell({ signal, maxOutput = MAX_OUTPUT, reaper: tell = tel
         steps.shift();
         continue;
       }
-      await tick(first.interrupt.aborted ? WAIT_MS : TICK_MS);
-      step.beat++;
+      await tick(isInterrupted(first) ? WAIT_MS : TICK_MS);
     }
   }
 
@@ -488,7 +520,7 @@ export function createShell({ signal, maxOutput = MAX_OUTPUT, reaper: tell = tel
   function isOver(step, dead) {
     if (step.done) return true;
     const { child } = step;
-    if (step.interrupt.aborted) {
+    if (isInterrupted(step)) {
       if (child === undefined) return true;
       end(step);
       return !step.processes.alive();
@@ -505,7 +537,7 @@ export function createShell({ signal, maxOutput = MAX_OUTPUT, reaper: tell = tel
    * step nothing awaits, so that no interrupt of its own is coming: that one
    * is interrupted, or, if it already was, its processes are ended.
    */
-  function interrupted(step) {
+  function onInterrupt(step) {
     if (step.done) return;
     if (step.child !== undefined) return end(step);
     for (const ahead of steps.slice(0, Math.max(0, steps.indexOf(step)))) {
@@ -542,7 +574,8 @@ export function createShell({ signal, maxOutput = MAX_OUTPUT, reaper: tell = tel
 
   /** The fields that put the session back (see WRAPPER), and the environment a step is spawned with. */
   function restore(env, callEnv, cwd) {
-    const changes = [`__cdpk_names=${quote([...(state?.vars.keys() ?? Object.keys(env))].join("\n"))}`];
+    const names = [...(state?.vars.keys() ?? Object.keys(env))].filter((name) => IDENTIFIER.test(name));
+    const changes = [`__cdpk_names=${quote(bytes(names.join("\n")))}`];
     const change = (name, value) => {
       const before = state?.vars.get(name);
       // Unset first: an array or integer variable would take only part of it.
@@ -580,7 +613,7 @@ export function createShell({ signal, maxOutput = MAX_OUTPUT, reaper: tell = tel
     /** What `name` was as the step started, before the call's env. */
     const earlier = (name) => {
       const line = state?.vars.get(name);
-      if (state !== null && (has(line, "r") || state.baseline[name] === env[name])) return line;
+      if (state !== null && (managed(name) || has(line, "r") || state.baseline[name] === env[name])) return line;
       return env[name] === undefined ? undefined : declaration(name, env[name]);
     };
     let baseline = env;
@@ -628,8 +661,10 @@ export function createShell({ signal, maxOutput = MAX_OUTPUT, reaper: tell = tel
   }
 
   async function execute(step, script, show, callEnv, collect) {
-    const bash = findBash();
+    const bash = findProgram("bash");
     if (bash === null) throw new ShellCellError("bash isn't installed, or isn't on PATH");
+    const cat = findProgram("cat", ["/bin", "/usr/bin"]);
+    if (cat === null) throw new ShellCellError("cat isn't installed, or isn't on PATH, in /bin or in /usr/bin");
     const env = currentEnv();
     let cwd = state?.cwd ?? process.cwd();
     if (!canEnter(cwd)) {
@@ -643,7 +678,7 @@ export function createShell({ signal, maxOutput = MAX_OUTPUT, reaper: tell = tel
     const started = Date.now();
     // Bash waits for its input, so an interrupt that stops this code before
     // it is sent, even inside spawn, leaves nothing running the script.
-    const child = spawn(bash, ["-c", LAUNCH, bash, WRAPPER], { cwd, env: restored.spawnEnv, detached: true, stdio });
+    const child = spawn(bash, ["-c", LAUNCH, bash, WRAPPER, cat], { cwd, env: restored.spawnEnv, detached: true, stdio });
     const pipes = { stdout: child.stdio[1], stderr: child.stdio[2], state: child.stdio[STATE_OUT] };
     const input = child.stdio[STATE_IN];
     const out = { stdout: "", stderr: "", state: "" };
@@ -684,7 +719,10 @@ export function createShell({ signal, maxOutput = MAX_OUTPUT, reaper: tell = tel
       pipe.once("close", () => open.delete(name));
     }
     input?.on("error", ignore);
-    if (!step.interrupt.aborted && input) {
+    if (step.interrupt.aborted) {
+      // Interrupted before there was a bash for the listener to end.
+      end(step);
+    } else if (input) {
       input.end(Buffer.from([...restored.fields, bytes(script), "ok", ""].join("\0"), "latin1"));
       step.sent = true;
     }
@@ -705,7 +743,7 @@ export function createShell({ signal, maxOutput = MAX_OUTPUT, reaper: tell = tel
       let seen = 0;
       let quiet = 0;
       for (let ticks = 0; ; step.beat++) {
-        if (step.interrupt.aborted) throw step.interrupt.reason;
+        if (isInterrupted(step)) throw interruption(step);
         if (failed) throw failed;
         if (exited(child)) {
           quiet = received === seen ? quiet + 1 : 0;
@@ -720,6 +758,7 @@ export function createShell({ signal, maxOutput = MAX_OUTPUT, reaper: tell = tel
         await tick(quiet >= QUIET_TICKS ? WAIT_MS : TICK_MS);
       }
       collecting = false;
+      if (out.state === UNREAD) throw new ShellCellError(NOT_RUN);
       const next = parseState(out.state);
       // What still runs in the background. The dump lists the processes if
       // there may be any; after `exec`, or with the script's own EXIT trap,
@@ -744,7 +783,7 @@ export function createShell({ signal, maxOutput = MAX_OUTPUT, reaper: tell = tel
       for (const pipe of Object.values(pipes)) pipe?.unref?.();
       // What is left of a finished step is registered by group; bash's
       // number may be another process's before long.
-      if (!step.interrupt.aborted && child.pid !== undefined) tell(`x${child.pid}`);
+      if (!isInterrupted(step) && child.pid !== undefined) tell(`x${child.pid}`);
     }
   }
 

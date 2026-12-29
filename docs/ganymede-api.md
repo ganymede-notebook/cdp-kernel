@@ -1040,7 +1040,9 @@ taken in `ms`, and `json()` and `lines()` over `stdout`.
 - `show: true` shows the output as it is printed. It is not shown by
   default.
 - `env` sets variables for that call only; one given as `undefined` is
-  unset for it. One the session has made `readonly` is rejected.
+  unset for it. One the session has made `readonly` is rejected. The shell
+  keeps its own `PWD`, `OLDPWD` and bash's own variables, such as `UID`:
+  `env` skips them, so `{ ...process.env }` doesn't move the session.
 - The call resolves once all of the output is in. A background process the
   script starts keeps it waiting unless its output is redirected.
 - Calls run one at a time, in order. An interrupt ends the running script,

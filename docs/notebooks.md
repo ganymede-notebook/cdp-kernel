@@ -182,8 +182,9 @@ in the same session.
 `cd -` and a symlinked path work), variables (arrays, exported ones and
 `IFS` included) and functions go on to the next shell cell. So does a
 variable a TypeScript cell sets on or deletes from `process.env`; one the
-shell has made `readonly` keeps its value, with a warning. These don't
-carry over: aliases, shell options such as `set -e` or `shopt`, traps,
+shell has made `readonly` keeps its value, with a warning. The shell keeps
+its own `PWD`, `OLDPWD` and bash's own variables: a change to them on
+`process.env` doesn't reach it. These don't carry over: aliases, shell options such as `set -e` or `shopt`, traps,
 `umask`, bash's own variables such as `RANDOM`, and a function bash
 can't print back, such as one named `a=b` or `if`.
 
