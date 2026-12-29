@@ -217,15 +217,19 @@ JavaScript is running, so the stack shows what that is:
 - **The runtime's code, or the kernel's.** The host asks again. After 1 s
   it terminates there, since a cell may do nothing but wait in blocking
   calls. Interrupting a cell that prints in a loop can therefore take up
-  to about a second. Whatever the target answers, the host terminates after
-  2 s.
+  to about a second.
 - **A message half sent**, between its record on stdout and its marker on
   stderr. The target sends the held marker once both are written. If the
   2 s limit cuts it there, the message is delivered at the next flush.
 - **Nothing.** There is nothing to terminate, and terminating would end
   whatever runs next. Between two `await`s there are no frames either, so
-  the host asks 20 times, and the target checks that the event loop has
-  turned. A cell or comm handler that hasn't begun is told not to.
+  the host asks until 20 answers in a row say that nothing runs, and the
+  target says so only while the event loop keeps turning. A cell or comm
+  handler that hasn't begun is told not to.
+
+The host stops asking after 2 s. Unless it has stopped before, after those
+20 answers or because all that was to be stopped has ended, it then
+terminates, whatever the answer.
 
 Interrupts run one after another. While any is in flight or waiting its
 turn, a new cell or comm handler waits to be sent, so that no termination
@@ -258,8 +262,11 @@ Some limits remain:
 - An `abort` listener on `ganymede.signal` that never returns runs inside
   the inspector's own call, which no later interrupt reaches. Restart the
   kernel.
-- A loop that mostly waits, such as one that sleeps between steps, is not
-  stopped. The cell is abandoned and `ganymede.signal` aborts, as below.
+- A loop that yields to the event loop, such as one that sleeps or reads a
+  file between steps, can be missed: the host may find nothing running
+  between two steps, and the loop then runs on. The cell is reported
+  `Interrupted` all the same, and `ganymede.signal` aborts, as below, so a
+  loop that checks it stops.
 - Deno can still exit for a timer imported from `node:timers`, or an
   `AbortSignal.timeout` listener. The runtime calls these itself, so they
   don't run in a microtask as the global timers' callbacks do, and Deno

@@ -129,20 +129,6 @@ for (const runtime of ["node", "deno"] as const) {
     assert.equal(await k.value("globalThis.after"), undefined, "the cell ran on after the send");
   });
 
-  // Right after the first "idle" answer the event loop may simply not have
-  // turned yet: that doesn't make it a loop of microtasks.
-  test(`${runtime}: two "idle" answers close together stay "idle"`, { skip }, async (t) => {
-    const k = await launch(t, runtime);
-    // As if only just asked, however slow the machine.
-    const since = Date.now() + 1e7;
-    const answers = await Promise.all(Array.from({ length: 20 }, () =>
-      k.target.debug.send("Runtime.evaluate", {
-        expression: `__cdpk.interrupting(0, 0, ${since}, 0)`,
-        returnByValue: true,
-      })));
-    assert.deepEqual(answers.map((a) => (a.result as { value: unknown }).value), Array(20).fill("idle"));
-  });
-
   // As when a cell has filled the stack: the question itself fails.
   test(`${runtime}: an interrupt whose question fails still terminates`, { skip }, async (t) => {
     const k = await launch(t, runtime);

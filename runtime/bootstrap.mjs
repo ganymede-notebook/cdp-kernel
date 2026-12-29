@@ -24,7 +24,6 @@ const ENC = new TextEncoder();
 const { setImmediate: nativeSetImmediate, setTimeout: nativeSetTimeout, clearInterval: nativeClearInterval, queueMicrotask: microtask } = globalThis;
 const { apply } = Reflect;
 const { wait } = Atomics;
-const { max } = Math;
 const { isArray } = Array;
 const { now } = Date;
 const NativeError = Error;
@@ -314,17 +313,19 @@ function running() {
   }
 }
 
-/** Whether the event loop has turned since the first "idle" answer of an interrupt. */
-let turn = { since: 0, turned: true };
+/** Whether the event loop has turned since an "idle" answer of an interrupt armed this. */
+let turn = { since: 0, at: 0, turned: true };
 
-/** Whether the event loop hasn't turned for some time after an interrupt's first "idle". */
+/** Whether the event loop hasn't turned for some time after an "idle" answer. */
 function inMicrotasks(since) {
-  if (turn.since !== since) {
-    const probe = (turn = { since, turned: false });
+  // A new one once the last has fired: the cell may turn the loop, then stay
+  // in microtasks. And one for each interrupt, should a termination lose it.
+  if (turn.since !== since || turn.turned) {
+    const probe = (turn = { since, at: now(), turned: false });
     nativeSetImmediate(() => (probe.turned = true));
     return false;
   }
-  return !turn.turned && now() - since >= 10;
+  return now() - turn.at >= 10;
 }
 
 /**
@@ -340,7 +341,8 @@ function inMicrotasks(since) {
  * marker at its end.
  */
 function interrupting(n, work, since, patience) {
-  stoppedWork = max(stoppedWork, work);
+  // Never lower than before: interrupts run one after another.
+  stoppedWork = work;
   if (sending) {
     heldAfterSend = n;
     return "sending";
@@ -359,7 +361,6 @@ const turned = () => hold(yieldTask().then(yieldTask).then(() => true));
 /** A cell or comm handler begins: a termination may have cut a send() short. */
 function sendingIsOver() {
   sending = false;
-  heldAfterSend = 0;
 }
 
 // Adds the cause to an error from a Deno member the --deno-compat shim

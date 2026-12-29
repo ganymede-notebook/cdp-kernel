@@ -378,7 +378,7 @@ export class Gates {
  */
 const STOP_MS = 1_000;
 
-/** How many "idle" answers say that nothing runs. */
+/** How many "idle" answers in a row say that nothing runs. */
 const IDLE_ANSWERS = 20;
 
 /** How long an interrupt waits for a send() it found the target in. */
@@ -944,10 +944,10 @@ export class Target implements KernelTarget {
       // A paused isolate runs nothing to terminate: let it go first (#18).
       if (this.#paused) await this.#shell.send("Debugger.resume").catch(() => {});
       if (this.#stopping !== null && await this.#stopsItself(this.#stopping)) return;
-      await this.#stopRunning(had);
-      // Not the calls sent since, such as to format the result of a cell
-      // that ended by itself.
-      this.#shell.abandonPending(lastSent);
+      // Those a termination may have ended, or, without one, those sent
+      // before the interrupt: not the calls since, such as to format the
+      // result of a cell that ended by itself.
+      this.#shell.abandonPending((await this.#stopRunning(had)) ?? lastSent);
       await this.#abortSignal(cellRunning);
     } catch (err) {
       // The runtime ended under the interrupt, which fails the cell's call.
@@ -974,14 +974,22 @@ export class Target implements KernelTarget {
    * STOP_MS by the target's clock and twice that by this one. When nothing
    * runs, there is nothing to terminate, and a cell that hasn't begun is told
    * not to. A cell of awaits also has no frames between two of them, so
-   * "nothing runs" takes IDLE_ANSWERS answers with none that says otherwise.
+   * "nothing runs" takes IDLE_ANSWERS such answers in a row.
+   *
+   * Resolves to the last shell call sent when the termination was, or to
+   * undefined without one.
    */
-  async #stopRunning(had: boolean): Promise<void> {
+  async #stopRunning(had: boolean): Promise<number | undefined> {
     const since = Date.now();
     // All that was to be stopped has ended by itself: what runs now is the
     // kernel's, or a callback left behind.
     const over = () => had && this.#unsettled === 0;
     let idle = 0;
+    let cut: number | undefined;
+    const terminate = () => {
+      cut = this.#shell.lastSent;
+      return this.#terminate();
+    };
     while (!over()) {
       const n = ++this.#questions;
       const sent: Promise<unknown>[] = [];
@@ -992,7 +1000,7 @@ export class Target implements KernelTarget {
         reached: () => {
           reached();
           if (over()) return;
-          const terminated = this.#terminate();
+          const terminated = terminate();
           // Awaited below; the runtime can end before that.
           terminated.catch(() => {
             // Thrown by the await below.
@@ -1005,7 +1013,6 @@ export class Target implements KernelTarget {
           expression: `${SHIM}.interrupting(${n}, ${this.#work}, ${since}, ${STOP_MS})`,
           contextId: this.#contextId,
           returnByValue: true,
-          silent: true,
         })
         .then((res) => (res.result as RemoteObject | undefined)?.value, (err: unknown) => {
           if (err instanceof CdpClosed) throw err;
@@ -1018,12 +1025,13 @@ export class Target implements KernelTarget {
       this.#held = null;
       if (sent.length > 0) {
         await Promise.all(sent);
-        return;
+        return cut;
       }
-      if (answer === "idle" && ++idle >= IDLE_ANSWERS) return;
+      idle = answer === "idle" ? idle + 1 : 0;
+      if (idle >= IDLE_ANSWERS) return;
       if (Date.now() - since >= 2 * STOP_MS) {
-        await this.#terminate();
-        return;
+        await terminate();
+        return cut;
       }
       // Not at once: a loop is then at another point than the last time.
       await new Promise((resolve) => setTimeout(resolve, Math.random() * 2));

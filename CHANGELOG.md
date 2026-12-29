@@ -7,8 +7,9 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
-- An interrupt on Node or Deno no longer reports a cell stopped that then
-  runs, or leaves a cell printing in a loop without a reply. An interrupt
+- An interrupt on Node or Deno no longer reports a busy cell stopped that
+  then runs (a loop that yields to the event loop can still be missed), or
+  leaves a cell printing in a loop without a reply. An interrupt
   is also much less likely to end the runtime. When it does, the kernel
   says that the state is gone. Interrupting a cell that prints in a loop
   can take up to about a second. A cell or comm handler sent while an
