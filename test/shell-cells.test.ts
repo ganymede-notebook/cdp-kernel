@@ -785,7 +785,10 @@ function onTarget(runtime: Runtime, installed: boolean) {
     assert.equal((await k.wait(id)).ename, "Interrupted");
     // The next cell may show what the interrupted one printed late.
     assert.match((await k.ok("%%bash\ncat done")).stdout, /^(cleaned\n){1,2}$/);
-    await until(() => k.channels.published.some((m) => m.header.msg_type === "stream" && m.content.text === "cleaned\n"), "its output");
+    // Its own line too, after `go`: the two can come in one message (#652).
+    const said = () => k.text(k.channels.published, "stdout");
+    await until(() => said().endsWith("cleaned\ncleaned\n"), "its output");
+    assert.equal(said(), "go\ncleaned\ncleaned\n");
     assert.equal(stderr(k), STILL);
     assert.equal(existsSync(join(k.dir, "marker")), false);
   });
