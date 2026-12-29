@@ -55,7 +55,11 @@ const NOT_RUN = "The shell didn't get the whole script, so it didn't run.";
 // ignore SIGINT, so what a command prints as an interrupt has it clean up
 // arrives. The arguments are bash, the wrapper and cat, found from here:
 // later steps have no PATH, and bash's default one may have no cat.
-const LAUNCH = 'exec "$0" -c "$1" bash > >(trap "" INT; exec "$2") 2> >(trap "" INT; exec "$2" >&2)';
+// Each is started by a bash of its own: in the substitution itself, bash 5.3
+// puts SIGINT back as it was on `exec`. With -p these don't read BASH_ENV,
+// which the step's bash does.
+const CAT = `'trap "" INT; exec "$0"'`;
+const LAUNCH = `exec "$0" -c "$1" bash > >(exec "$0" -p -c ${CAT} "$2") 2> >(exec "$0" -p -c ${CAT} "$2" >&2)`;
 
 // Bash's own variables, 3.2 to 5.3, which aren't carried over, and ours.
 const BASH_OWN = [
@@ -369,11 +373,14 @@ function canEnter(path) {
   }
 }
 
-/** process.env as bash should have it: none of the kernel's own, nor the FORCE_COLOR it sets. */
+/** What the kernel started this process with: its own, for TypeScript cells. */
+const { FORCE_COLOR } = process.env;
+
+/** process.env as bash should have it: none of the kernel's own. */
 function currentEnv() {
   const env = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (value !== undefined && name !== "FORCE_COLOR" && !name.startsWith("CDPK_")) env[name] = value;
+    if (value !== undefined && (name !== "FORCE_COLOR" || value !== FORCE_COLOR) && !name.startsWith("CDPK_")) env[name] = value;
   }
   return env;
 }
@@ -396,7 +403,10 @@ function parseState(dump) {
   if (mode === undefined) return null;
   const vars = new Map();
   let at = 3;
-  for (; at < fields.length && fields[at] !== ""; at += 2) vars.set(fields[at], fields[at + 1]);
+  for (; at < fields.length && fields[at] !== ""; at += 2) {
+    // macOS's bash also lists what it inherited under a name it can't declare.
+    if (IDENTIFIER.test(fields[at])) vars.set(fields[at], fields[at + 1]);
+  }
   if (fields[at] !== "") return null;
   // An empty one is a function bash couldn't print; kept, it would end the list early.
   return { cwd: text(path), procs, partial: mode === "partial", vars, functions: fields.slice(at + 1).filter(Boolean) };
@@ -468,6 +478,8 @@ export function createShell({ signal, maxOutput = MAX_OUTPUT, reaper: tell = tel
     if (script.includes("\0")) throw new ShellCellError("The script has a NUL character, which bash can't take.");
     const callEnv = {};
     for (const [name, value] of Object.entries(env)) {
+      // Passed on as it is (see restore), so `{ ...process.env }` works.
+      if (!IDENTIFIER.test(name) && value !== undefined && process.env[name] === value) continue;
       if (!IDENTIFIER.test(name)) throw new TypeError(`ganymede.sh: ${JSON.stringify(name)} can't be set as an environment variable`);
       if (managed(name)) continue;
       callEnv[name] = value;
@@ -678,7 +690,7 @@ export function createShell({ signal, maxOutput = MAX_OUTPUT, reaper: tell = tel
     const started = Date.now();
     // Bash waits for its input, so an interrupt that stops this code before
     // it is sent, even inside spawn, leaves nothing running the script.
-    const child = spawn(bash, ["-c", LAUNCH, bash, WRAPPER, cat], { cwd, env: restored.spawnEnv, detached: true, stdio });
+    const child = spawn(bash, ["-p", "-c", LAUNCH, bash, WRAPPER, cat], { cwd, env: restored.spawnEnv, detached: true, stdio });
     const pipes = { stdout: child.stdio[1], stderr: child.stdio[2], state: child.stdio[STATE_OUT] };
     const input = child.stdio[STATE_IN];
     const out = { stdout: "", stderr: "", state: "" };

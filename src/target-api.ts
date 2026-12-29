@@ -71,6 +71,11 @@ export function createVariableInspector(
   };
 }
 
+export interface EvaluateOptions {
+  /** The script rejects by itself once ganymede.signal aborts, as a shell cell's does (#645). */
+  stopsItself?: boolean;
+}
+
 /** What the kernel needs from a target runtime. */
 export interface KernelTarget {
   readonly runtime: TargetRuntime;
@@ -80,7 +85,7 @@ export interface KernelTarget {
   /** Turns a cell into the script evaluate() takes. */
   transform(code: string, options: CellTransformOptions): string;
   /** Runs a transformed cell. Rejects with Interrupted after interrupt(). */
-  evaluate(script: string): Promise<EvaluateResult>;
+  evaluate(script: string, options?: EvaluateOptions): Promise<EvaluateResult>;
   interrupt(): Promise<void>;
   /** Resolves once all output and messages sent so far have been delivered. */
   flush(): Promise<void>;

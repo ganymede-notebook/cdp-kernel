@@ -184,10 +184,12 @@ in the same session.
 variable a TypeScript cell sets on or deletes from `process.env`; one the
 shell has made `readonly` keeps its value, with a warning. The shell keeps
 its own `PWD`, `OLDPWD` and bash's own variables: a change to them on
-`process.env` doesn't reach it. These don't carry over: aliases, shell
-options such as `set -e` or `shopt`, traps, `umask`, bash's own variables
-such as `RANDOM`, and a function bash can't print back, such as one named
-`a=b` or `if`.
+`process.env` doesn't reach it. Only a changed value does: after
+`export STAGE=dev` in a shell cell, setting `process.env.STAGE` to the
+value it already had changes nothing, and the shell keeps `dev`. These
+don't carry over: aliases, shell options such as `set -e` or `shopt`,
+traps, `umask`, bash's own variables such as `RANDOM`, and a function bash
+can't print back, such as one named `a=b` or `if`.
 
 A script that sets its own `EXIT` trap, or runs `exec`, keeps the state
 from before it ran, and so does an interrupted one. A restart starts

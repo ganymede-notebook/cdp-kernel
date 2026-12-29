@@ -1272,7 +1272,7 @@ export class KernelCore {
         if (!(err instanceof CellSyntaxError)) throw err;
       }
     }
-    return target.evaluate(transform(written));
+    return target.evaluate(transform(written), { stopsItself: shell !== null });
   }
 
   /** execute_request's user_expressions, each as its value's MIME bundle or the error it threw (#340). */

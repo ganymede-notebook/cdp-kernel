@@ -72,6 +72,9 @@ interface Options {
   debug?: boolean;
 }
 
+/** Runs a command in a process group of its own, as `timeout` does, which macOS lacks. */
+const OWN_GROUP = process.platform === "darwin" ? "perl -e 'setpgrp(0, 0); exec @ARGV'" : "timeout 90";
+
 function kernel(t: TestContext, runtime: Runtime, options: Options = {}) {
   const shellCells = options.shellCells ?? "on";
   const on = options.targetOn ?? shellCells === "on";
@@ -493,6 +496,7 @@ function onTarget(runtime: Runtime, installed: boolean) {
       const id = await start(k, "%%bash\necho go; sleep 30", "go");
       writeFileSync(join(k.dir, "speak"), "");
       await until(() => k.channels.published.some((m) => m.header.msg_type === "stream" && m.content.text === "later\n"), "its later output");
+      await sleep(100); // An interrupt during a write can lose the reply (#647).
       await k.interrupt();
       await k.wait(id);
       await k.ok("%%bash\n:");
@@ -519,12 +523,23 @@ function onTarget(runtime: Runtime, installed: boolean) {
 
   test(name("an interrupt ends commands that took their own process group"), { skip }, async (t) => {
     const k = kernel(t, runtime);
-    for (const command of ["timeout 90 sleep $T", "set -m; sleep $T & wait", "timeout 90 sleep $T & wait", "(timeout 90 sleep $T; true)"]) {
+    for (const command of [`${OWN_GROUP} sleep $T`, "set -m; sleep $T & wait", `${OWN_GROUP} sleep $T & wait`, `(${OWN_GROUP} sleep $T; true)`]) {
       const tag = sleepTag();
       const id = await start(k, `%%bash\nT=${tag}; echo go; ${command}; touch marker`, "go");
       await until(() => sleeping(tag), `${command}: under way`);
       await k.interrupt();
       assert.equal((await k.wait(id)).ename, "Interrupted", command);
+      if (command === `${OWN_GROUP} sleep $T & wait`) {
+        // Bash has it ignore SIGINT. GNU timeout takes that back; uutils'
+        // (Ubuntu 26.04) and perl don't: it is for the next cell's interrupt.
+        await sleep(500);
+        if (sleeping(tag)) {
+          const next = k.send("%%bash\ntrue");
+          await sleep(500);
+          await k.interrupt();
+          assert.equal((await k.wait(next)).ename, "Interrupted", command);
+        }
+      }
       await until(() => !sleeping(tag), `${command}: to end`, 10_000);
       assert.equal((await k.ok("%%bash\necho next")).stdout, "next\n");
       assert.equal(existsSync(join(k.dir, "marker")), false, command);
@@ -537,9 +552,9 @@ function onTarget(runtime: Runtime, installed: boolean) {
       const pid = await targetPid(k);
       const tags = [sleepTag(), sleepTag(), sleepTag()];
       await k.ok(`%%bash\nset -m; sleep ${tags[0]} >/dev/null 2>&1 &`);
-      await k.ok(`%%bash\ntimeout 90 sleep ${tags[1]} >/dev/null 2>&1 &`);
+      await k.ok(`%%bash\n${OWN_GROUP} sleep ${tags[1]} >/dev/null 2>&1 &`);
       // While a step runs.
-      await start(k, `%%bash\necho go; timeout 90 sleep ${tags[2]}`, "go");
+      await start(k, `%%bash\necho go; ${OWN_GROUP} sleep ${tags[2]}`, "go");
       await until(() => tags.every(sleeping), "all three");
       await endTarget(k, end, pid);
       await until(() => !tags.some(sleeping), `${end}: all three to end`, 10_000);
@@ -550,7 +565,7 @@ function onTarget(runtime: Runtime, installed: boolean) {
   test(name("with no dump of the processes, Linux finds them by session"), { skip: skip || process.platform !== "linux" }, async (t) => {
     const k = kernel(t, runtime);
     const tag = sleepTag();
-    await k.ok(`%%bash\ntrap true EXIT; timeout 90 sleep ${tag} >/dev/null 2>&1 &`);
+    await k.ok(`%%bash\ntrap true EXIT; ${OWN_GROUP} sleep ${tag} >/dev/null 2>&1 &`);
     await until(() => sleeping(tag), "it");
     k.target().kill();
     await until(() => !sleeping(tag), "it to end", 10_000);
@@ -647,7 +662,7 @@ function onTarget(runtime: Runtime, installed: boolean) {
     const k = kernel(t, runtime);
     await k.ok("process.env.arr = 'e'; process.env.num = '1'; process.env.ro = 'e'");
     await k.ok("%%bash\narr=(a b); declare -i num=1; readonly ro=fixed");
-    const show = 'echo "${arr[*]} $num $ro"; printenv arr num; true';
+    const show = 'echo "${arr[*]} $num $ro"; printenv arr; printenv num; true';
     const once = await k.ok(`console.log((await ganymede.sh('${show}', { env: { arr: "z", num: "abc" } })).stdout)`);
     assert.equal(once.stdout, "z abc fixed\nz\nabc\n\n");
     // They stay exported, as process.env had them; an array can't be passed on.
@@ -868,7 +883,37 @@ function onTarget(runtime: Runtime, installed: boolean) {
     assert.equal(ran.stdout, "unset\n\n");
     await k.ok("%%bash\nv=$'\\377'; export w=$'a\\376'");
     const after = await k.ok('%%bash\necho "$T_U"; printenv T-ODD; printf %s "$v$w" | od -An -tx1');
-    assert.equal(after.stdout, "here\nodd\n ff 61 fe\n");
+    // Bash 3.2 lists an inherited T-ODD, but can't declare it.
+    assert.equal(after.stderr, "");
+    // macOS's od pads.
+    assert.equal(after.stdout.replace(/\s+/g, " "), "here odd ff 61 fe ");
+    const spread = await k.ok("console.log((await ganymede.sh('printenv T-ODD', { env: { ...process.env } })).stdout)");
+    assert.equal(spread.stdout, "odd\n\n");
+  });
+
+  test(name("BASH_ENV is read once a step, and a FORCE_COLOR a cell sets arrives"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    writeFileSync(join(k.dir, "env.sh"), "echo sourced\n");
+    assert.equal((await k.ok('%%bash\necho "[$FORCE_COLOR]"')).stdout, "[]\n");
+    await k.ok(`process.env.BASH_ENV = ${JSON.stringify(join(k.dir, "env.sh"))}; process.env.FORCE_COLOR = "3"`);
+    const first = kernel(t, runtime);
+    await first.ok(`process.env.BASH_ENV = ${JSON.stringify(join(k.dir, "env.sh"))}`);
+    assert.equal((await first.ok("%%bash\necho one")).stdout, "sourced\none\n");
+    assert.equal((await k.ok('%%bash\necho "[$FORCE_COLOR]"')).stdout, "[3]\n");
+  });
+
+  test(name("interrupting a waiting cell keeps the runtime"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    const pid = await targetPid(k);
+    await k.ok(`globalThis.p = ganymede.sh(\`bash -c 'trap "" INT TERM; touch up; sleep 3'\`); p.catch(() => {}); void 0`);
+    await until(() => existsSync(join(k.dir, "up")), "the step");
+    for (let i = 0; i < 25; i++) {
+      const id = k.send("%%bash\ntrue");
+      await sleep(20 + 3 * i);
+      await k.interrupt();
+      assert.notEqual((await k.wait(id)).status, undefined);
+    }
+    assert.equal(await targetPid(k), pid);
   });
 
   test(name("cat is found on PATH, for later steps too"), { skip }, async (t) => {
@@ -1085,7 +1130,8 @@ test("a finished step's state pipe is closed, though a background process holds 
   writeFileSync(join(dir, "go"), "");
   const said = () => (existsSync(join(dir, "said")) ? readFileSync(join(dir, "said"), "utf8") : "");
   await until(() => said().endsWith("\n"), "it to write");
-  assert.equal(said(), "closed\n");
+  // Bash 3.2 also writes the failed echo's x, with the next one.
+  assert.match(said(), /closed\n$/);
 });
 
 test("a step's processes: those of its groups, and no number that has ended", () => {
