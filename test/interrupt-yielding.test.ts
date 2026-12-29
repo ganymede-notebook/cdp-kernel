@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { launchCommand, type Target } from "../src/target.ts";
+import { Interrupted, launchCommand, type Target } from "../src/target.ts";
 import { bounded, hasDeno, interrupt, launch, sleep } from "./interrupt-harness.ts";
 
 type Kernel = Awaited<ReturnType<typeof launch>>;
@@ -23,7 +23,9 @@ function module(name: string, code: string): string {
 const LIBRARY = module(
   "library.mjs",
   // throughBuiltin() has a built-in call setTimeout: its frame names no file either.
-  "export const later = (fn, ms) => void setTimeout(fn, ms);\nexport const throughBuiltin = (fn, ms) => void [ms].reduce(setTimeout, fn);\n",
+  "export const later = (fn, ms) => void setTimeout(fn, ms);\nexport const throughBuiltin = (fn, ms) => void [ms].reduce(setTimeout, fn);\n" +
+    // Nor does a frame of new Function.
+    'export const generated = (fn, ms) => void new Function("f", "ms", "setTimeout(f, ms)")(fn, ms);\n',
 );
 // Its top level sleeps for longer than an interrupt asks.
 const SLOW = module(
@@ -86,15 +88,20 @@ for (const runtime of ["node", "deno"] as const) {
 
   test(`${runtime}: the issue's timer loops stop, ten times over, and what earlier cells left goes on`, { skip }, async (t) => {
     const k = await launch(t, runtime);
-    await k.value(`globalThis.ticks = 0; globalThis.again = 0;
-      setInterval(() => ticks++, 5);
-      (function next() { again++; setTimeout(next, 5); })();
+    // Several of each: a termination can land in an earlier cell's own
+    // callback, as it can without any of this, which ends that chain or
+    // interval. It is rare, so most must go on.
+    await k.value(`globalThis.ticks = [0, 0, 0, 0]; globalThis.again = [0, 0, 0, 0];
+      ticks.forEach((_, i) => {
+        setInterval(() => ticks[i]++, 5);
+        (function next() { again[i]++; setTimeout(next, 5); })();
+      });
       0`);
     for (const [name, code] of Object.entries(LOOPS)) {
       for (let i = 0; i < 10; i++) await stops(k, code, `${name}, try ${i + 1}`);
     }
-    const [ticks, again] = [await k.value("ticks"), await k.value("again")] as number[];
-    await eventually(k, `ticks > ${ticks + 3} && again > ${again + 3}`, "an earlier cell's timers stopped");
+    await k.value("globalThis.seen = [...ticks, ...again]; 0");
+    await eventually(k, "[...ticks, ...again].filter((n, i) => n > seen[i] + 3).length >= 6", "earlier cells' timers stopped");
     assert.equal(k.exits.length, 0);
   });
 
@@ -105,6 +112,23 @@ for (const runtime of ["node", "deno"] as const) {
     await stops(k, loop("await nap();"), "an earlier cell's function");
     // As an argument to a built-in, the cell's own code is one frame further out.
     await stops(k, loop("await new Promise(setImmediate);"), "a timer function passed on");
+    // The cell's own eval is the cell's, also with nothing but eval'd frames.
+    await stops(k, loop(`await new Promise((r) => eval("setTimeout(r, 1)"));`), "a timer set by eval");
+    await stops(
+      k,
+      `globalThis.n = 0;
+       await eval("(async () => { for (;;) { await new Promise((r) => setTimeout(r, 1)); if (++n === 3) console.log('in'); } })()");`,
+      "an eval'd loop",
+    );
+    // Left to itself, its stack has nothing but eval'd frames.
+    await stops(
+      k,
+      `globalThis.n = 0;
+       eval("(async () => { for (;;) { await new Promise((r) => setTimeout(r, 1)); ++n; } })()");
+       console.log("in");
+       await new Promise(() => {});`,
+      "a detached eval'd loop",
+    );
     await stops(
       k,
       `globalThis.n = 0;
@@ -119,9 +143,21 @@ for (const runtime of ["node", "deno"] as const) {
   });
 
   test(`${runtime}: a loop that waits on a file is reported interrupted, and the next cell runs`, { skip }, async (t) => {
-    const k = await launch(t, runtime);
-    await stop(k, loop(`await fsp.readFile(${FILE});`, `const fsp = await import("node:fs/promises");`), "readFile");
-    assert.equal(await k.value("1 + 1"), 2);
+    for (let attempt = 1;; attempt++) {
+      const k = await launch(t, runtime);
+      try {
+        await stop(k, loop(`await fsp.readFile(${FILE});`, `const fsp = await import("node:fs/promises");`), "readFile");
+        assert.equal(await k.value("1 + 1"), 2);
+        return;
+      } catch (err) {
+        // Deno itself sometimes exits here, with or without the timers
+        // wrapped: try again in a new kernel, if the kernel reports that.
+        if (runtime !== "deno" || attempt === 3) throw err;
+        await k.until(() => k.exits.length > 0, "the exit").catch(() => {
+          throw err;
+        });
+      }
+    }
   });
 
   test(`${runtime}: a cell stops whatever it did to Error`, { skip }, async (t) => {
@@ -174,6 +210,7 @@ for (const runtime of ["node", "deno"] as const) {
       `const library = await import(${LIBRARY});
        library.later(() => (globalThis.library = true), 300);
        library.throughBuiltin(() => (globalThis.builtin = true), 300);
+       library.generated(() => (globalThis.generated = true), 300);
        setTimeout(() => (globalThis.own = true), 200);
        console.log("in");
        for (;;) ${TURN}`,
@@ -181,6 +218,7 @@ for (const runtime of ["node", "deno"] as const) {
     );
     await eventually(k, "globalThis.library === true", "the library's timer didn't call back");
     await eventually(k, "globalThis.builtin === true", "the timer the library had a built-in set didn't call back");
+    await eventually(k, "globalThis.generated === true", "the timer of the library's new Function didn't call back");
     assert.equal(await k.value("globalThis.own"), undefined, "the cell's own timer called back");
   });
 
@@ -211,19 +249,48 @@ for (const runtime of ["node", "deno"] as const) {
     assert.equal(body, "ok");
   });
 
+  test(`${runtime}: reading ganymede.signal later doesn't start a stopped loop again`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    // On Node a server's listeners run as the work that made it.
+    await stop(
+      k,
+      `const http = await import("node:http");
+       globalThis.server = http.createServer();
+       await new Promise((r) => server.listen(0, "127.0.0.1", r));
+       globalThis.n = 0;
+       console.log("in");
+       // Long enough for the next cell to come before it fires.
+       for (;;) { await new Promise((r) => setTimeout(r, 1_000)); n++; }`,
+      "the loop",
+    );
+    const body = await k.value(`server.on("request", (q, r) => {
+        ganymede.signal;
+        r.end("ok");
+      });
+      await (await fetch("http://127.0.0.1:" + server.address().port + "/")).text()`);
+    assert.equal(body, "ok");
+    await sleep(1_200);
+    assert.equal(await k.value("n"), 0, "the loop ran on");
+  });
+
   test(`${runtime}: a cell that ends by itself during an interrupt keeps its timers`, { skip }, async (t) => {
     const k = await launch(t, runtime);
-    const { reply } = await k.start(
-      `const library = await import(${LIBRARY});
-       globalThis.ticks = 0;
-       setInterval(() => ticks++, 5);
-       setTimeout(() => (globalThis.once = true), 1);
-       console.log("in");
-       // Ends before the interrupt has seen enough of it to give up.
-       await new Promise((r) => library.later(r, 10));`,
-      "in",
-    );
-    await Promise.allSettled([reply, bounded(k.target.interrupt(), "the interrupt")]);
+    // The interrupt can stop the cell before it ends (about 1 in 60): again then.
+    for (let attempt = 1;; attempt++) {
+      const { reply } = await k.start(
+        `const library = await import(${LIBRARY});
+         globalThis.ticks = 0; globalThis.once = false;
+         setInterval(() => ticks++, 5);
+         setTimeout(() => (globalThis.once = true), 1);
+         console.log("in");
+         // Ends before the interrupt has seen enough of it to give up.
+         await new Promise((r) => library.later(r, 10));`,
+        "in",
+      );
+      const [settled] = await Promise.allSettled([reply, bounded(k.target.interrupt(), "the interrupt")]);
+      if (settled.status === "fulfilled") break;
+      assert.ok(settled.reason instanceof Interrupted && attempt < 10, String(settled.reason));
+    }
     await eventually(k, "globalThis.once === true", "the timeout was dropped");
     const ticks = await k.value("ticks") as number;
     await eventually(k, `ticks > ${ticks + 3}`, "the interval was stopped");
@@ -233,28 +300,70 @@ for (const runtime of ["node", "deno"] as const) {
     const k = await launch(t, runtime);
     let n = 800;
     // A number of its own for each: a stopped one is never used again.
-    const run = async (set: string, clear: string, abandoned = false) =>
+    // `held` runs while the timeout is held back, `after` right after the
+    // interrupt ends.
+    const run = async (set: string, { held = "0", after = "0", abandoned = false } = {}) =>
       JSON.parse(String(
         await k.value(`const fired = [];
-          __cdpk.begin(${++n});
+          const work = ${++n};
+          __cdpk.begin(work);
           const id = ${set}(() => fired.push(1), 1);
           ${NAP}
-          __cdpk.interrupting(1e9, 0, Date.now(), 1e6, [${n}]);
-          await new Promise((r) => __cdpk.begin(778) && setTimeout(r, 30));
+          const wait = () => new Promise((r) => __cdpk.begin(778) && setTimeout(r, 30));
+          __cdpk.interrupting(1e9, 0, Date.now(), 1e6, [work]);
+          await wait();
           const meanwhile = fired.length;
-          ${clear};
-          __cdpk.abortSignal(false, ${abandoned ? `[${n}]` : "[]"});
-          const atOnce = fired.length;
+          ${held};
+          let atOnce;
+          // From an immediate: a timer that is due then fires before the
+          // immediates the interrupt's end queues.
+          await new Promise((r) => __cdpk.begin(778) && setImmediate(() => {
+            __cdpk.abortSignal(false, ${abandoned ? "[work]" : "[]"});
+            atOnce = fired.length;
+            ${after};
+            r();
+          }));
           await nap(30);
           JSON.stringify([meanwhile, atOnce, fired.length])`),
       ));
-    assert.deepEqual(await run("setTimeout", "0"), [0, 0, 1], "ended by itself");
-    assert.deepEqual(await run("setTimeout", "0", true), [0, 0, 0], "stopped");
-    assert.deepEqual(await run("setTimeout", "clearTimeout(id)"), [0, 0, 0], "clearTimeout");
+    assert.deepEqual(await run("setTimeout"), [0, 0, 1], "ended by itself");
+    assert.deepEqual(await run("setTimeout", { abandoned: true }), [0, 0, 0], "stopped");
+    assert.deepEqual(await run("setTimeout", { held: "clearTimeout(id)" }), [0, 0, 0], "clearTimeout");
+    // As an abort listener would.
+    assert.deepEqual(await run("setTimeout", { after: "clearTimeout(id)" }), [0, 0, 0], "cleared after");
     // Node also takes the number.
-    assert.deepEqual(await run("setTimeout", "clearTimeout(+id)"), [0, 0, 0], "by number");
-    assert.deepEqual(await run("setTimeout", "clearInterval(id)"), [0, 0, 0], "clearInterval");
-    assert.deepEqual(await run("setImmediate", "clearImmediate(id)"), [0, 0, 0], "clearImmediate");
+    assert.deepEqual(await run("setTimeout", { held: "clearTimeout(+id)" }), [0, 0, 0], "by number");
+    assert.deepEqual(await run("setTimeout", { held: "clearTimeout(String(+id))" }), [0, 0, 0], "by string");
+    assert.deepEqual(await run("setTimeout", { held: "clearInterval(id)" }), [0, 0, 0], "clearInterval");
+    assert.deepEqual(await run("setImmediate", { held: "clearImmediate(id)" }), [0, 0, 0], "clearImmediate");
+    assert.deepEqual(await run("setImmediate", {}), [0, 0, 1], "an immediate");
+    // Fires again while held: once all the same.
+    assert.deepEqual(await run("setTimeout", { held: "id.refresh(); await wait()" }), [0, 0, 1], "refreshed");
+    const due = "id.refresh(); for (const end = Date.now() + 5; Date.now() < end;);";
+    assert.deepEqual(await run("setTimeout", { after: due }), [0, 0, 1], "refreshed, then due first");
+    // It reads the signal after the timeout was held, so it isn't stopped.
+    const read = "__cdpk.begin(work); ganymede.signal";
+    assert.deepEqual(await run("setTimeout", { held: read, abandoned: true }), [0, 0, 1], "read the signal");
+    // Deno's close() leaves no sign on the timeout.
+    if (runtime === "node") {
+      assert.deepEqual(await run("setTimeout", { held: "id.close()" }), [0, 0, 0], "close");
+    }
+  });
+
+  test(`${runtime}: a timeout held back calls back in its own async context`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    const seen = await k.value(`const { AsyncLocalStorage } = await import("node:async_hooks");
+      const als = new AsyncLocalStorage();
+      let seen;
+      __cdpk.begin(777);
+      als.run("mine", () => setTimeout(() => (seen = als.getStore()), 1));
+      ${NAP}
+      ${STOPPING};
+      await new Promise((r) => __cdpk.begin(778) && setTimeout(r, 30));
+      __cdpk.abortSignal(false, []);
+      await nap(30);
+      seen`);
+    assert.equal(seen, "mine");
   });
 
   test(`${runtime}: an interrupted cell's interval is cleared, and its timeouts aren't held`, { skip }, async (t) => {

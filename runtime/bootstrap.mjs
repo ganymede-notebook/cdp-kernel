@@ -175,8 +175,8 @@ const jupyter = createJupyter({
   },
   // Work that reads ganymede.signal is left to stop by itself (#656).
   signalRead() {
-    const owner = ownerNow();
-    if (owner) owner.readsSignal = true;
+    const n = ownerNow();
+    if (n !== undefined) readers.add(n);
   },
   // For kernel loops that run a cell's callback, and must outlive its interrupt.
   detached: (fn) => runAs(undefined, fn),
@@ -286,15 +286,18 @@ const ownsWork = isDeno ||
     (Number(process.versions.node.split(".")[0]) >= 24 ||
       process.execArgv.includes("--experimental-async-context-frame")));
 const owners = ownsWork ? new AsyncLocalStorage() : null;
-/** The running work, `{ n, readsSignal }`, or undefined. */
+/** The number of the running work, or undefined. */
 const ownerNow = () => owners?.getStore();
 const runAs = (owner, fn) => (owners ? owners.run(owner, fn) : fn());
-const newOwner = (n) => ({ n, readsSignal: false });
+// Taken once, as above: holds a callback's async context until it is called.
+const { bind } = AsyncLocalStorage;
 
 // An interrupted cell's timers don't call back (#656): mostly the inspector
 // finds a loop that yields between two tasks, with nothing to terminate.
 /** Numbers of the work the interrupt under way is to stop. */
 let stopping = new Set();
+/** Numbers of the work that has read ganymede.signal: it stops by itself. */
+const readers = new Set();
 /**
  * Work interrupts have stopped, each with the epoch its interrupt ended in.
  * Only the timers it had set by then stay quiet: what it made, a server say,
@@ -302,13 +305,11 @@ let stopping = new Set();
  */
 const stopped = new Map();
 let epoch = 0;
-/** Timeouts that fired while their work was only being stopped; it may yet end by itself. */
-let kept = [];
-
-/** Work that reads ganymede.signal stops by itself. */
-function isStopped(owner, at) {
-  return !owner.readsSignal && (stopping.has(owner.n) || at <= stopped.get(owner.n));
-}
+/**
+ * Timeouts that fired while their work was only being stopped, by timer id:
+ * it may yet end by itself.
+ */
+const kept = new Map();
 
 // A realm no cell can reach: V8 captures and formats a stack there with that
 // realm's Error, whatever a cell did to its own, such as freezing it or
@@ -320,11 +321,16 @@ const capture = ownsWork
   )
   : undefined;
 
-/** Whether a cell's own code called `below`: its frames name no file. */
+/**
+ * Whether a cell's own code called `below`: its frames name no file. Nor do
+ * those of eval and new Function, which a library may use too, so the frame
+ * further out answers for them, if there is one.
+ */
 function calledByCell(below) {
   const frames = capture(below).stack;
   // V8's own functions, such as the Promise constructor, have no line.
-  const caller = isArray(frames) ? frames.find((frame) => frame.getLineNumber() !== null) : undefined;
+  const lines = isArray(frames) ? frames.filter((frame) => frame.getLineNumber() !== null) : [];
+  const caller = lines.find((frame) => !frame.isEval()) ?? lines[0];
   return caller !== undefined && !caller.getFileName();
 }
 
@@ -338,7 +344,7 @@ let stoppedWork = 0;
  */
 function begin(n) {
   if (n <= stoppedWork) return false;
-  owners?.enterWith(newOwner(n));
+  owners?.enterWith(n);
   return true;
 }
 // Never settles. The host has stopped waiting for an interrupted cell.
@@ -523,14 +529,18 @@ globalThis.__cdpk = {
   // `abandoned` numbers the work the interrupt stopped (#656): the timers it
   // has set stay quiet. Work that ended by itself gets the timeouts kept back.
   abortSignal(cellRunning, abandoned = []) {
-    for (const n of abandoned) stopped.set(n, epoch);
+    for (const n of abandoned) if (!readers.has(n)) stopped.set(n, epoch);
     epoch++;
     stopping = new Set();
-    // Not from inside this call, which a later interrupt couldn't reach.
-    for (const { owner, run } of kept) {
-      if (!stopped.has(owner.n)) nativeSetImmediate(run);
+    // Each in a later task: a later interrupt couldn't reach it from inside
+    // this call, and a clear in between, say by an abort listener, counts.
+    for (const [id, run] of kept) {
+      nativeSetImmediate(() => {
+        if (kept.get(id) !== run) return;
+        kept.delete(id);
+        run();
+      });
     }
-    kept = [];
     jupyter.abortSignal(cellRunning);
   },
   // The debugger's rich variable viewer (#18), synchronously: it runs while
@@ -549,7 +559,7 @@ globalThis.__cdpk = {
     if (work <= stoppedWork) await never();
     sendingIsOver();
     const buffers = buffers64.map((b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0)));
-    return await runAs(newOwner(work), () => jupyter.commDispatch(msgType, content, metadata, buffers, ownSignal));
+    return await runAs(work, () => jupyter.commDispatch(msgType, content, metadata, buffers, ownSignal));
   },
   // The same, for a message the host wrote to stdin (Node and Deno). A
   // value passed as a CDP call argument is compiled as source, and V8's
@@ -591,17 +601,17 @@ Object.defineProperty(globalThis, "__cdpk", { enumerable: false });
 // Deno exits when an interrupt ends a timer's callback, and the notebook's
 // state goes with it; a microtask it can end safely (#647). So on Deno a cell's
 // timers run their callbacks in one, right after the timer fires.
-if (isDeno || ownsWork) {
+if (ownsWork) {
   for (const name of ["setTimeout", "setInterval", "setImmediate"]) {
     const native = globalThis[name];
     const { [name]: timer } = {
       [name](callback, ...args) {
         if (typeof callback !== "function") return apply(native, this, [callback, ...args]);
-        const owner = ownerNow();
+        const n = ownerNow();
         const at = epoch;
         // Now, not as it fires: refresh() fires a timeout again, and a call
         // site kept for later would keep each link of a chain of timeouts.
-        const fromCell = owner !== undefined && calledByCell(timer);
+        const fromCell = n !== undefined && calledByCell(timer);
         // An interrupt ends a callback before its `finally`. An interval
         // found still busy was ended so, and would be busy again.
         let busy = false;
@@ -618,14 +628,26 @@ if (isDeno || ownsWork) {
           });
         };
         const later = function (...given) {
+          // Fired again, by refresh(): this call stands for the one held back.
+          kept.delete(id);
           if (busy && name === "setInterval") return nativeClearInterval(id);
-          if (!fromCell || !isStopped(owner, at)) return run(this, given);
-          if (name === "setInterval") {
-            // One only being stopped fires again by itself.
-            if (stopped.has(owner.n)) nativeClearInterval(id);
-          } else if (!stopped.has(owner.n)) {
-            kept.push({ owner, id, run: () => run(this, given) });
+          if (fromCell) {
+            if (at <= stopped.get(n)) {
+              if (name === "setInterval") nativeClearInterval(id);
+              return;
+            }
+            if (stopping.has(n) && !readers.has(n)) {
+              // An interval fires again by itself.
+              if (name === "setInterval") return;
+              // Node's close() clears a timeout without the global.
+              const armed = id._onTimeout;
+              kept.set(id, bind(() => {
+                if (!(at <= stopped.get(n)) && !(armed && !id._onTimeout)) run(this, given);
+              }));
+              return;
+            }
           }
+          return run(this, given);
         };
         return (id = apply(native, this, [later, ...args]));
       },
@@ -642,8 +664,11 @@ if (ownsWork) {
     const native = globalThis[name];
     globalThis[name] = {
       [name](id) {
-        // Node also takes a timeout's number.
-        if (kept.length > 0) kept = kept.filter((timeout) => timeout.id !== id && +timeout.id !== id);
+        kept.delete(id);
+        // Node also takes a timeout's number, or that as a string.
+        if (kept.size > 0 && (typeof id === "number" || typeof id === "string")) {
+          for (const timeout of kept.keys()) if (+timeout === +id) kept.delete(timeout);
+        }
         return apply(native, this, [id]);
       },
     }[name];

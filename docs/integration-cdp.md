@@ -252,14 +252,15 @@ on Deno, on Node 24 and later, and on an older Node launched with the flag
   cells may share what waits on it. So does one set after the interrupt,
   say by a listener on a server the cell made. The function that
   `ganymede.controls.interact` reruns isn't counted as the cell's.
-- Work that has read `ganymede.signal` keeps its timers, so that a
-  `while (!signal.aborted)` loop reaches the code after it.
+- Work that has read `ganymede.signal` by the time the interrupt ends keeps
+  its timers, so that a `while (!signal.aborted)` loop reaches the code
+  after it.
   `ganymede.sql`, `ganymede.sh`, shell cells and
   [`ganymede.host()`](ganymede-api.md#other-notebooks-ganymede-host) calls
   without a signal of their own read it too.
 - A cell or handler that ends by itself during an interrupt isn't stopped:
   what it left running goes on, and a timeout of its that fired meanwhile
-  calls back when the interrupt ends.
+  calls back just after the interrupt ends, unless cleared by then.
 
 Interrupts run one after another. While any is in flight or waiting its
 turn, a new cell or comm handler waits to be sent, so that no termination
@@ -286,11 +287,11 @@ Some limits remain:
 
 - **Node with async hooks on** (`createHook`, or `AsyncLocalStorage` on a
   Node below 24 launched without the flag [above](#launch)) aborts when a
-  terminated callback leaves its async context on Node's stack. On Node 22 the target empties that stack just before the
-  termination, with `process.binding("async_wrap")`. Node 24 removed that
-  way in, so there an interrupt after `createHook` ends the runtime. The
-  kernel says that the state is gone, and starts a new one on the next
-  cell.
+  terminated callback leaves its async context on Node's stack. On Node 22
+  the target empties that stack just before the termination, with
+  `process.binding("async_wrap")`. Node 24 removed that way in, so there an
+  interrupt after `createHook` ends the runtime. The kernel says that the
+  state is gone, and starts a new one on the next cell.
 - An `abort` listener on `ganymede.signal` that never returns runs inside
   the inspector's own call, which no later interrupt reaches. Restart the
   kernel.
@@ -301,10 +302,14 @@ Some limits remain:
   library work that later cells share. The cell is reported `Interrupted`
   all the same, and `ganymede.signal` aborts, as below, so a loop that
   checks it stops.
+- So can a loop that sleeps through a module's function, such as
+  `await delay(5)` with `delay` imported from your own `./util.ts` or from
+  npm: the module set the timer, not the cell.
 - A promise that waits on a timer of the interrupted cell never settles. A
   later cell that shares it, say one that a function from an earlier cell
   cached, waits too.
-- Work that has read `ganymede.signal` runs on unless it heeds it.
+- Work that had read `ganymede.signal` when the interrupt ended runs on
+  unless it heeds it.
 - A Node target below 24 launched without the flag, as under a Deno host,
   can't tell whose a timer is, so a loop that waits on one can run on.
 - Deno can still exit for a timer imported from `node:timers`, or an
@@ -312,6 +317,8 @@ Some limits remain:
   don't run in a microtask as the global timers' callbacks do, and Deno
   exits when such a callback is terminated. The kernel then says that the
   state is gone, and starts a new runtime on the next cell.
+- Interrupting a loop that waits on a file can also, now and then, end Deno
+  itself. The kernel reports that in the same way.
 
 Then it calls `__cdpk.abortSignal()`, which aborts
 [`ganymede.signal`](ganymede-api.md#stopping-on-interrupt-ganymede-signal), so
