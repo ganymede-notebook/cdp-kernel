@@ -188,9 +188,10 @@ its own `PWD`, `OLDPWD` and bash's own variables: a change to them on
 `export STAGE=dev` in a shell cell, setting `process.env.STAGE` to the
 value it already had changes nothing, and the shell keeps `dev`.
 `FORCE_COLOR=1`, which the kernel sets for TypeScript cells, isn't passed
-on; another value is. These don't carry over: aliases, shell options such as `set -e` or `shopt`,
-traps, `umask`, bash's own variables such as `RANDOM`, and a function bash
-can't print back, such as one named `a=b` or `if`.
+on; another value is. These don't carry over: aliases, shell options
+such as `set -e` or `shopt`, traps, `umask`, bash's own variables such as
+`RANDOM`, and a function bash can't print back, such as one named `a=b`
+or `if`.
 
 A script that sets its own `EXIT` trap, or runs `exec`, keeps the state
 from before it ran, and so does an interrupted one. A restart starts
@@ -239,6 +240,65 @@ kernel.
 - The browser target, which the iPad and iPhone apps use, and workerd
   can't start processes. A shell cell fails there at once and says so.
 - `bash` must be on `PATH`. The bash 3.2 that macOS ships works.
+
+## SQL cells
+
+A cell whose first line is `%%sql` holds SQL. It runs on the same
+in-memory DuckDB database as
+[`ganymede.sql`](ganymede-api.md#sql-with-duckdb) and shows the result as
+a table. It needs no option.
+
+```ts
+const min = 2000;
+```
+
+```sql
+%%sql
+select moon, radius_km
+from (values ('Io', 1821.6), ('Ganymede', 2634.1), ('Callisto', 2410.3)) as m(moon, radius_km)
+where radius_km > ${min}
+order by radius_km desc
+```
+
+`${name}` takes a value from a TypeScript cell. A dotted or indexed path
+works too: `${a.b}`, `${rows[0].id}`, `${o["k"]}`, with a number or a
+string as the index. The value is a bound parameter, as in the tag, so it
+can't change the query. `ganymede.sql.raw(text)` kept in a variable puts
+text into the query. Anything else, such as a call or an operator, fails
+the cell before anything runs: set a variable in a TypeScript cell first.
+So does a `${...}` inside quotes or `$$`, where it would be text. In a
+comment it is left alone. The rest of the cell is the SQL as you wrote
+it.
+
+With `--out NAME`, the result goes into a variable and isn't shown. It is
+the only option:
+
+```sql
+%%sql --out big
+select range as n from range(10) where range > 6
+```
+
+```ts
+big.rows.map((row) => row.n);  // [ 7, 8, 9 ]
+```
+
+Statements separated by `;` run in order on one connection, and the last
+one's result shows. There is no transaction around them unless you write
+one. A failure stops there: the statements before it have run, and the
+error says which one failed. A query that fails doesn't set `--out`'s
+variable, so it keeps what it had before. A new name isn't set at all (on
+Bun and the browser target it is `undefined`).
+
+**Interrupt** stops the running query, and no later statement runs. In
+the browser target, DuckDB can't stop in the middle of some steps, such
+as a large join with no equality condition. The cell stops at once, and
+the next query waits until that step ends.
+
+SQL cells work on Node, Deno, Bun and the browser target, which the iPad
+and iPhone apps use. workerd has no DuckDB, so they fail there. Editors
+and frontends see no TypeScript in them beyond `--out`'s variable, and
+rename won't change a name that a SQL cell uses. In a console, a SQL cell
+runs once it ends with `;` or a blank line.
 
 ## Interrupt
 

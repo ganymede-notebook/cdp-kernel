@@ -7,6 +7,16 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- **SQL cells**: a cell starting `%%sql` runs on `ganymede.sql`'s DuckDB
+  database and shows the result. `${name}` takes a TypeScript value as a
+  bound parameter, `--out NAME` keeps the result, and statements separated
+  by `;` run in order
+  ([#646](https://github.com/ganymede-notebook/cdp-kernel/issues/646)).
+- On workerd, `ganymede.sql` now fails with the reason: workerd has no
+  DuckDB ([#646](https://github.com/ganymede-notebook/cdp-kernel/issues/646)).
+- On the browser target, a `?` in a dollar-quoted or `E'...'` string or a
+  nested comment is no longer taken for a `ganymede.sql` parameter
+  ([#646](https://github.com/ganymede-notebook/cdp-kernel/issues/646)).
 - **Shell cells** (new, off by default, may change): with
   `cdp-kernel install --shell-cells`, a cell starting `%%bash` or `%%sh`
   runs as bash on the Node, Deno and Bun targets, and

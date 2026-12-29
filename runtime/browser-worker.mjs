@@ -189,6 +189,8 @@ function install({ base, cdn: cdnBase, modules: moduleMap, params, version }) {
     // aborts the running ones on interrupt.
     startCell: jupyter.startCell,
     abortSignal: jupyter.abortSignal,
+    // A %%sql cell (#646), on ganymede.sql's database.
+    sqlCell: jupyter.sqlCell,
     async commDispatch(msgType, content, metadata, buffers64, ownSignal) {
       const buffers = buffers64.map((b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0)));
       return await jupyter.commDispatch(msgType, content, metadata, buffers, ownSignal);

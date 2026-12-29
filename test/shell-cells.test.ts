@@ -15,7 +15,7 @@ import { Debugger } from "../src/debugger.ts";
 import { KernelCore } from "../src/kernel-core.ts";
 import { LanguageService } from "../src/language-service.ts";
 import type { OutgoingMessage } from "../src/message.ts";
-import { languageCode, parseShellCell, type ShellCells, shellCellIsComplete } from "../src/shell-cell.ts";
+import { languageCode, parseShellCell, type ShellCells, shellCellIsComplete } from "../src/magic-cell.ts";
 import { Target } from "../src/target.ts";
 import type { KernelTarget } from "../src/target-api.ts";
 import { loadTypeStripper } from "../src/transform.ts";

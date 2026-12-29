@@ -146,7 +146,19 @@ export class AsyncDuckDB {
   async connect() {
     await this.call("connect");
     const batch = { schema: { fields: [{ name: "x", type: "Int32" }] }, numRows: 1, getChildAt: () => ({ get: () => 1 }) };
-    return { send: async () => [batch], close: async () => {} };
+    // What was sent is kept in globalThis.sent; a query with "slow" in it
+    // runs until it's cancelled, and one with "nope" fails.
+    let cancel;
+    return {
+      send: async (text) => {
+        (globalThis.sent ??= []).push(text);
+        if (text.includes("nope")) throw new Error("Catalog Error: nope");
+        if (text.includes("slow")) await new Promise((resolve) => (cancel = resolve));
+        return [batch];
+      },
+      cancelSent: async () => cancel?.(),
+      close: async () => {},
+    };
   }
   async terminate() { this.worker.terminate(); }
 }`,
@@ -442,4 +454,46 @@ test("preload modules reach the host page, before the first cell and after a res
   await busy;
   assert.equal(await evaluate<number>("globalThis.aborted"), 3);
   assert.equal(result(await execute("typeof device.echo")), "'function'");
+});
+
+test("%%sql cells run on the page's DuckDB (#646)", { skip }, async (t) => {
+  FILES["/duckdb/eh.worker.js"] = DUCKDB_WORKER;
+  t.after(() => delete FILES["/duckdb/eh.worker.js"]);
+  const { execute, request } = await open(t);
+  await execute("globalThis.duckdbWorker = true; const q = \"x' or 1=1\";");
+
+  let r = await execute("%%sql\nselect 1 where ${q} <> $$?$$; select ${q}");
+  assert.equal(of(r, "execute_reply")[0].status, "ok");
+  assert.match(String(result(r)), /Table \(1 row, 1 column\)/);
+  // Each value a literal, in its own statement; on by default, no option.
+  const expected = ["select 1 where 'x'' or 1=1' <> $$?$$", "select 'x'' or 1=1'"];
+  assert.equal(result(await execute(`sent.join("|") === ${JSON.stringify(expected.join("|"))}`)), "true");
+
+  r = await execute("%%sql --out big\nselect 2");
+  assert.equal(result(r), undefined);
+  assert.equal(result(await execute("big.rows[0].x")), "1");
+
+  r = await execute("%%sql --out big\nselect 3; select nope");
+  assert.equal(of(r, "execute_reply")[0].evalue, "statement 2 of 2: Catalog Error: nope");
+  assert.deepEqual(of(r, "execute_reply")[0].traceback, ["SqlCellError: statement 2 of 2: Catalog Error: nope"]);
+  assert.equal(result(await execute("big.rows[0].x")), "1");
+  await execute("%%sql --out fresh\nselect nope");
+  assert.match(String(result(await execute("typeof fresh"))), /undefined/);
+
+  for (const [code, ename] of [["%%sql\nselect ${f()}", "SqlCellError"], ["%%sql\nselect 4; select ${nobody}", "ReferenceError"]]) {
+    r = await execute(code);
+    assert.equal(of(r, "execute_reply")[0].ename, ename);
+  }
+  assert.equal(result(await execute("sent.some((s) => s.includes('select 4'))")), "false");
+
+  await execute("sent.length = 0");
+  const running = execute("%%sql\nselect slow; select 5");
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await request("control", "interrupt_request", {});
+  assert.equal(of(await running, "execute_reply")[0].ename, "Interrupted");
+  assert.equal(result(await execute("sent.join()")), "'select slow'");
+
+  assert.equal(of(await request("shell", "is_complete_request", { code: "%%sql\nselect 1;" }), "is_complete_reply")[0].status, "complete");
+  const completed = of(await request("shell", "complete_request", { code: "%%sql\nMat", cursor_pos: 9 }), "complete_reply")[0];
+  assert.deepEqual(completed.matches, []);
 });

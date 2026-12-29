@@ -24,7 +24,7 @@ import {
 } from "./transform.ts";
 import { checkIsComplete, codePointToUtf16Index, exprAtCursor, inspectTarget, utf16ToCodePointIndex } from "./text.ts";
 import { type HistoryEntry, queryHistory } from "./history.ts";
-import { languageCode, parseShellCell, shellCellIsComplete, type ShellCells, shellCellSource, shellRefusal } from "./shell-cell.ts";
+import { cellIsComplete, cellRefusal, cellSource, languageCode, parseMagicCell, type ShellCells } from "./magic-cell.ts";
 import { type CdpParams, type EvaluateResult, isRecord } from "./cdp.ts";
 import { buildTraceback, type CallFrame, type CellRecord, cellName, TRACEBACK_MIME } from "./traceback.ts";
 
@@ -129,8 +129,14 @@ export const DIAGNOSTICS_TARGET = "cdp-kernel.diagnostics.v1";
  */
 export const LANGUAGE_TARGET = "cdp-kernel.language.v1";
 
-/** A shell cell that isn't run at all (#645). */
-class ShellRefused extends Error {}
+/** A %%bash or %%sql cell that isn't run at all (#645, #646). */
+class CellRefused extends Error {
+  readonly ename: string;
+  constructor(ename: string, evalue: string) {
+    super(evalue);
+    this.ename = ename;
+  }
+}
 
 /** Errors from launching a target, which `KernelHost.fault` doesn't get. */
 const launchFailures = new WeakSet<object>();
@@ -417,7 +423,7 @@ export class KernelCore {
 
   async #diagnosticsAnswer(data: JsonObject): Promise<JsonObject> {
     const code = typeof data.code === "string" ? data.code : "";
-    if (parseShellCell(code) !== null) return { diagnostics: [] };
+    if (parseMagicCell(code) !== null) return { diagnostics: [] };
     const found = (await this.#types?.diagnostics?.(code)) ?? null;
     // Offsets in code points, as cursor_pos is.
     const diagnostics = found?.map((d) => ({
@@ -436,7 +442,7 @@ export class KernelCore {
     if (data.op === "signature") {
       const code = typeof data.code === "string" ? data.code : "";
       const cursor = typeof data.cursor === "number" ? codePointToUtf16Index(code, data.cursor) : code.length;
-      if (parseShellCell(code) !== null) return { signature: null };
+      if (parseMagicCell(code) !== null) return { signature: null };
       return { signature: (await types?.signature?.(code, cursor)) ?? null };
     }
     if (data.op !== "definition" && data.op !== "rename") return { error: `unknown op: ${JSON.stringify(data.op ?? null)}` };
@@ -446,10 +452,10 @@ export class KernelCore {
     if (!Array.isArray(cells) || !cells.every((c) => typeof c === "string")) return unknown;
     if (typeof cell !== "number" || !Number.isInteger(cell) || cell < 0 || cell >= cells.length) return unknown;
     if (typeof cursor !== "number") return unknown;
-    if (parseShellCell(cells[cell] as string) !== null) return unknown;
-    // A shell cell's text is bash: all it declares is --out's variable, and
-    // no span can point into it (#645).
-    const shell = (cells as string[]).map((c) => parseShellCell(c) !== null);
+    if (parseMagicCell(cells[cell] as string) !== null) return unknown;
+    // A %%bash or %%sql cell's text isn't TypeScript: what stands for it is
+    // made up, so no span can point into it (#645, #646).
+    const magic = (cells as string[]).map((c) => parseMagicCell(c)?.kind);
     const texts = (cells as string[]).map(languageCode);
     const utf16 = codePointToUtf16Index(texts[cell], cursor);
     const span = (s: CellSpan) => ({
@@ -459,14 +465,18 @@ export class KernelCore {
     });
     if (data.op === "definition") {
       const found = (await types?.definition?.(texts, cell, utf16)) ?? null;
-      return { locations: found === null || found.some((s) => shell[s.cell]) ? null : found.map(span) };
+      return { locations: found === null || found.some((s) => magic[s.cell] !== undefined) ? null : found.map(span) };
     }
     if (typeof data.newName !== "string") return unknown;
     const found = (await types?.rename?.(texts, cell, utf16, data.newName)) ?? null;
     if (found === null) return unknown;
     if ("error" in found) return { error: found.error };
-    if (found.edits.some((e) => shell[e.cell])) {
+    const inMagic = found.edits.map((e) => magic[e.cell]).find((kind) => kind !== undefined);
+    if (inMagic === "bash") {
       return { error: "This name is set by --out on a %%bash cell, so rename can't change it" };
+    }
+    if (inMagic === "sql") {
+      return { error: "A %%sql cell uses this name, in ${...} or --out, so rename can't change it" };
     }
     return { edits: found.edits.map((e) => ({ ...span(e), text: e.text })) };
   }
@@ -1054,7 +1064,8 @@ export class KernelCore {
           break;
         case "is_complete_request": {
           const text = String(msg.content.code ?? "");
-          this.#reply("shell", peer, msg, "is_complete_reply", parseShellCell(text) === null ? checkIsComplete(text) : shellCellIsComplete(text));
+          const magic = parseMagicCell(text);
+          this.#reply("shell", peer, msg, "is_complete_reply", magic === null ? checkIsComplete(text) : cellIsComplete(magic, text));
           break;
         }
         case "inspect_request":
@@ -1105,7 +1116,7 @@ export class KernelCore {
     const cursorCp = typeof msg.content.cursor_pos === "number"
       ? msg.content.cursor_pos
       : utf16ToCodePointIndex(code, code.length);
-    if (parseShellCell(code) !== null) return { status: "ok", found: false, data: {}, metadata: {} };
+    if (parseMagicCell(code) !== null) return { status: "ok", found: false, data: {}, metadata: {} };
     const cursor = codePointToUtf16Index(code, cursorCp);
     const path = inspectTarget(code, cursor);
     const detail = msg.content.detail_level === 1 ? 1 : 0;
@@ -1124,7 +1135,7 @@ export class KernelCore {
     const cursorCp = typeof msg.content.cursor_pos === "number"
       ? msg.content.cursor_pos
       : utf16ToCodePointIndex(code, code.length);
-    if (parseShellCell(code) !== null) return { status: "ok", matches: [], cursor_start: cursorCp, cursor_end: cursorCp, metadata: {} };
+    if (parseMagicCell(code) !== null) return { status: "ok", matches: [], cursor_start: cursorCp, cursor_end: cursorCp, metadata: {} };
     const cursor = codePointToUtf16Index(code, cursorCp);
     // Both at once: the language service may not answer within its budget.
     const [runtime, typed] = await Promise.all([
@@ -1247,9 +1258,10 @@ export class KernelCore {
 
   async #evaluateCell(target: KernelTarget, cell: CellRecord): Promise<EvaluateResult> {
     const code = cell.code;
-    // A shell cell runs as TypeScript that hands its bash to the target (#645).
-    const shell = parseShellCell(code);
-    const written = shell === null ? code : shellCellSource(shell);
+    // A %%bash or %%sql cell runs as TypeScript that hands its text to the
+    // target (#645, #646).
+    const magic = parseMagicCell(code);
+    const written = magic === null ? code : cellSource(magic);
     // Object-literal wrapping (Deno's evaluate_line_with_object_wrapping):
     // try `({ ... })` first and fall back to the code as written.
     // While debugging, cells carry the path JupyterLab gave them and keep a
@@ -1272,7 +1284,7 @@ export class KernelCore {
         if (!(err instanceof CellSyntaxError)) throw err;
       }
     }
-    return target.evaluate(transform(written), { stopsItself: shell !== null });
+    return target.evaluate(transform(written), { stopsItself: magic !== null });
   }
 
   /** execute_request's user_expressions, each as its value's MIME bundle or the error it threw (#340). */
@@ -1345,11 +1357,11 @@ export class KernelCore {
     this.#running++;
     this.#unflushed++;
     this.#cellRunning = true;
-    const shell = parseShellCell(code);
+    const magic = parseMagicCell(code);
     try {
-      // A shell cell that can't run fails before anything does (#645).
-      const refusal = shell === null ? null : shellRefusal(shell, this.#host.shellCells ?? "off", this.#runtime);
-      if (refusal !== null) throw new ShellRefused(refusal);
+      // A %%bash or %%sql cell that can't run fails before anything does.
+      const refusal = magic === null ? null : cellRefusal(magic, this.#host.shellCells ?? "off", this.#runtime);
+      if (refusal !== null) throw new CellRefused(refusal.ename, refusal.evalue);
       const target = await this.#targetForCell();
       if (target.notice !== undefined && this.#noticeShownFor !== target) {
         // Once per target, in the first cell it runs.
@@ -1374,8 +1386,9 @@ export class KernelCore {
           evalue: described.message,
           traceback: (described.stack || `${described.name}: ${described.message}`).split("\n"),
         };
-        // A failed command is all a shell cell's error says: its frames are the kernel's.
-        if (shell !== null && error.ename === "ShellCellError") error.traceback = [`${error.ename}: ${error.evalue}`];
+        // A failed command or query is all the error says: the frames are the
+        // kernel's, or are in the TypeScript the cell ran as.
+        if (magic?.kind === "sql" || (magic?.kind === "bash" && error.ename === "ShellCellError")) error.traceback = [`${error.ename}: ${error.evalue}`];
         else structured = this.#structuredTraceback(error, described.stack, result.exceptionDetails.stackTrace?.callFrames, cell);
       } else if (!silent && result.result.type !== "undefined") {
         await target.broadcastResult(count, result.result);
@@ -1384,8 +1397,8 @@ export class KernelCore {
       if (!result.exceptionDetails) userExpressions = await this.#userExpressions(target, msg.content.user_expressions);
       await target.flush();
     } catch (err) {
-      if (err instanceof ShellRefused) {
-        error = { ename: "ShellCellError", evalue: err.message, traceback: [`ShellCellError: ${err.message}`] };
+      if (err instanceof CellRefused) {
+        error = { ename: err.ename, evalue: err.message, traceback: [`${err.ename}: ${err.message}`] };
       } else if (err instanceof CellSyntaxError) {
         // Deno reports these as an opaque "Execution failed".
         error = { ename: "SyntaxError", evalue: err.message, traceback: [`SyntaxError: ${err.message}`] };

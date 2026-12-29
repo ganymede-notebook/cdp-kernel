@@ -42,6 +42,10 @@ Name runtimes to measure only those (`npm run bench -- node bun`), and add
 `--json PATH` to keep every sample. `CDPK_BENCH_RUNS` (default 5) and
 `CDPK_BENCH_CELLS` (default 20) set the sample counts.
 
+The tests of `%%sql` cells run DuckDB, which `npm test` installs from the
+npm registry. If the registry can't be reached they are skipped, saying
+so; in CI (`CI` set) they always run.
+
 The e2e suite follows Deno's `tests/integration/jupyter_tests.rs` and adds
 the gaps those tests leave: display ordering, TS, imports, `npm:`/`jsr:`,
 completion, and `update_display_data`. Set `CDPK_E2E_OFFLINE=1` to skip the

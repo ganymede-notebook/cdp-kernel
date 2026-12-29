@@ -48,6 +48,7 @@ export const WORKER_MODULES = [
   "table.mjs",
   "table-paging.mjs",
   "sql.mjs",
+  "sql-text.mjs",
   "chart.mjs",
   "evaluator.mjs",
   "introspect.mjs",

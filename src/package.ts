@@ -55,6 +55,7 @@ export const RUNTIME_FILES = [
   "table-paging.mjs",
   "variables.mjs",
   "sql.mjs",
+  "sql-text.mjs",
   "chart.mjs",
   "node-hooks.mjs",
   "deno-compat.mjs",

@@ -221,6 +221,18 @@ def checks(runtime, workdir, offline):
         _, out = s.run("sh.stdout")
         assert "/ yes" in result_of(out)["text/plain"], out
 
+    def sql_cell(s):
+        # %%sql cells (#646): on by default, on ganymede.sql's database.
+        reply, out = s.run("const above = 1")
+        reply, out = s.run("%%sql\ncreate or replace table e2e as select range as n from range(4);\nselect n from e2e where n > ${above}")
+        if runtime.split("-")[0] == "workerd":
+            assert reply["status"] == "error" and reply["ename"] == "SqlCellError", reply
+            return
+        assert reply["status"] == "ok" and "Table (2 rows, 1 column)" in result_of(out)["text/plain"], (reply, out)
+        s.run("%%sql --out found\nselect count(*) as c from e2e")
+        _, out = s.run("found.rows[0].c")
+        assert strip_ansi(result_of(out)["text/plain"]) == "4", out
+
     def execute_result(s):
         reply, out = s.run("1 + 1")
         assert strip_ansi(result_of(out)["text/plain"]) == "2", out
@@ -1273,7 +1285,8 @@ def checks(runtime, workdir, offline):
     if runtime == "workerd":
         # A request can't block on stdin, and workerd has no cwd of its own.
         tests = [t for t in tests if t not in (prompt_stdin, import_meta)]
-        tests += [request_scoped_apis, import_meta_workerd, session_carries_over]
+        # A %%sql cell only says here that there is no DuckDB.
+        tests += [request_scoped_apis, import_meta_workerd, session_carries_over, sql_cell]
         if not offline:
             tests.append(workerd_fetch)
     else:
@@ -1289,6 +1302,9 @@ def checks(runtime, workdir, offline):
         tests.append(usage_request)
     if not offline:
         tests += [npm_import, jsr_import, typed_jsr_import, typed_globals]
+        # Its first query installs DuckDB from the npm registry.
+        if runtime != "workerd":
+            tests.append(sql_cell)
         # Deno targets resolve npm: themselves; the lockfile is the kernel's.
         if not runtime.startswith("deno"):
             tests.append(npm_lockfile)

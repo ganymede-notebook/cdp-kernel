@@ -262,7 +262,7 @@ globalThis.__cdpk = {
   },
 
 
-  // A %%bash cell (#645), as src/shell-cell.ts writes it. shellCheck is
+  // A %%bash cell (#645), as src/magic-cell.ts writes it. shellCheck is
   // apart from it, so --out's variable is set before a failure is thrown.
   async shellCell({ script, out }) {
     // Only --out's variable is ever read, so only then is the output kept.
@@ -271,6 +271,9 @@ globalThis.__cdpk = {
   shellCheck(result) {
     if (result.code !== 0) throw shellFailure(result);
   },
+
+  // A %%sql cell (#646), on ganymede.sql's database.
+  sqlCell: (statements) => jupyter.sqlCell(statements),
 
   // Cell code awaits this first; see PRELUDE in src/transform.ts.
   tick: yieldTask,

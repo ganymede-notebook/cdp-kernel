@@ -1,6 +1,6 @@
 // @ts-self-types="./shell-error.d.mts"
 // What shell cells and ganymede.sh fail with. On its own, and with no
-// imports, since the kernel (src/shell-cell.ts) and every target load it,
+// imports, since the kernel (src/magic-cell.ts) and every target load it,
 // while runtime/shell.mjs, which starts processes, loads only where it can.
 
 export class ShellCellError extends Error {

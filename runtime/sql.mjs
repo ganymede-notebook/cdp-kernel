@@ -12,8 +12,10 @@
 // apps' in-app kernel). The packages load through the cell's own import,
 // so npm: resolution and the browser target's CDN apply as in a cell.
 //
-// No static imports beyond table.mjs: this file must load in every target.
+// No static imports beyond table.mjs and sql-text.mjs: this file must load
+// in every target.
 
+import { sqlRegions } from "./sql-text.mjs";
 import { fieldsOf, tableBundle, tableSource, timeText, uniqueNames } from "./table.mjs";
 
 export { timeText, uniqueNames };
@@ -49,6 +51,14 @@ export function duckdbBundles(jsDelivr, mapped) {
   }
   return bundles;
 }
+
+/** What a %%sql cell fails with: DuckDB's message, or why it can't run. */
+export class SqlCellError extends Error {}
+// On the prototype, so the stack's first line names it too.
+SqlCellError.prototype.name = "SqlCellError";
+
+/** A %%sql cell's way in (display.mjs), not part of ganymede.sql's own API. */
+export const RUN_CELL = Symbol("cdpk.sql.cell");
 
 const $display = Symbol.for("Jupyter.display");
 const RAW = Symbol("cdpk.sql.raw");
@@ -170,34 +180,32 @@ function literalText(value) {
 
 /**
  * The query with each `?` placeholder replaced by its parameter as a
- * literal. A `?` inside a string, a quoted name or a comment is left as it
- * is. duckdb-wasm can cancel only an unprepared query, so it runs this.
- * Dollar-quoted (`$$…$$`) and `E'…'` strings and nested comments aren't
- * recognized: a `?` in one counts as a placeholder, and the count then
- * fails to match the parameters and throws.
+ * literal. A `?` inside a string, a quoted name, a dollar-quoted string or
+ * a comment is left as it is. duckdb-wasm can cancel only an unprepared
+ * query, so it runs this.
  */
 export function inlineParams(text, params) {
   if (params.length === 0) return text;
   let out = "";
   let next = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    const end =
-      c === "'" || c === '"' ? text.indexOf(c, i + 1) :
-      c === "-" && text[i + 1] === "-" ? text.indexOf("\n", i) :
-      c === "/" && text[i + 1] === "*" ? text.indexOf("*/", i + 2) + 1 :
-      undefined;
-    if (end !== undefined) {
-      // A doubled quote ('it''s') reads as two strings back to back.
-      const stop = end < 0 || end === 0 ? text.length : end + 1;
-      out += text.slice(i, stop);
-      i = stop - 1;
-    } else if (c === "?") {
+  for (const region of sqlRegions(text)) {
+    if (region.kind !== "code") {
+      out += text.slice(region.start, region.end);
+      continue;
+    }
+    for (let i = region.start; i < region.end; i++) {
+      if (text[i] !== "?") {
+        out += text[i];
+        continue;
+      }
       if (next >= params.length) throw new RangeError("ganymede.sql: more ? placeholders than parameters");
-      // A space after a quote, so 'a'? doesn't read as one string 'a''x'.
-      if (out.endsWith("'") || out.endsWith('"')) out += " ";
+      // A space on each side where the literal would join what's there:
+      // 'a'? would read as one string 'a''x', and E? as an E'' string,
+      // where a backslash in the value could end it.
+      if (/['"$\p{ID_Continue}]$/u.test(out)) out += " ";
       out += sqlLiteral(params[next++]);
-    } else out += c;
+      if (/^['"\p{ID_Continue}]/u.test(text.slice(i + 1, i + 3))) out += " ";
+    }
   }
   if (next < params.length) throw new RangeError("ganymede.sql: more parameters than ? placeholders");
   return out;
@@ -215,6 +223,19 @@ const DUCK_TYPES = {
   object: "JSON",
   duration: "VARCHAR",
 };
+
+/** `promise`, or `signal`'s reason as soon as it aborts. */
+function unlessAborted(promise, signal) {
+  if (!signal) return promise;
+  let wake;
+  const aborted = new Promise((resolve) => {
+    wake = resolve;
+    if (signal.aborted) resolve();
+    else signal.addEventListener("abort", resolve, { once: true });
+  });
+  return Promise.race([aborted.then(() => signal.throwIfAborted()), promise])
+    .finally(() => signal.removeEventListener("abort", wake));
+}
 
 /**
  * @param {{
@@ -238,10 +259,9 @@ export function createSql({ importModule, mapped, signal, openEngine }) {
     throw err;
   }));
 
-  async function run(text, params) {
-    // The cell's signal, read before the first open's wait, so a cell that
-    // starts meanwhile doesn't take the query over.
-    const s = signal?.();
+  // `s`: the cell's signal, read before the first open's wait, so a cell
+  // that starts meanwhile doesn't take the query over.
+  async function run(text, params, s = signal?.()) {
     const e = await open();
     if (s?.aborted) throw s.reason;
     const onAbort = () => e.interrupt?.();
@@ -264,6 +284,33 @@ export function createSql({ importModule, mapped, signal, openEngine }) {
   sql.query = (text, params = []) => {
     if (typeof text !== "string") return Promise.reject(new TypeError("ganymede.sql.query: text must be a string"));
     return run(text, params.map(toParam));
+  };
+
+  /**
+   * A %%sql cell's statements, in order, giving the last one's result. All
+   * the values are turned into parameters before the first runs. A failure
+   * stops there, saying which statement when there is more than one.
+   */
+  sql[RUN_CELL] = async (statements) => {
+    const s = signal?.();
+    let running = "";
+    try {
+      const composed = statements.map(({ strings, values }) => compose(strings, values));
+      if (composed.length === 0) return undefined;
+      // Raced, so an interrupt during a first load doesn't wait for it.
+      await unlessAborted(open(), s);
+      let result;
+      for (const [i, { text, params }] of composed.entries()) {
+        if (composed.length > 1) running = `statement ${i + 1} of ${composed.length}: `;
+        result = await run(text, params, s);
+        // An interrupt the database missed stops here, before the next one.
+        if (s?.aborted) throw s.reason;
+      }
+      return result;
+    } catch (err) {
+      if (s?.aborted) throw s.reason;
+      throw new SqlCellError(running + (err instanceof Error ? err.message : String(err)));
+    }
   };
 
   sql.raw = (text) => ({ [RAW]: String(text) });
@@ -347,6 +394,8 @@ function inWorker() {
 }
 
 function hasNativeRuntime() {
+  // Its nodejs_compat gives workerd a process.versions.node too.
+  if (globalThis.navigator?.userAgent === "Cloudflare-Workers") return false;
   return typeof globalThis.Deno?.version?.deno === "string" || typeof globalThis.Bun?.version === "string" ||
     typeof globalThis.process?.versions?.node === "string" && !inWorker();
 }

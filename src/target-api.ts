@@ -72,7 +72,7 @@ export function createVariableInspector(
 }
 
 export interface EvaluateOptions {
-  /** The script rejects by itself once ganymede.signal aborts, as a shell cell's does (#645). */
+  /** The script rejects by itself once ganymede.signal aborts, as a shell or SQL cell's does (#645, #646). */
   stopsItself?: boolean;
 }
 
