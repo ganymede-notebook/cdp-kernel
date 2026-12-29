@@ -357,7 +357,7 @@ globalThis.__cdpk = {
 
   // Cell code awaits this first; see PRELUDE in src/transform.ts.
   tick: yieldTask,
-  // Node and Deno: the same, for a cell the host has numbered.
+  // Node and Deno: interrupts (#647).
   begin,
   never,
   interrupting,
