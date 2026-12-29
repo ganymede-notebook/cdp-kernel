@@ -263,7 +263,8 @@ globalThis.__cdpk = {
   // A %%bash cell (#645), as src/shell-cell.ts writes it. shellCheck is
   // apart from it, so --out's variable is set before a failure is thrown.
   async shellCell({ script, out }) {
-    return (await shell()).run(script, { show: { stdout: !out, stderr: true } });
+    // Only --out's variable is ever read, so only then is the output kept.
+    return (await shell()).run(script, { show: { stdout: !out, stderr: true }, collect: out });
   },
   shellCheck(result) {
     if (result.code !== 0) throw shellFailure(result);

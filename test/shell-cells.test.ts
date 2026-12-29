@@ -4,7 +4,7 @@
 // it first on PATH.
 import { type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +19,7 @@ import { Target } from "../src/target.ts";
 import type { KernelTarget } from "../src/target-api.ts";
 import { loadTypeStripper } from "../src/transform.ts";
 import { createJupyter } from "../runtime/display.mjs";
+import { createShell, REAPER_SCRIPT } from "../runtime/shell.mjs";
 import { hasBun } from "./bun.ts";
 import { FakeChannels } from "./fake-channels.ts";
 
@@ -141,6 +142,29 @@ function kernel(t: TestContext, runtime: Runtime, options: Options = {}) {
 }
 
 type Kernel = ReturnType<typeof kernel>;
+
+/** A sleep's duration no other process has, to find it by. */
+let sleeps = 0;
+const sleepTag = () => `60.${process.pid}${++sleeps}`;
+/** Whether `sleep <tag>`, or a `timeout` over it, is running. */
+const sleeping = (tag: string) => spawnSync("pgrep", ["-f", `sleep ${tag.replace(".", "\\.")}`]).status === 0;
+
+async function targetPid(k: Kernel): Promise<number> {
+  return Number(/\d+/.exec((await k.ok("process.pid")).result!.replace(/\x1b\[[\d;]*m/g, ""))![0]);
+}
+
+/** Ends the target one of the three ways it can end. */
+async function endTarget(k: Kernel, how: "kill" | "SIGKILL" | "shutdown", pid: number): Promise<void> {
+  if (how === "kill") k.target().kill();
+  else if (how === "SIGKILL") process.kill(pid, "SIGKILL");
+  // On the control channel: the shell one waits behind a running cell.
+  else await k.channels.replyOf("shutdown_reply", k.channels.push("control", "shutdown_request", { restart: true }));
+}
+
+/** Whether the bash on PATH can see past a function's locals (4.2). */
+const seesPastLocals = Number(
+  spawnSync("bash", ["-c", 'echo "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}"'], { encoding: "utf8" }).stdout,
+) >= 42;
 
 /** Sends a cell and waits until it has printed `marker`, so it is under way. */
 async function start(k: Kernel, code: string, marker: string): Promise<string> {
@@ -483,7 +507,256 @@ for (const [runtime, installed] of RUNTIMES) {
     assert.match((await k.ok("r.stdout")).result!, /debugged/);
     assert.equal((await k.run("%%bash\nexit 5")).evalue, "exit code 5");
   });
+
+  test(name("an interrupt ends commands that took their own process group"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    for (const command of ["timeout 90 sleep $T", "set -m; sleep $T & wait", "timeout 90 sleep $T & wait", "(timeout 90 sleep $T; true)"]) {
+      const tag = sleepTag();
+      const id = await start(k, `%%bash\nT=${tag}; echo go; ${command}; touch marker`, "go");
+      await until(() => sleeping(tag), `${command}: under way`);
+      await k.interrupt();
+      assert.equal((await k.wait(id)).ename, "Interrupted", command);
+      await until(() => !sleeping(tag), `${command}: to end`, 10_000);
+      assert.equal((await k.ok("%%bash\necho next")).stdout, "next\n");
+      assert.equal(existsSync(join(k.dir, "marker")), false, command);
+    }
+  });
+
+  test(name("the target ending ends commands that took their own process group"), { skip }, async (t) => {
+    for (const end of ["kill", "SIGKILL", "shutdown"] as const) {
+      const k = kernel(t, runtime);
+      const pid = await targetPid(k);
+      const tags = [sleepTag(), sleepTag(), sleepTag()];
+      await k.ok(`%%bash\nset -m; sleep ${tags[0]} >/dev/null 2>&1 &`);
+      await k.ok(`%%bash\ntimeout 90 sleep ${tags[1]} >/dev/null 2>&1 &`);
+      // While a step runs.
+      await start(k, `%%bash\necho go; timeout 90 sleep ${tags[2]}`, "go");
+      await until(() => tags.every(sleeping), "all three");
+      await endTarget(k, end, pid);
+      await until(() => !tags.some(sleeping), `${end}: all three to end`, 10_000);
+    }
+  });
+
+  // Linux still has them in bash's session; macOS gives no session.
+  test(name("with no dump of the processes, Linux finds them by session"), { skip: skip || process.platform !== "linux" }, async (t) => {
+    const k = kernel(t, runtime);
+    const tag = sleepTag();
+    await k.ok(`%%bash\ntrap true EXIT; timeout 90 sleep ${tag} >/dev/null 2>&1 &`);
+    await until(() => sleeping(tag), "it");
+    k.target().kill();
+    await until(() => !sleeping(tag), "it to end", 10_000);
+  });
+
+  test(name("an extglob function, or one that can't be read back, loses nothing else"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok(
+      "%%bash\nshopt -s extglob\nisnum() { case $1 in +([0-9])) echo num ;; *) echo not ;; esac; }\n" +
+        "function a=b { :; }\nfunction if { :; }\nzed() { echo zed; }\nkept=1; export exp=2",
+    );
+    await k.ok("process.env.T_CHANGED = 'ts'");
+    const ran = await k.ok(
+      "const r = await ganymede.sh('shopt -s extglob; isnum 12; zed; echo $kept $exp $T_CHANGED $ONCE', { env: { ONCE: 'call' } });\nconsole.log(r.stdout)",
+    );
+    assert.equal(ran.stdout, "num\nzed\n1 2 ts call\n\n");
+    assert.equal((await k.ok("%%bash\nshopt -q extglob || echo off")).stdout, "off\n");
+  });
+
+  test(name("exit inside a function keeps the locals out and what they shadow in"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    const setup = "%%bash\na=outer; export e=exported; declare -i n=5; arr=(x y); novalue=seen; ro=before; IFS=,";
+    const show = '%%bash\necho "$a $e $n ${arr[*]} $novalue $ro ${only-unset} ${deep-unset} [$IFS]"';
+    const want = "outer exported 5 x,y seen before unset unset [,]\n";
+    const body =
+      "g() { local a=deeper n=7 deep=1; exit $1; }\n" +
+      "f() { local a=inner e=local n=abc arr=1 only=1 IFS=:; local novalue; local -r ro=locked; fresh=made; g $1; }\n";
+    for (const [how, run, status] of [
+      ["exit", "f 0", "ok"],
+      ["exit 3", "f 3", "error"],
+      ["set -e", "set -e; h() { local a=h n=1; false; }; h", "error"],
+    ]) {
+      await k.ok(setup);
+      assert.equal((await k.run(`%%bash\n${body}${run}`)).status, status, how);
+      assert.equal((await k.ok(show)).stdout, want, how);
+    }
+    // What a function set on a global is kept, where bash can be asked for it.
+    assert.equal((await k.ok('%%bash\necho "${fresh-unset}"')).stdout, seesPastLocals ? "made\n" : "unset\n");
+  });
+
+  test(name("names that only look like bash's own carry over, and IFS"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("%%bash\nEPOCHS=1 COMP_NAME=2 BASH_DIR=3 uid=4; export HOSTNAME=mine; shopt -s nocasematch; IFS=_a");
+    const ran = await k.ok('%%bash\nlist=x_yaz; printf "%s." $list; echo "$EPOCHS$COMP_NAME$BASH_DIR$uid $HOSTNAME"');
+    assert.equal(ran.stdout, "x.y.z.1234 mine\n");
+    assert.equal(ran.stderr, "");
+  });
+
+  test(name("the directory stays as it was spelled, and cd - goes back"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("%%bash\nmkdir -p real/sub other && ln -s real link && cd other && cd ../link");
+    assert.equal((await k.ok("%%bash\npwd; /bin/pwd -L")).stdout, `${k.dir}/link\n${k.dir}/link\n`);
+    assert.equal((await k.ok("%%bash\ncd - >/dev/null; pwd")).stdout, `${k.dir}/other\n`);
+    assert.equal((await k.ok("%%bash\ncd -")).stdout, `${k.dir}/link\n`);
+    assert.equal((await k.ok("%%bash\ncd sub && cd .. && pwd")).stdout, `${k.dir}/link\n`);
+  });
+
+  test(name("an interrupt of a waiting run ends the unawaited step in its way"), { skip }, async (t) => {
+    for (const waiting of ["%%bash\ntouch ran", "console.log('go'); await ganymede.sh('touch ran')"]) {
+      const k = kernel(t, runtime);
+      const tag = sleepTag();
+      await k.ok(`ganymede.sh("sleep ${tag}").catch(() => {}); void 0`);
+      await until(() => sleeping(tag), "the unawaited step");
+      // A cell that isn't using the shell leaves it alone.
+      const other = await start(k, "console.log('go'); await new Promise((r) => setTimeout(r, 60_000))", "go");
+      await k.interrupt();
+      assert.equal((await k.wait(other)).ename, "Interrupted");
+      await k.ok("1");
+      assert.equal(sleeping(tag), true);
+      const id = k.send(waiting);
+      // The TypeScript cell says when it is there; a shell cell can't, while it waits.
+      if (waiting.startsWith("%%")) await sleep(500);
+      else await until(() => k.text(k.published(id), "stdout").includes("go"), "the waiting cell");
+      await k.interrupt();
+      assert.equal((await k.wait(id)).ename, "Interrupted", waiting);
+      await until(() => !sleeping(tag), "the step in the way to end", 10_000);
+      assert.equal((await k.ok("%%bash\necho next")).stdout, "next\n");
+      assert.equal(existsSync(join(k.dir, "ran")), false, waiting);
+    }
+  });
+
+  test(name("a long script runs, and is in no argument list"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    const ran = await k.ok(`%%bash\n# ${"x".repeat(300_000)}\nps -o args= -p $$ | grep -c 'secret[-]in-script'; : secret-in-script`);
+    assert.equal(ran.stdout, "0\n");
+    for (const code of ['await ganymede.sh("echo \\0")', 'await ganymede.sh("echo", { env: { A: "\\0" } })']) {
+      const nul = await k.run(code);
+      assert.equal(nul.ename, "ShellCellError", code);
+      assert.match(nul.evalue!, /NUL character/);
+    }
+  });
+
+  test(name("env and process.env reach arrays and integers, and say when a name is readonly"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("process.env.arr = 'e'; process.env.num = '1'; process.env.ro = 'e'");
+    await k.ok("%%bash\narr=(a b); declare -i num=1; readonly ro=fixed");
+    const show = 'echo "${arr[*]} $num $ro"; printenv arr num; true';
+    const once = await k.ok(`console.log((await ganymede.sh('${show}', { env: { arr: "z", num: "abc" } })).stdout)`);
+    assert.equal(once.stdout, "z abc fixed\nz\nabc\n\n");
+    // They stay exported, as process.env had them; an array can't be passed on.
+    assert.equal((await k.ok(`%%bash\n${show}`)).stdout, "a b 1 fixed\n1\n");
+    const refused = await k.run("await ganymede.sh('touch ran', { env: { ro: '2' } })");
+    assert.match(refused.evalue!, /"ro" is readonly in this shell session/);
+    assert.equal(existsSync(join(k.dir, "ran")), false);
+    await k.ok("process.env.arr = 'y'; process.env.num = 'q'; process.env.ro = '2'");
+    const changed = await k.ok(`%%bash\n${show}`);
+    assert.equal(changed.stdout, "y q fixed\ny\nq\n");
+    assert.match(changed.stderr, /^ro is readonly in this shell session, so it keeps its value\.\n$/);
+    for (const code of ["ganymede.sh('', { env: { UID: '1' } })", "ganymede.sh('', { env: { 'a-b': '1' } })", "ganymede.sh(5)", "ganymede.sh(['ls'])"]) {
+      assert.equal((await k.run(`await ${code}`)).ename, "TypeError", code);
+    }
+  });
+
+  test(name("a background process that keeps printing, and an unset inherited variable"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("process.env.T_INHERITED = 'here'");
+    await k.ok("%%bash\nunset T_INHERITED");
+    assert.equal((await k.ok('%%bash\necho "${T_INHERITED-unset}"')).stdout, "unset\n");
+    const tag = sleepTag();
+    const at = Date.now();
+    await k.ok(`%%bash\n(while :; do echo tick; sleep 0.01; done; sleep ${tag}) &`);
+    assert.ok(Date.now() - at < 10_000);
+    const ticks = () => k.channels.published.filter((m) => m.header.msg_type === "stream" && String(m.content.text).includes("tick")).length;
+    const seen = ticks();
+    await until(() => ticks() > seen, "its later output");
+    k.target().kill();
+  });
+
+  test(name("an interrupt leaves alone what a finished ganymede.sh of the same cell left running"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    const tag = sleepTag();
+    const id = await start(
+      k,
+      `await ganymede.sh("sleep ${tag} >/dev/null 2>&1 &"); console.log('go'); await new Promise((r) => setTimeout(r, 60_000))`,
+      "go",
+    );
+    await k.interrupt();
+    assert.equal((await k.wait(id)).ename, "Interrupted");
+    await k.ok("%%bash\n:");
+    // Past when an interrupt's SIGTERM would have reached it.
+    await sleep(1500);
+    assert.equal(sleeping(tag), true);
+    k.target().kill();
+    await until(() => !sleeping(tag), "it to end with the target", 10_000);
+  });
+
+  test(name("the script's own DEBUG, ERR and RETURN traps don't show our code"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    for (const flags of ["", "set -ET; "]) {
+      const ran = await k.ok(`%%bash\n${flags}trap 'echo "D:$BASH_COMMAND"' DEBUG; trap 'echo E' ERR; trap 'echo R' RETURN; true`);
+      assert.doesNotMatch(ran.stdout + ran.stderr, /__cdpk|^E$|^R$/m, flags);
+    }
+  });
+
+  test(name("a directory called bash on PATH is passed over, and json() says what isn't JSON"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("%%bash\nmkdir -p shadow/bash");
+    await k.ok(`process.env.PATH = ${JSON.stringify(join(k.dir, "shadow"))} + ":" + process.env.PATH`);
+    assert.equal((await k.ok("%%bash\necho found")).stdout, "found\n");
+    const bad = await k.run("(await ganymede.sh('echo nope')).json()");
+    assert.deepEqual([bad.ename, bad.evalue!.startsWith("The output isn't JSON: ")], ["SyntaxError", true]);
+  });
+
+  test(name("a plain cell keeps none of its output"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    const ran = await k.ok("const got = await __cdpk.shellCell({ script: 'echo shown', out: false });\nconsole.log(JSON.stringify(got.stdout))");
+    assert.equal(ran.stdout, 'shown\n""\n');
+  });
 }
+
+// --- the session on its own ----------------------------------------------------
+
+test("output past the cap fails the call, after the script has run", async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "cdpk-shell-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const never = new AbortController().signal;
+  const shell = createShell({ signal: () => never, maxOutput: 1000, reaper: () => {} });
+  const big = "head -c 100000 /dev/zero | tr '\\0' a";
+  for (const script of [`${big}; cd ${dir}; touch ran`, `${big} >&2`]) {
+    await assert.rejects(shell.run(script), { name: "ShellCellError", message: "The output is over 256 MB. Send it to a file instead." });
+  }
+  assert.equal(existsSync(join(dir, "ran")), true);
+  // The state is kept, and output nothing reads isn't counted.
+  assert.equal((await shell.run("pwd")).stdout, `${dir}\n`);
+  const uncollected = await shell.run(big, { collect: false });
+  assert.deepEqual([uncollected.code, uncollected.stdout], [0, ""]);
+  assert.equal((await shell.run("printf %1000s x")).stdout.length, 1000);
+});
+
+test("the reaper is told of each group, and to forget it once empty", async (t) => {
+  const told: string[] = [];
+  const never = new AbortController().signal;
+  const shell = createShell({ signal: () => never, reaper: (line) => told.push(line) });
+  await shell.run("sleep 1.5 >/dev/null 2>&1 &");
+  const [added, root] = told;
+  const pid = added.slice(1);
+  assert.deepEqual([added, root], [`+${pid}`, `r${pid}`]);
+  assert.ok(told.includes(`x${pid}`));
+  assert.equal(told.includes(`-${pid}`), false);
+  await until(() => told.includes(`-${pid}`), "the empty group to be forgotten");
+  t.diagnostic(told.join(" "));
+});
+
+test("the reaper kills what is still registered, and nothing it was told to forget", async () => {
+  for (const [lines, survives] of [["+G\n", false], ["+G\n-G\n", true], ["rG\n", false], ["rG\nxG\n", true]] as const) {
+    const child = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+    const reaper = spawn("/bin/sh", ["-c", REAPER_SCRIPT], { detached: true, stdio: ["pipe", "ignore", "inherit"] });
+    const exit = new Promise((resolve) => reaper.once("exit", resolve));
+    reaper.stdin.end(lines.replaceAll("G", String(child.pid)));
+    await exit;
+    await sleep(100);
+    assert.equal(child.exitCode === null && child.signalCode === null, survives, JSON.stringify(lines));
+    child.kill("SIGKILL");
+  }
+});
 
 // --- language features -------------------------------------------------------
 
@@ -517,16 +790,18 @@ test("completion, inspection, is_complete and the language comms leave bash alon
   const language = "cdp-kernel.language.v1";
   assert.deepEqual((await comm(diagnostics, { code: "%%bash\necho (" })).diagnostics, []);
   assert.deepEqual((await comm(diagnostics, { code: "listing.lines();" })).diagnostics, []);
-  assert.equal((await comm(language, { op: "signature", code: "%%bash\nfetch(", cursor: 13 })).signature, null);
+  // Bash that TypeScript could read a call in.
+  const call = "%%bash\necho; listing.lines(";
+  assert.equal((await comm(language, { op: "signature", code: call, cursor: call.length })).signature, null);
   const cells = ["%%bash --out listing\necho listing", "const count = listing.lines().length;", "count;"];
   assert.equal((await comm(language, { op: "definition", cells, cell: 0, cursor: 14 })).locations, null);
   assert.equal((await comm(language, { op: "rename", cells, cell: 0, cursor: 14, newName: "x" })).edits, null);
   // No span lands in a shell cell, and its --out name can't be renamed from TypeScript.
   const defined = await comm(language, { op: "definition", cells, cell: 1, cursor: 16 });
-  assert.ok(((defined.locations ?? []) as { cell: number }[]).every((s) => s.cell !== 0), JSON.stringify(defined));
+  assert.equal(defined.locations, null, JSON.stringify(defined));
   const renamed = await comm(language, { op: "rename", cells, cell: 1, cursor: 16, newName: "files" });
   assert.equal(renamed.edits, undefined, JSON.stringify(renamed));
-  assert.equal(typeof renamed.error, "string", JSON.stringify(renamed));
+  assert.match(String(renamed.error), /set by --out on a %%bash cell/, JSON.stringify(renamed));
   const local = await comm(language, { op: "rename", cells, cell: 2, cursor: 2, newName: "total" });
   assert.deepEqual((local.edits as { cell: number }[]).map((e) => e.cell), [1, 2]);
 });

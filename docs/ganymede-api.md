@@ -1039,8 +1039,12 @@ taken in `ms`, and `json()` and `lines()` over `stdout`.
   `result` has the output. With `check: false` it resolves instead.
 - `show: true` shows the output as it is printed. It is not shown by
   default.
-- `env` sets variables for that call only.
+- `env` sets variables for that call only. One the session has made
+  `readonly` is rejected.
 - Calls run one at a time, in order, and an interrupt ends the running one.
+  Interrupting a waiting call also ends the one it waits for.
+- More than 256 MB on either stream rejects with a `ShellCellError`, once
+  the script has run.
 - On the browser target and workerd it always rejects: they can't start
   processes.
 

@@ -469,7 +469,7 @@ An interrupt ends the running script.
 
 **Returns** `Promise<ShellResult>`: The exit status and output.
 
-**Throws** `ShellCellError`: The script didn't exit 0 (`check: false` resolves instead; the error's `result` has the output), or shell cells are off or can't run here.
+**Throws** `ShellCellError`: The script didn't exit 0 (`check: false` resolves instead; the error's `result` has the output), printed more than 256 MB, or shell cells are off or can't run here.
 
 **Availability**: Node, Deno and Bun kernels installed with `--shell-cells`.
 

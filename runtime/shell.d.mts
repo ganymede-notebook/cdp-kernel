@@ -17,7 +17,24 @@ export interface Shell {
    * Runs `script` in the session and resolves to its result, whatever its
    * exit status. `show` may name the streams to show as they come.
    */
-  run(script: string, options?: { show?: boolean | { stdout: boolean; stderr: boolean }; env?: ShellOptions["env"] }): Promise<Result>;
+  run(
+    script: string,
+    options?: {
+      show?: boolean | { stdout: boolean; stderr: boolean };
+      env?: ShellOptions["env"];
+      /** Keep the output for the result; default true. */
+      collect?: boolean;
+    },
+  ): Promise<Result>;
 }
 
-export function createShell(host: { signal: () => AbortSignal }): Shell;
+/** Ends the steps' processes when its stdin closes. */
+export const REAPER_SCRIPT: string;
+
+export function createShell(host: {
+  signal: () => AbortSignal;
+  /** The most bytes kept of each output stream. */
+  maxOutput?: number;
+  /** Takes the lines for REAPER_SCRIPT. */
+  reaper?: (line: string) => void;
+}): Shell;

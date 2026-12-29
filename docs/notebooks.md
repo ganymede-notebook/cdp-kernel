@@ -178,24 +178,46 @@ The result has `code`, `signal`, `stdout`, `stderr`, `ms`, `json()` and
 [`ganymede.sh`](ganymede-api.md#shell-commands-ganymede-sh) runs a script
 in the same session.
 
-**What carries over.** The working directory, variables (arrays and
-exported ones included) and functions go on to the next shell cell. So
-does a variable a TypeScript cell sets on or deletes from `process.env`.
-Aliases and shell options such as `set -e` or `shopt` don't. A script
-that sets its own `EXIT` trap, or runs `exec`, keeps the state from
-before it ran, and so does an interrupted one. A restart starts afresh.
+**What carries over.** The working directory (as you spelled it, so
+`cd -` and a symlinked path work), variables (arrays, exported ones and
+`IFS` included) and functions go on to the next shell cell. So does a
+variable a TypeScript cell sets on or deletes from `process.env`; one the
+shell has made `readonly` keeps its value, with a warning. These don't
+carry over: aliases, shell options such as `set -e` or `shopt`, traps,
+`umask`, bash's own variables such as `RANDOM`, and a function bash
+can't print back, such as one named `a=b` or `if`.
+
+A script that sets its own `EXIT` trap, or runs `exec`, keeps the state
+from before it ran, and so does an interrupted one. A restart starts
+afresh. When `exit` (or `set -e`) ends a script inside a function, the
+function's local variables don't carry over, and the variables they hide
+keep their values; where the local is `readonly`, the hidden variable
+keeps its value from before the script. On bash 3.2, which macOS ships,
+every variable then keeps its value from before the script. Bash 3.2
+also doubles the control characters `\x01` and `\x7f` in a variable each
+time it is carried over.
 
 **Interrupt** stops the script, and nothing after the running command
-runs. A command inside a subshell, such as `(a; b)`, gets the interrupt
-as it would in a terminal: if `a` handles it and exits 0, `b` can still
-run. A process started in the background (`server &`) doesn't keep the
-cell running. It ends when the kernel restarts or shuts down.
+runs, including commands that moved to a process group of their own, as
+under `timeout` or `set -m`. A command inside a subshell, such as
+`(a; b)`, gets the interrupt as it would in a terminal: if `a` handles it
+and exits 0, `b` can still run. Shell cells and `ganymede.sh` calls run
+one at a time, and interrupting one that is waiting also stops the one it
+waits for, even if an earlier cell started it and didn't await it.
+
+A process started in the background (`server &`) doesn't keep the cell
+running. It ends when the kernel restarts or shuts down. A program that
+detaches itself from the shell (a daemon, or `setsid` on macOS) can
+outlive an interrupt and the kernel.
 
 **Limits.**
 
 - There is no terminal. Standard input is empty, so password prompts and
   pagers don't work.
 - What a script prints is saved in the notebook, secrets included.
+- With `--out` or `ganymede.sh`, more than 256 MB on standard output or
+  standard error fails the cell or call once the script ends. Send that
+  much to a file instead.
 - The browser target, which the iPad and iPhone apps use, and workerd
   can't start processes. A shell cell fails there at once and says so.
 - `bash` must be on `PATH`. The bash 3.2 that macOS ships works.

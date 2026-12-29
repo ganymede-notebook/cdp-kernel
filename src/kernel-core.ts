@@ -447,8 +447,10 @@ export class KernelCore {
     if (typeof cell !== "number" || !Number.isInteger(cell) || cell < 0 || cell >= cells.length) return unknown;
     if (typeof cursor !== "number") return unknown;
     if (parseShellCell(cells[cell] as string) !== null) return unknown;
-    // A shell cell's text is bash: nothing in it is defined or renamed.
-    const texts = (cells as string[]).map((c) => (parseShellCell(c) === null ? c : ""));
+    // A shell cell's text is bash: all it declares is --out's variable, and
+    // no span can point into it (#645).
+    const shell = (cells as string[]).map((c) => parseShellCell(c) !== null);
+    const texts = (cells as string[]).map(languageCode);
     const utf16 = codePointToUtf16Index(texts[cell], cursor);
     const span = (s: CellSpan) => ({
       cell: s.cell,
@@ -457,12 +459,15 @@ export class KernelCore {
     });
     if (data.op === "definition") {
       const found = (await types?.definition?.(texts, cell, utf16)) ?? null;
-      return { locations: found?.map(span) ?? null };
+      return { locations: found === null || found.some((s) => shell[s.cell]) ? null : found.map(span) };
     }
     if (typeof data.newName !== "string") return unknown;
     const found = (await types?.rename?.(texts, cell, utf16, data.newName)) ?? null;
     if (found === null) return unknown;
     if ("error" in found) return { error: found.error };
+    if (found.edits.some((e) => shell[e.cell])) {
+      return { error: "This name is set by --out on a %%bash cell, so rename can't change it" };
+    }
     return { edits: found.edits.map((e) => ({ ...span(e), text: e.text })) };
   }
 
