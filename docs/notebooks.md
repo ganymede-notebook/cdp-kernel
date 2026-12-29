@@ -197,18 +197,31 @@ every variable then keeps its value from before the script. Bash 3.2
 also doubles the control characters `\x01` and `\x7f` in a variable each
 time it is carried over.
 
-**Interrupt** stops the script, and nothing after the running command
-runs, including commands that moved to a process group of their own, as
-under `timeout` or `set -m`. A command inside a subshell, such as
-`(a; b)`, gets the interrupt as it would in a terminal: if `a` handles it
-and exits 0, `b` can still run. Shell cells and `ganymede.sh` calls run
-one at a time, and interrupting one that is waiting also stops the one it
-waits for, even if an earlier cell started it and didn't await it.
+**Interrupt** ends the script at once: nothing after the running command
+runs, and the script's own traps don't either. The command it was running,
+and whatever that started (under `timeout` or `set -m` too), gets
+`SIGINT` and can clean up in its own time. Nothing stronger is sent by
+itself. A command inside a subshell, such as `(a; b)`, gets the interrupt
+as it would in a terminal: if `a` handles it and exits 0, `b` can still
+run.
 
-A process started in the background (`server &`) doesn't keep the cell
-running. It ends when the kernel restarts or shuts down. A program that
-detaches itself from the shell (a daemon, or `setsid` on macOS) can
-outlive an interrupt and the kernel.
+Shell cells and `ganymede.sh` calls run one at a time, and the next one
+waits until an interrupted one's processes are gone. A command still
+running a second after the interrupt is reported. That includes one
+started with `&` in the interrupted script, which ignores `SIGINT`. To end
+it, interrupt the cell that is waiting: what is left gets `SIGTERM`, then
+`SIGKILL` 2 seconds later. Interrupting a waiting cell also interrupts
+the step it waits for, even if an earlier cell started it and didn't await
+it.
+
+A process started in the background (`server &`) doesn't keep a plain
+shell cell running. With `--out` or `ganymede.sh`, which collect all of
+the output, the cell or call waits for it unless its output is redirected
+(`server >server.log 2>&1 &`); interrupt to stop waiting. A background
+process ends when the kernel restarts or shuts down. A program that
+detaches itself from the shell (a daemon, or `setsid`), or one started in
+the background from a subshell on macOS, can outlive an interrupt and the
+kernel.
 
 **Limits.**
 

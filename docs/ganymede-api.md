@@ -1039,10 +1039,13 @@ taken in `ms`, and `json()` and `lines()` over `stdout`.
   `result` has the output. With `check: false` it resolves instead.
 - `show: true` shows the output as it is printed. It is not shown by
   default.
-- `env` sets variables for that call only. One the session has made
-  `readonly` is rejected.
-- Calls run one at a time, in order, and an interrupt ends the running one.
-  Interrupting a waiting call also ends the one it waits for.
+- `env` sets variables for that call only; one given as `undefined` is
+  unset for it. One the session has made `readonly` is rejected.
+- The call resolves once all of the output is in. A background process the
+  script starts keeps it waiting unless its output is redirected.
+- Calls run one at a time, in order. An interrupt ends the running script,
+  and the next call waits for the commands it was running to finish; see
+  [shell cells](notebooks.md#shell-cells).
 - More than 256 MB on either stream rejects with a `ShellCellError`, once
   the script has run.
 - On the browser target and workerd it always rejects: they can't start

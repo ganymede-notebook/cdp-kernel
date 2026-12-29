@@ -5,7 +5,7 @@
 import { type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startBrowserKernel } from "../src/browser/mod.ts";
@@ -170,6 +170,10 @@ const seesPastLocals = Number(
 async function start(k: Kernel, code: string, marker: string): Promise<string> {
   const id = k.send(code);
   await until(() => k.text(k.published(id), "stdout").includes(marker), `${marker} from ${code}`);
+  // The host can have the output before the target's write of it returns, and
+  // an interrupt that stops Node inside a write to stdout can leave the
+  // stream stuck (a TypeScript cell that prints does the same).
+  await sleep(100);
   return id;
 }
 
@@ -439,9 +443,8 @@ for (const [runtime, installed] of RUNTIMES) {
     await k.ok("%%bash\nkept=1");
     for (const [what, command] of [
       ["a long sleep", "echo go; sleep 30"],
-      ["a command that handles SIGINT and exits 0", "bash -c 'trap \"exit 0\" INT; echo go; sleep 30 & wait'"],
-      ["a command that ignores SIGINT and SIGTERM", "bash -c 'trap \"\" INT TERM; echo go; sleep 30'"],
-      ["a script that traps SIGTERM", "trap 'true' TERM; echo go; bash -c 'trap \"exit 0\" INT; sleep 30 & wait'"],
+      ["a command that handles SIGINT and exits 0", "bash -c 'trap \"exit 0\" INT; echo go; sleep 30'"],
+      ["a script that traps SIGTERM", "trap 'true' TERM; echo go; bash -c 'trap \"exit 0\" INT; sleep 30'"],
     ]) {
       const id = await start(k, `%%bash\necho $$ > pid; kept=lost; ${command}; touch marker`, "go");
       const pid = Number(readFileSync(join(k.dir, "pid"), "utf8"));
@@ -710,6 +713,190 @@ for (const [runtime, installed] of RUNTIMES) {
     const ran = await k.ok("const got = await __cdpk.shellCell({ script: 'echo shown', out: false });\nconsole.log(JSON.stringify(got.stdout))");
     assert.equal(ran.stdout, 'shown\n""\n');
   });
+
+  test(name("names declared without a value keep what was declared"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("%%bash\ndeclare -A m 2>/dev/null; declare -i n; export EX; true");
+    const ran = await k.ok('%%bash\nn=1+1; EX=seen; echo "$n"; printenv EX');
+    assert.equal(ran.stdout, "2\nseen\n");
+    // Associative arrays are bash 4's.
+    if (seesPastLocals) assert.match((await k.ok("%%bash\ndeclare -p m")).stdout, /^declare -A m/);
+  });
+
+  test(name("collected output is waited for to the end"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("%%bash --out r\necho a > >(sleep 1; cat)");
+    assert.equal((await k.ok("console.log(JSON.stringify(r.stdout))")).stdout, '"a\\n"\n');
+    const ran = await k.ok("console.log(JSON.stringify((await ganymede.sh('echo b > >(sleep 1; cat); echo c >&2 2> >(sleep 1; cat >&2)')).stdout))");
+    assert.equal(ran.stdout, '"b\\n"\n');
+    // A background process with its output elsewhere isn't waited for.
+    const tag = sleepTag();
+    await k.ok(`%%bash --out r\nsleep ${tag} >/dev/null 2>&1 &`);
+    assert.equal(sleeping(tag), true);
+  });
+
+  test(name("a call waiting for a background process can be interrupted"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    const tag = sleepTag();
+    const id = k.send(`await ganymede.sh("sleep ${tag} &")`);
+    await until(() => sleeping(tag), "it");
+    await sleep(500);
+    assert.equal(k.channels.replies.some((m) => m.parentHeader.msg_id === id), false, "still waiting");
+    await k.interrupt();
+    assert.equal((await k.wait(id)).ename, "Interrupted");
+    // It ignores SIGINT, as background jobs do, so the next cell waits for it.
+    const next = k.send("%%bash\necho next");
+    await sleep(1000);
+    assert.equal(k.channels.replies.some((m) => m.parentHeader.msg_id === next), false, "waiting for it");
+    await k.interrupt();
+    await k.wait(next);
+    await until(() => !sleeping(tag), "it to end", 10_000);
+    assert.equal((await k.ok("%%bash\necho after")).stdout, "after\n");
+  });
+
+  const STILL = "The interrupted command is still running. Another shell cell will wait for it; interrupt that cell to end it.\n";
+  const stderr = (k: Kernel) => k.channels.published.filter((m) => m.header.msg_type === "stream" && m.content.name === "stderr").map((m) => m.content.text).join("");
+
+  test(name("an interrupted command may clean up, and the next cell waits for it"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    const id = await start(k, "%%bash\nbash -c 'trap \"sleep 2; echo cleaned; echo cleaned > done; exit\" INT; echo go; sleep 30'; touch marker", "go");
+    await k.interrupt();
+    assert.equal((await k.wait(id)).ename, "Interrupted");
+    // The next cell may show what the interrupted one printed late.
+    assert.match((await k.ok("%%bash\ncat done")).stdout, /^(cleaned\n){1,2}$/);
+    await until(() => k.channels.published.some((m) => m.header.msg_type === "stream" && m.content.text === "cleaned\n"), "its output");
+    assert.equal(stderr(k), STILL);
+    assert.equal(existsSync(join(k.dir, "marker")), false);
+  });
+
+  test(name("interrupting a cell that waits ends a command that ignores SIGINT and SIGTERM"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    const tag = sleepTag();
+    const id = await start(k, `%%bash\nbash -c 'trap "" INT TERM; echo go; sleep ${tag}'; touch marker`, "go");
+    await k.interrupt();
+    assert.equal((await k.wait(id)).ename, "Interrupted");
+    const next = k.send("%%bash\ntouch ran");
+    await sleep(3500);
+    assert.equal(sleeping(tag), true, "nothing is escalated by itself");
+    assert.equal(existsSync(join(k.dir, "ran")), false, "waiting");
+    assert.equal(stderr(k), STILL);
+    await k.interrupt();
+    assert.equal((await k.wait(next)).ename, "Interrupted");
+    await until(() => !sleeping(tag), "SIGKILL", 10_000);
+    assert.equal((await k.ok("%%bash\necho after")).stdout, "after\n");
+    assert.equal(existsSync(join(k.dir, "ran")), false);
+    assert.equal(existsSync(join(k.dir, "marker")), false);
+  });
+
+  // Node and Deno stop our JavaScript anywhere on interrupt, without `finally`.
+  test(name("an interrupt at any moment of starting leaves no script running and no cell stuck"), { skip: skip || runtime === "bun" }, async (t) => {
+    const markers: string[] = [];
+    // Now and then the interrupt ends the runtime itself, stopped inside its
+    // own code (a TypeScript cell that spawns does the same). It restarts.
+    let died = 0;
+    const sweep = async (k: Kernel, delay: number, label: string) => {
+      const marker = join(k.dir, `marker-${label}`);
+      // Interrupted only once the cell is running in the target, which a
+      // file says: an interrupt before that can miss any cell, TypeScript's
+      // too, and one during a write to stdout can leave the stream stuck.
+      const here = join(k.dir, `here-${label}`);
+      const id = k.send(
+        `(await import("node:fs")).writeFileSync(${JSON.stringify(here)}, "");\n` +
+          `await ganymede.sh(${JSON.stringify(`sleep 2; touch '${marker}'`)})`,
+      );
+      const deadline = Date.now() + 10_000;
+      while (!existsSync(here) && Date.now() < deadline) await sleep(1);
+      await sleep(delay);
+      await k.interrupt();
+      const ran = await k.wait(id);
+      if (ran.status === "error") {
+        assert.ok(ran.ename === "Interrupted" || ran.ename === "KernelError", `${label}: ${ran.ename}`);
+        markers.push(marker);
+      }
+      for (let attempt = 0;; attempt++) {
+        const next = k.send("%%bash\necho next");
+        await until(() => k.channels.replies.some((m) => m.parentHeader.msg_id === next), `${label}: the next shell cell`, 10_000);
+        const after = await k.wait(next);
+        if (after.ename === "KernelError" && attempt === 0) continue;
+        if (ran.ename === "KernelError" || attempt > 0) died++;
+        assert.equal(after.stdout, "next\n", `${label}: ${after.ename} ${after.evalue}`);
+        break;
+      }
+    };
+    for (let delay = 0; delay <= 25; delay += 5) {
+      const k = kernel(t, runtime);
+      await k.ok("1");
+      await sweep(k, delay, `first-${delay}`);
+    }
+    const k = kernel(t, runtime);
+    await k.ok("%%bash\n:");
+    for (let delay = 0; delay <= 25; delay++) await sweep(k, delay, `later-${delay}`);
+    // Past when a script left running would have got there.
+    await sleep(2500);
+    assert.deepEqual(markers.filter((m) => existsSync(m)), []);
+    assert.ok(died <= 4, `the runtime died ${died} times`);
+  });
+
+  test(name("a process.env change outlives an exit among a readonly local of its name, or in any function"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    // The first step: there is no earlier process.env to have been made with.
+    await k.ok("%%bash\nf() { exit 0; }; f");
+    await k.ok("process.env.T_V = 'a'; process.env.T_W = 'a'");
+    await k.ok("%%bash\n:");
+    await k.ok("process.env.T_V = 'b'");
+    await k.ok("%%bash\nf() { local -r T_V=local; exit 0; }; f");
+    assert.equal((await k.ok('%%bash\necho "$T_V"')).stdout, "b\n");
+    await k.ok("process.env.T_W = 'b'");
+    await k.ok("%%bash\nf() { local x=1; exit 0; }; f");
+    assert.equal((await k.ok('%%bash\necho "$T_W"')).stdout, "b\n");
+    // A call's env over a name process.env changed: the change stays.
+    await k.ok("process.env.T_W = 'c'");
+    await k.ok("void await ganymede.sh(':', { env: { T_W: 'call' } })");
+    assert.equal((await k.ok('%%bash\necho "$T_W"')).stdout, "c\n");
+  });
+
+  test(name("env undefined unsets for the call, and odd names and bytes get through"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("process.env.T_U = 'here'; process.env['T-ODD'] = 'odd'");
+    const ran = await k.ok("console.log((await ganymede.sh('echo ${T_U-unset}', { env: { T_U: undefined, T_NEVER: undefined } })).stdout)");
+    assert.equal(ran.stdout, "unset\n\n");
+    await k.ok("%%bash\nv=$'\\377'; export w=$'a\\376'");
+    const after = await k.ok('%%bash\necho "$T_U"; printenv T-ODD; printf %s "$v$w" | od -An -tx1');
+    assert.equal(after.stdout, "here\nodd\n ff 61 fe\n");
+  });
+
+  test(name("cat is found on PATH when command -p can't"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    // A function of this name, from the environment, finds nothing.
+    await k.ok("process.env['BASH_FUNC_command%%'] = '() { return 1; }'");
+    assert.equal((await k.ok("%%bash\necho out")).stdout, "out\n");
+  });
+
+  test(name("env replaces a nameref, and localvar_unset doesn't keep a local"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    if (seesPastLocals) {
+      await k.ok("%%bash\ntarget=kept; declare -n ref=target 2>/dev/null || ref=plain");
+      const ran = await k.ok("console.log((await ganymede.sh('echo $ref $target', { env: { ref: 'x' } })).stdout)");
+      assert.equal(ran.stdout, "x kept\n\n");
+    }
+    await k.ok("%%bash\na=outer");
+    await k.ok("%%bash\nshopt -s localvar_unset 2>/dev/null; f() { local a=inner; exit 0; }; a=changed; f");
+    // On 3.2, which can't see past the local, it stays as it was.
+    assert.equal((await k.ok('%%bash\necho "$a"')).stdout, seesPastLocals ? "changed\n" : "outer\n");
+  });
+
+  test(name("a plain cell ends soon after its output is quiet"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("%%bash\n:");
+    const tag = sleepTag();
+    const times: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const ran = await k.ok(`process.stdout.write(String((await __cdpk.shellCell({ script: 'sleep ${tag} &', out: false })).ms))`);
+      times.push(Number(ran.stdout.trim()));
+    }
+    // Well before the second a background process that prints is given.
+    assert.ok(Math.min(...times) < 900, String(times));
+  });
 }
 
 // --- the session on its own ----------------------------------------------------
@@ -745,17 +932,57 @@ test("the reaper is told of each group, and to forget it once empty", async (t) 
   t.diagnostic(told.join(" "));
 });
 
+/** REAPER_SCRIPT over a file of `lines`, told at once that its parent is gone. */
+function startReaper(lines: string) {
+  const file = join(mkdtempSync(join(tmpdir(), "cdpk-reaper-test-")), "groups");
+  writeFileSync(file, lines);
+  const reaper = spawn("/bin/sh", ["-c", REAPER_SCRIPT, "sh", file], { detached: true, stdio: ["pipe", "ignore", "inherit"] });
+  reaper.stdin.end();
+  reaper.once("exit", () => assert.equal(existsSync(file), false, "removes the file"));
+  return reaper;
+}
+
 test("the reaper kills what is still registered, and nothing it was told to forget", async () => {
   for (const [lines, survives] of [["+G\n", false], ["+G\n-G\n", true], ["rG\n", false], ["rG\nxG\n", true]] as const) {
     const child = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
-    const reaper = spawn("/bin/sh", ["-c", REAPER_SCRIPT], { detached: true, stdio: ["pipe", "ignore", "inherit"] });
+    const reaper = startReaper(lines.replaceAll("G", String(child.pid)));
     const exit = new Promise((resolve) => reaper.once("exit", resolve));
-    reaper.stdin.end(lines.replaceAll("G", String(child.pid)));
     await exit;
     await sleep(100);
     assert.equal(child.exitCode === null && child.signalCode === null, survives, JSON.stringify(lines));
     child.kill("SIGKILL");
   }
+});
+
+test("the reaper never signals the group of the process that started it", async () => {
+  // A process that leads a group, registers it, and ends the helper's input.
+  const file = join(mkdtempSync(join(tmpdir(), "cdpk-reaper-test-")), "groups");
+  const parent = `
+    const { spawn } = require("node:child_process");
+    require("node:fs").writeFileSync(process.env.FILE, "+" + process.pid + "\\n");
+    const reaper = spawn("/bin/sh", ["-c", process.env.SCRIPT, "sh", process.env.FILE], { detached: true, stdio: ["pipe", "ignore", "inherit"] });
+    reaper.stdin.end();
+    reaper.once("exit", () => setTimeout(() => process.exit(0), 100));`;
+  const child = spawn(process.execPath, ["-e", parent], { detached: true, stdio: "inherit", env: { ...process.env, SCRIPT: REAPER_SCRIPT, FILE: file } });
+  const [code, signal] = await new Promise<unknown[]>((resolve) => child.once("exit", (...how) => resolve(how)));
+  assert.deepEqual([code, signal], [0, null]);
+});
+
+test("a saved directory that can't be entered is left", { skip: process.getuid?.() === 0 }, async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "cdpk-shell-")));
+  t.after(() => {
+    chmodSync(join(dir, "shut"), 0o700);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const never = new AbortController().signal;
+  const shell = createShell({ signal: () => never, reaper: () => {} });
+  await shell.run(`mkdir ${dir}/shut && cd ${dir}/shut && chmod 000 .`);
+  const written: string[] = [];
+  t.mock.method(process.stderr, "write", (chunk: string) => written.push(chunk) > 0);
+  const ran = await shell.run("pwd");
+  t.mock.restoreAll();
+  assert.equal(ran.stdout, `${process.cwd()}\n`);
+  assert.match(written.join(""), /working directory, .*shut, is gone; running in /);
 });
 
 // --- language features -------------------------------------------------------

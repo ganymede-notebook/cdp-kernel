@@ -88,17 +88,19 @@ function send(payload) {
 const kernelVersion = isDeno ? Deno.env.get("CDPK_VERSION") : process.env.CDPK_VERSION;
 
 // Shell cells (#645): on when the kernel says so, read once as above. The
-// module is loaded on first use; an absolute URL, as the resolve hook
-// re-parents this module's relative imports to the notebook directory.
+// module is loaded here, not at first use, where an interrupt could stop its
+// loading and leave every later shell cell waiting; an absolute URL, as the
+// resolve hook re-parents this module's relative imports to the notebook
+// directory.
 const shellCells = (isDeno ? Deno.env.get("CDPK_SHELL_CELLS") : process.env.CDPK_SHELL_CELLS) === "1";
+const createShell = shellCells ? (await import(new URL("./shell.mjs", import.meta.url).href)).createShell : undefined;
 let shellSession;
 function shell() {
   if (!shellCells) {
     const runtimeName = isDeno ? "deno" : isBun ? "bun" : "node";
     return Promise.reject(new ShellCellError(shellOffMessage(runtimeName)));
   }
-  return (shellSession ??= import(new URL("./shell.mjs", import.meta.url).href)
-    .then(({ createShell }) => createShell({ signal: () => jupyter.namespace.signal })));
+  return Promise.resolve((shellSession ??= createShell({ signal: () => jupyter.namespace.signal })));
 }
 
 const jupyter = createJupyter({

@@ -36,7 +36,7 @@ export interface DisplayHost {
   /** The target's name and the runtime's version, or `""` for a version it can't tell. */
   runtime?: () => { name: string; version: string };
   /** The target's shell session (cdp-kernel#645); none where processes can't start. */
-  shell?: () => Promise<{ run(script: string, options: { env?: Record<string, string>; show?: boolean }): Promise<ShellResult> }>;
+  shell?: () => Promise<{ run(script: string, options: { env?: Record<string, string | undefined>; show?: boolean }): Promise<ShellResult> }>;
 }
 
 /** The MIME type of a named result: `{ name, value }`. */
@@ -66,8 +66,8 @@ export interface ChartOptions {
 
 /** Options of `ganymede.sh`. */
 export interface ShellOptions {
-  /** Environment variables for this call only. */
-  env?: Record<string, string>;
+  /** Environment variables for this call only; `undefined` unsets one. */
+  env?: Record<string, string | undefined>;
   /** Show the output as it comes, as a shell cell does. Default `false`. */
   show?: boolean;
   /** Reject when the script doesn't exit 0. Default `true`. */
@@ -439,10 +439,12 @@ export interface GanymedeNamespace {
    * Run a `bash` script, in the same session as the notebook's `%%bash`
    * cells: its working directory, variables and functions carry over from
    * one to the next. Calls run one at a time, in the order they were made.
-   * An interrupt ends the running script.
+   * A call resolves once all of the output is in, so a background process
+   * whose output isn't redirected keeps it waiting. An interrupt ends the
+   * running script.
    *
    * @param script The script, as `bash` reads it.
-   * @param options `env`: variables for this call only. `show`: show the output
+   * @param options `env`: variables for this call only (`undefined` unsets). `show`: show the output
    *   as it comes. `check: false`: resolve whatever the exit status.
    * @returns The exit status and output.
    * @throws {ShellCellError} The script didn't exit 0 (`check: false`

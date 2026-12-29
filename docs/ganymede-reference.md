@@ -460,12 +460,14 @@ sh(script: string, options?: ShellOptions): Promise<ShellResult>;
 Run a `bash` script, in the same session as the notebook's `%%bash`
 cells: its working directory, variables and functions carry over from
 one to the next. Calls run one at a time, in the order they were made.
-An interrupt ends the running script.
+A call resolves once all of the output is in, so a background process
+whose output isn't redirected keeps it waiting. An interrupt ends the
+running script.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `script` | `string` | yes | The script, as `bash` reads it. |
-| `options` | `ShellOptions` | no | `env`: variables for this call only. `show`: show the output as it comes. `check: false`: resolve whatever the exit status. |
+| `options` | `ShellOptions` | no | `env`: variables for this call only (`undefined` unsets). `show`: show the output as it comes. `check: false`: resolve whatever the exit status. |
 
 **Returns** `Promise<ShellResult>`: The exit status and output.
 
@@ -1445,7 +1447,7 @@ Options of `ganymede.sh`.
 
 | Property | Type | Required | Description |
 | --- | --- | --- | --- |
-| `env` | `Record<string, string>` | no | Environment variables for this call only. |
+| `env` | `Record<string, string \| undefined>` | no | Environment variables for this call only; `undefined` unsets one. |
 | `show` | `boolean` | no | Show the output as it comes, as a shell cell does. Default `false`. |
 | `check` | `boolean` | no | Reject when the script doesn't exit 0. Default `true`. |
 
