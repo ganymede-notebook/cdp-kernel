@@ -143,6 +143,15 @@ test("quick info gives the declared type, signature and JSDoc (#274)", () => {
   assert.equal(types.quickInfo("  ", 1), null);
 });
 
+test("quick info keeps the JSDoc out of the display (#654)", () => {
+  const types = service();
+  types.addCell("/** Takes any value. @returns unknown */\nfunction f(o: { a: 1; b: 2 }) { return 1; }");
+  const parts = types.quickInfoParts("f", 1);
+  assert.equal(parts?.display, "function f(o: {\n    a: 1;\n    b: 2;\n}): number");
+  assert.equal(parts.text, types.quickInfo("f", 1));
+  assert.equal(parts.text, `${parts.display}\nTakes any value.\n@returns unknown`);
+});
+
 test("quick info reaches members of expressions the runtime can't evaluate", () => {
   const types = service();
   const code = "[1, 2].map((n) => n.toFixed";

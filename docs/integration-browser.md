@@ -167,12 +167,15 @@ const kernel = startBrowserKernel({
   replies.
 - **`budgetMs`** is how long a request waits for the Worker, 500 by
   default.
+- **`loadingMs`** is how long after the Worker starts a tooltip
+  (`inspect_request`) still waits for it while it loads, 5000 by default.
 
 The Worker starts on the first completion, tooltip or comm request, not
 with the kernel, and the page pays for the files only then. TypeScript
 takes a moment to load (about a second); until it has, the kernel
-answers from the runtime as it does without the option, and the comms
-answer `null`, which frontends read as "can't tell". The Worker is
+answers from the runtime as it does without the option (a tooltip waits
+for it, up to `loadingMs`), and the comms answer `null`, which frontends
+read as "can't tell". The Worker is
 ended when the kernel shuts down, and after ten minutes without a request; a later request starts a new
 one with the cells that have run. `language_info.version` in
 `kernel_info_reply` is the TypeScript the Worker loaded.

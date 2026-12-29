@@ -361,6 +361,14 @@ export class NotebookTypesCore {
    * cursor is in or just after, or, right after "name(", that callee.
    */
   quickInfo(code: string, cursor: number): string | null {
+    return this.quickInfoParts(code, cursor)?.text ?? null;
+  }
+
+  /**
+   * quickInfo's answer as `text`, and the declaration it opens with, without
+   * the JSDoc, as `display` (#654).
+   */
+  quickInfoParts(code: string, cursor: number): { display: string; text: string } | null {
     const offset = this.#setDocument(code);
     const before = code.slice(0, cursor);
     const call = /[\w$]\(\s*$/.exec(before);
@@ -381,7 +389,7 @@ export class NotebookTypesCore {
       const text = ts.displayPartsToString(tag.text);
       lines.push(`@${tag.name}${text === "" ? "" : ` ${text}`}`);
     }
-    return lines.join("\n");
+    return { display, text: lines.join("\n") };
   }
 
   /**

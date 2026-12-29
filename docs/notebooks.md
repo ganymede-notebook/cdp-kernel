@@ -368,9 +368,12 @@ background; until then, and when offline, completion goes on without it.
 Looking up types never downloads a package your cells haven't imported.
 
 The language service runs in a worker thread. It starts on the first Tab or
-Shift-Tab, which is answered from the runtime alone while it loads (well
-under a second), and stops after 10 minutes without a request. While it
-runs it takes about 150 MB. To turn it off, install the kernel with
+Shift-Tab, and stops after 10 minutes without a request. Loading takes
+from under a second to a few seconds. Meanwhile a Tab is answered from the
+runtime alone, and Shift-Tab waits for the declared type and documentation,
+until 5 seconds after the language service started. The kernel answers one
+request at a time, so a Tab or a cell sent after that first Shift-Tab waits
+behind it, up to 5 seconds; an interrupt ends the wait. While it runs it takes about 150 MB. To turn it off, install the kernel with
 `--no-language-service` ([Install options](install.md#install-options)).
 
 Executed cells are kept for `history_request` (tail, range and search).

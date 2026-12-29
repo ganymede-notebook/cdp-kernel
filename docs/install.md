@@ -311,14 +311,17 @@ package doesn't include TypeScript (24 MB). The kernel uses, in order:
    version shares;
 3. otherwise, it installs TypeScript 6 into that cache the first time
    you press Tab or Shift-Tab, which takes a few seconds. Completion shows
-   runtime values meanwhile.
+   runtime values meanwhile, and Shift-Tab waits for up to 5 seconds.
 
 A kernel run by Deno (a [JSR install](#from-jsr)) gets TypeScript 6
 through Deno's own npm support instead, into Deno's cache, so it doesn't
 need npm.
 
 Offline, with neither available, completion shows runtime values only and
-the server log has one line saying why. The [container image](#in-a-container)
+the server log has one line saying why. The first Shift-Tab can then take
+up to 5 seconds, as the kernel waits to learn that the install failed, and
+later ones up to half a second each until the install gives up. The
+[container image](#in-a-container)
 comes with TypeScript in its cache. To have typed completion offline,
 add TypeScript to the notebook project while online
 (`npm install --save-dev typescript@6`), or open a notebook and press Tab

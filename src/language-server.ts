@@ -4,7 +4,9 @@
 // (src/browser/language-worker.ts, #524): holds the cells that arrive
 // before TypeScript has loaded, answers null until it has, and answers the
 // requests that need the target's type packages with null until they are in.
-// No Node imports.
+// Inspections are held rather than answered null while either is loading, and
+// so are ones whose signature says `any` or `unknown` before the type packages
+// are in, which the client gets as provisional (#654). No Node imports.
 
 import type { NotebookTypesCore } from "./notebook-types-core.ts";
 import type { Result, WorkerRequest, WorkerResponse } from "./language-client.ts";
@@ -15,6 +17,9 @@ export class LanguageServer {
   #types: NotebookTypesCore | null = null;
   /** Cells that ran before TypeScript loaded, replayed to it. */
   #cells: string[] = [];
+  /** Inspections waiting for TypeScript or the type packages, to be asked again. */
+  #held: WorkerRequest[] = [];
+  readonly #again: (request: WorkerRequest) => void;
   /**
    * Type packages still loading, or failed: diagnostics wait for them, as
    * without them a target's globals are errors (#514).
@@ -22,9 +27,15 @@ export class LanguageServer {
   #typePackagesPending: number;
   #typePackagesFailed = false;
 
-  constructor(post: (response: WorkerResponse) => void, typePackages = 0) {
+  /** `again` takes a held inspection back the way its caller takes a new request. */
+  constructor(
+    post: (response: WorkerResponse) => void,
+    typePackages = 0,
+    again: (request: WorkerRequest) => void = (request) => this.handle(request),
+  ) {
     this.#post = post;
     this.#typePackagesPending = typePackages;
+    this.#again = again;
   }
 
   /** TypeScript has loaded: the service takes over, after the cells that ran so far. */
@@ -32,12 +43,20 @@ export class LanguageServer {
     for (const code of this.#cells) types.addCell(code);
     this.#cells = [];
     this.#types = types;
+    this.#release();
   }
 
   /** One of the type packages given to the constructor is in, or failed. */
   typePackageDone(failed: boolean): void {
     if (failed) this.#typePackagesFailed = true;
     this.#typePackagesPending--;
+    if (this.#typePackagesPending === 0) this.#release();
+  }
+
+  #release(): void {
+    const held = this.#held;
+    this.#held = [];
+    for (const request of held) this.#again(request);
   }
 
   handle(request: WorkerRequest): void {
@@ -58,27 +77,42 @@ export class LanguageServer {
       case "definition":
       case "rename":
         if (types === null) {
-          this.#post({ id: request.id, result: null });
+          // The client waits longer for an inspection than for the rest, so it
+          // is held, not answered null, until TypeScript has loaded (#654).
+          if (request.type === "quickInfo") this.#held.push(request);
+          else this.#post({ id: request.id, result: null });
           return;
         }
         try {
-          this.#post({ id: request.id, result: this.#answer(types, request) });
+          let result: Result;
+          // Nothing to say, or an `any` or `unknown` in the signature (not the
+          // JSDoc), may only mean a type package isn't in yet (#654).
+          let unsure = false;
+          if (request.type === "quickInfo") {
+            const info = types.quickInfoParts(request.code, request.cursor);
+            result = info?.text ?? null;
+            unsure = info === null || /\b(any|unknown)\b/.test(info.display);
+          } else result = this.#answer(types, request);
+          if (unsure && this.#typePackagesPending > 0) {
+            this.#held.push(request);
+            // It may also be the whole answer, such as `(x: any) => void`.
+            if (result !== null) this.#post({ id: request.id, provisional: String(result) });
+          } else if (this.#typePackagesPending > 0) this.#post({ id: request.id, result, loading: true });
+          else this.#post({ id: request.id, result });
         } catch (err) {
           this.#post({ id: request.id, error: err instanceof Error ? err.stack ?? err.message : String(err) });
         }
     }
   }
 
-  /** The answer to a request for a loaded service. */
-  #answer(types: NotebookTypesCore, request: Exclude<WorkerRequest, { type: "cell" | "reset" }>): Result {
+  /** The answer to a request for a loaded service, other than an inspection. */
+  #answer(types: NotebookTypesCore, request: Exclude<WorkerRequest, { type: "cell" | "reset" | "quickInfo" }>): Result {
     // Without the target's type packages, its globals would be errors and
     // unknown names, so these answer null until they are in (#514, #522).
     const typesReady = this.#typePackagesPending === 0 && !this.#typePackagesFailed;
     switch (request.type) {
       case "complete":
         return types.complete(request.code, request.cursor);
-      case "quickInfo":
-        return types.quickInfo(request.code, request.cursor);
       case "diagnostics":
         return typesReady ? types.diagnostics(request.code, request.budgetMs) : null;
       case "signature":
