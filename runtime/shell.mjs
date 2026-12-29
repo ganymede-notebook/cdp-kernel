@@ -376,11 +376,16 @@ function canEnter(path) {
 /** What the kernel started this process with: its own, for TypeScript cells. */
 const { FORCE_COLOR } = process.env;
 
-/** process.env as bash should have it: none of the kernel's own. */
+/**
+ * process.env as bash should have it: none of the kernel's own, and no
+ * shell options, which don't carry over (and which -p, on the bash that
+ * starts the step's, would add `privileged` to).
+ */
 function currentEnv() {
   const env = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (value !== undefined && (name !== "FORCE_COLOR" || value !== FORCE_COLOR) && !name.startsWith("CDPK_")) env[name] = value;
+    if (value === undefined || name === "SHELLOPTS" || name === "BASHOPTS" || name.startsWith("CDPK_")) continue;
+    if (name !== "FORCE_COLOR" || value !== FORCE_COLOR) env[name] = value;
   }
   return env;
 }

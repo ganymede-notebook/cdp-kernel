@@ -186,8 +186,9 @@ shell has made `readonly` keeps its value, with a warning. The shell keeps
 its own `PWD`, `OLDPWD` and bash's own variables: a change to them on
 `process.env` doesn't reach it. Only a changed value does: after
 `export STAGE=dev` in a shell cell, setting `process.env.STAGE` to the
-value it already had changes nothing, and the shell keeps `dev`. These
-don't carry over: aliases, shell options such as `set -e` or `shopt`,
+value it already had changes nothing, and the shell keeps `dev`.
+`FORCE_COLOR=1`, which the kernel sets for TypeScript cells, isn't passed
+on; another value is. These don't carry over: aliases, shell options such as `set -e` or `shopt`,
 traps, `umask`, bash's own variables such as `RANDOM`, and a function bash
 can't print back, such as one named `a=b` or `if`.
 

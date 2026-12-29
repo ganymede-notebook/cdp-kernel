@@ -902,6 +902,37 @@ function onTarget(runtime: Runtime, installed: boolean) {
     assert.equal((await k.ok('%%bash\necho "[$FORCE_COLOR]"')).stdout, "[3]\n");
   });
 
+  test(name("exported SHELLOPTS don't reach a step"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    writeFileSync(join(k.dir, "env.sh"), "echo sourced\n");
+    await k.ok(
+      `process.env.SHELLOPTS = "braceexpand:hashall:interactive-comments:pipefail"; process.env.BASH_ENV = ${JSON.stringify(join(k.dir, "env.sh"))}`,
+    );
+    for (let step = 0; step < 2; step++) {
+      const ran = await k.ok("%%bash\nshopt -o privileged pipefail; true");
+      assert.match(ran.stdout, step === 0 ? /^sourced\nprivileged\s+off\npipefail\s+off\n$/ : /privileged\s+off\npipefail\s+off\n$/);
+    }
+  });
+
+  // Bun is interrupted in another way.
+  test(name("an interrupt ends a shell cell while other code holds the thread"), { skip: skip || runtime === "bun" }, async (t) => {
+    const k = kernel(t, runtime);
+    // For a moment: that code runs on, and the cell stops after it.
+    await k.ok("setTimeout(() => { const t = Date.now(); while (Date.now() - t < 500); globalThis.finished = true; }, 700); void 0");
+    let id = await start(k, "%%bash\necho go; sleep 30", "go");
+    await sleep(850);
+    await k.interrupt();
+    assert.equal((await k.wait(id)).ename, "Interrupted");
+    await sleep(600);
+    assert.match((await k.ok("console.log(globalThis.finished)")).stdout, /true/);
+    // For good: it is terminated. That can end the runtime (#647).
+    await k.ok("setTimeout(() => { for (;;); }, 700); void 0");
+    id = await start(k, "%%bash\necho go; sleep 30", "go");
+    await sleep(1200);
+    await k.interrupt();
+    assert.equal((await k.wait(id)).ename, "Interrupted");
+  });
+
   test(name("interrupting a waiting cell keeps the runtime"), { skip }, async (t) => {
     const k = kernel(t, runtime);
     const pid = await targetPid(k);
