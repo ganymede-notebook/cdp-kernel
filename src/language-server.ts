@@ -5,8 +5,8 @@
 // before TypeScript has loaded, answers null until it has, and answers the
 // requests that need the target's type packages with null until they are in.
 // Inspections are held rather than answered null while either is loading, and
-// so are ones that say `any` before the type packages are in (#654). No Node
-// imports.
+// so are ones that say `any` before the type packages are in, which the client
+// gets as provisional (#654). No Node imports.
 
 import type { NotebookTypesCore } from "./notebook-types-core.ts";
 import type { Result, WorkerRequest, WorkerResponse } from "./language-client.ts";
@@ -88,8 +88,11 @@ export class LanguageServer {
           // Nothing to say, or an `any`, may only mean a type package isn't in
           // yet (#654).
           const unsure = result === null || /\bany\b/.test(String(result));
-          if (unsure && request.type === "quickInfo" && this.#typePackagesPending > 0) this.#held.push(request);
-          else if (this.#typePackagesPending > 0) this.#post({ id: request.id, result, loading: true });
+          if (unsure && request.type === "quickInfo" && this.#typePackagesPending > 0) {
+            this.#held.push(request);
+            // It may also be the whole answer, such as `(x: any) => void`.
+            if (result !== null) this.#post({ id: request.id, provisional: String(result) });
+          } else if (this.#typePackagesPending > 0) this.#post({ id: request.id, result, loading: true });
           else this.#post({ id: request.id, result });
         } catch (err) {
           this.#post({ id: request.id, error: err instanceof Error ? err.stack ?? err.message : String(err) });

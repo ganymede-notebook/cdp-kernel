@@ -259,6 +259,24 @@ test("an inspection waits for a worker that is still loading (#654)", async (t) 
   assert.equal(await state(info), "const a: 1");
 });
 
+test("an inspection settles with a provisional answer only when no better one comes in time (#654)", async (t) => {
+  const { client, workers, state, answer, tick } = fakeClient(t);
+  const provisional = () => workers[0].answer({ id: workers[0].asked.at(-1)!.id, provisional: "const p: any" });
+  const better = client.quickInfo("p", 1);
+  provisional();
+  assert.equal(await state(better), "waiting");
+  const alone = client.quickInfo("p", 1);
+  provisional();
+  tick(4_999);
+  assert.equal(await state(alone), "waiting");
+  workers[0].answer({ id: workers[0].asked[0].id, result: "const p: URL" });
+  assert.equal(await state(better), "const p: URL");
+  tick(1);
+  assert.equal(await state(alone), "const p: any");
+  // A late one doesn't throw.
+  answer("const p: URL");
+});
+
 test("once the worker is warm, an inspection waits the budget (#654)", async (t) => {
   const { client, state, answer, tick } = fakeClient(t);
   const first = client.quickInfo("a", 1);
@@ -415,7 +433,8 @@ test("the server holds an inspection that says any until every type package is i
   server.handle({ type: "quickInfo", id: 1, code: "p", cursor: 1 });
   server.typePackageDone(false);
   server.handle({ type: "quickInfo", id: 2, code: "p", cursor: 1 });
-  assert.deepEqual(posted, []);
+  const provisional = [{ id: 1, provisional: "const p: any" }, { id: 2, provisional: "const p: any" }];
+  assert.deepEqual(posted.splice(0), provisional);
   type = "const p: URL";
   server.typePackageDone(false);
   const released = [{ id: 1, result: "const p: URL" }, { id: 2, result: "const p: URL" }];

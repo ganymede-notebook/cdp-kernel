@@ -26,6 +26,8 @@ type Query = WorkerRequest extends infer R ? R extends { id: number } ? Omit<R, 
 export type WorkerResponse =
   /** `loading`: a type package wasn't in yet, so a later answer may say more (#654). */
   | { id: number; result: Result; loading?: true }
+  /** An inspection's answer for want of a better one, which may follow once the type packages are in (#654). */
+  | { id: number; provisional: string }
   | { id: number; error: string }
   /** TypeScript couldn't be loaded or installed (#513): the worker is of no use. */
   | { unavailable: string }
@@ -172,11 +174,16 @@ export class LanguageClient {
       : this.#budgetMs;
     return new Promise((resolve) => {
       const timer = setTimeout(() => settle(null), wait);
+      let provisional: string | null = null;
       const settle = (response: WorkerResponse | null) => {
+        if (response !== null && "provisional" in response) {
+          provisional = response.provisional;
+          return;
+        }
         clearTimeout(timer);
         this.#pending.delete(id);
         if (response !== null && "error" in response) this.#log(`${type} failed: ${response.error}`);
-        resolve(response !== null && "result" in response ? response.result : null);
+        resolve(response !== null && "result" in response ? response.result : provisional);
       };
       this.#pending.set(id, settle);
       worker.postMessage({ ...request, id } satisfies WorkerRequest);
