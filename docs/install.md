@@ -311,7 +311,7 @@ package doesn't include TypeScript (24 MB). The kernel uses, in order:
    version shares;
 3. otherwise, it installs TypeScript 6 into that cache the first time
    you press Tab or Shift-Tab, which takes a few seconds. Completion shows
-   runtime values meanwhile.
+   runtime values meanwhile, and Shift-Tab waits for up to 5 seconds.
 
 A kernel run by Deno (a [JSR install](#from-jsr)) gets TypeScript 6
 through Deno's own npm support instead, into Deno's cache, so it doesn't

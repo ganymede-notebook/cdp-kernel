@@ -1,9 +1,9 @@
 // The kernel's side of typed completion and inspection (#273, #274), apart
 // from how a worker is started (#524): keeps a language-service worker fed
 // with executed cells, gives each request a time budget, after which the
-// kernel answers from the runtime alone, and ends the worker after a while
-// without requests, which gives its memory back (about 150 MB). A Node
-// worker thread (src/language-service.ts) and a page's Web Worker
+// kernel answers from the runtime alone (an inspection waits longer while the
+// worker loads), and ends the worker after a while without requests, which
+// gives its memory back (about 150 MB). A Node worker thread (src/language-service.ts) and a page's Web Worker
 // (src/browser/mod.ts) both run it. No Node imports.
 
 import type { CellDiagnostic, CellSpan, CompletionResult, RenameResult, SignatureHelp } from "./notebook-types-core.ts";
@@ -35,6 +35,12 @@ export type WorkerResponse =
  * completions a second, and the runtime's half runs alongside.
  */
 export const BUDGET_MS = 500;
+/**
+ * How long after its start a worker that isn't warm yet may still be loading
+ * TypeScript and checking its first program: an inspection waits that long,
+ * as a tooltip without the declared type looks complete (#654).
+ */
+export const LOADING_MS = 5000;
 const IDLE_MS = 10 * 60 * 1000;
 
 /** A running worker, as the client uses it: Node's worker_threads Worker or a page's Web Worker. */
@@ -53,26 +59,33 @@ export interface LanguageClientOptions {
   /** Starts a worker; throws if it can't. */
   start(): WorkerHandle;
   budgetMs?: number;
+  /** See LOADING_MS. */
+  loadingMs?: number;
   log?: (text: string) => void;
 }
 
 export class LanguageClient {
   readonly #start: () => WorkerHandle;
   readonly #budgetMs: number;
+  readonly #loadingMs: number;
   readonly #log: (text: string) => void;
   /** Executed cells, replayed to a new worker. */
   readonly #cells: string[] = [];
   readonly #pending = new Map<number, (response: WorkerResponse | null) => void>();
   #worker: WorkerHandle | null = null;
+  #startedAt = 0;
+  /** The worker has answered with something, so TypeScript is loaded and has a program. */
+  #warm = false;
   #nextId = 1;
   #idle: ReturnType<typeof setTimeout> | null = null;
   /** The worker couldn't start: don't keep trying. */
   #broken = false;
   #typescriptVersion: string | undefined;
 
-  constructor({ start, budgetMs = BUDGET_MS, log = () => {} }: LanguageClientOptions) {
+  constructor({ start, budgetMs = BUDGET_MS, loadingMs = LOADING_MS, log = () => {} }: LanguageClientOptions) {
     this.#start = start;
     this.#budgetMs = budgetMs;
+    this.#loadingMs = loadingMs;
     this.#log = log;
   }
 
@@ -101,7 +114,11 @@ export class LanguageClient {
     return (await this.#request({ type: "complete", code, cursor })) as CompletionResult | null;
   }
 
-  /** Type, signature and JSDoc for the name at the cursor, or null. */
+  /**
+   * Type, signature and JSDoc for the name at the cursor, or null. Unlike the
+   * other requests, it waits up to LOADING_MS from the start of a worker that
+   * isn't warm (#654).
+   */
   async quickInfo(code: string, cursor: number): Promise<string | null> {
     return (await this.#request({ type: "quickInfo", code, cursor })) as string | null;
   }
@@ -140,8 +157,13 @@ export class LanguageClient {
     const worker = this.#ensureWorker();
     if (worker === null) return Promise.resolve(null);
     const id = this.#nextId++;
+    // Counted from the worker's start, so inspections in a row don't each
+    // wait that long for one that is still installing TypeScript.
+    const wait = type === "quickInfo" && !this.#warm
+      ? Math.max(this.#budgetMs, this.#startedAt + this.#loadingMs - Date.now())
+      : this.#budgetMs;
     return new Promise((resolve) => {
-      const timer = setTimeout(() => settle(null), this.#budgetMs);
+      const timer = setTimeout(() => settle(null), wait);
       const settle = (response: WorkerResponse | null) => {
         clearTimeout(timer);
         this.#pending.delete(id);
@@ -171,6 +193,7 @@ export class LanguageClient {
     (this.#idle as { unref?: () => void }).unref?.();
     if (this.#worker !== null) return this.#worker;
     let worker: WorkerHandle;
+    const startedAt = Date.now();
     try {
       worker = this.#start();
     } catch (err) {
@@ -190,6 +213,9 @@ export class LanguageClient {
         if (this.#worker === worker) this.close();
         return;
       }
+      // A late answer counts too. A null one doesn't: a worker that is still
+      // loading answers null at once (src/language-server.ts).
+      if (this.#worker === worker && (!("result" in response) || response.result !== null)) this.#warm = true;
       this.#pending.get(response.id)?.(response);
     });
     worker.onError((err) => {
@@ -203,6 +229,8 @@ export class LanguageClient {
     });
     for (const code of this.#cells) worker.postMessage({ type: "cell", code } satisfies WorkerRequest);
     this.#worker = worker;
+    this.#startedAt = startedAt;
+    this.#warm = false;
     return worker;
   }
 }

@@ -80,6 +80,11 @@ export interface BrowserTypeScriptOptions {
   base?: string;
   /** How long a request waits for the Worker, in milliseconds; 500 by default. */
   budgetMs?: number;
+  /**
+   * How long after the Worker starts an inspection (a tooltip) still waits
+   * for it while it loads, in milliseconds; 5000 by default.
+   */
+  loadingMs?: number;
 }
 
 export interface BrowserKernelOptions extends BrowserTargetOptions {
@@ -148,7 +153,7 @@ export function startBrowserKernel(options: BrowserKernelOptions): BrowserKernel
 /** The language service, with its Worker started lazily by the first request. */
 function languageClient(options: BrowserKernelOptions, log: (text: string) => void): LanguageClient {
   const typescript = options.typescript!;
-  const { module, libs, runtimeTypes, budgetMs } = typescript;
+  const { module, libs, runtimeTypes, budgetMs, loadingMs } = typescript;
   const targetBase = new URL(options.base ?? globalThis.location?.href ?? "file:///").href;
   const base = typescript.base ?? targetBase;
   const url = (u: string) => new URL(u, base).href;
@@ -156,6 +161,7 @@ function languageClient(options: BrowserKernelOptions, log: (text: string) => vo
   const modules = options.modules === undefined ? undefined : { ...options.modules };
   return new LanguageClient({
     budgetMs,
+    loadingMs,
     log,
     start(): WorkerHandle {
       const worker = typescript.createWorker();

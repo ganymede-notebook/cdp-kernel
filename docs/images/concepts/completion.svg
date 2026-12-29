@@ -66,7 +66,7 @@
   <path class="ln" d="M215,300 V346" marker-end="url(#a)"/>
   <path class="ln" d="M645,300 V346" marker-end="url(#a)"/>
   <text class="l" x="635" y="320" text-anchor="end">within 500 ms, else left out</text>
-  <text class="l" x="635" y="336" text-anchor="end">(while it loads, the runtime answers alone)</text>
+  <text class="l" x="635" y="336" text-anchor="end">(an inspection waits up to 5 s as it loads)</text>
 
   <!-- Merge -->
   <rect class="ok" x="20" y="348" width="820" height="112" rx="6"/>

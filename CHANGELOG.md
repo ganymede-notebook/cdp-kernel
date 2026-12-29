@@ -40,6 +40,12 @@ Issue and pull request numbers refer to
 - A cell starting `%%bash` or `%%sh` now fails with a `ShellCellError`
   that says why it can't run, rather than a `SyntaxError`
   ([#645](https://github.com/ganymede-notebook/cdp-kernel/issues/645)).
+- The first Shift-Tab (`inspect_request`) in a new kernel now shows the
+  declared type and documentation: while the language service is loading,
+  an inspection waits for it, up to 5 seconds from its start, instead of
+  500 ms. Other requests wait as before. In the browser, `loadingMs` sets
+  the longer wait
+  ([#654](https://github.com/ganymede-notebook/cdp-kernel/issues/654)).
 
 ## 0.22.0 (2026-12-28)
 

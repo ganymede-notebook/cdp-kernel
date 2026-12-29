@@ -4,8 +4,9 @@
 // for NotebookTypesCore, and answers the requests that LanguageClient
 // (src/language-client.ts) sends, through the LanguageServer both share
 // with the Node worker thread. Until TypeScript has loaded, requests
-// answer null, so the kernel answers from the runtime. A bundle of this
-// file is dist/browser/language-worker.js.
+// answer null, so the kernel answers from the runtime (an inspection is
+// answered once it has). A bundle of this file is
+// dist/browser/language-worker.js.
 
 import type TS from "typescript";
 import { LanguageServer } from "../language-server.ts";

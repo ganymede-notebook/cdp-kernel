@@ -317,6 +317,14 @@ test("typed completion and tooltips in the browser, from TypeScript and lib file
   assert.equal(await languageWorkers(), 1, "one Worker serves every request");
 });
 
+test("the first tooltip in a new page waits for TypeScript to load (#654)", { skip }, async (t) => {
+  // The budget is 20 s here (see PAGE), and the Worker would answer null at once.
+  const { request } = await open(t);
+  const code = "jupyter.display";
+  const tip = of(await request("shell", "inspect_request", { code, cursor_pos: code.length, detail_level: 0 }), "inspect_reply")[0];
+  assert.match(String((tip.data as Record<string, string>)["text/plain"]), /\(property\)|\(method\)/);
+});
+
 test("type errors from the diagnostics comm; Worker globals and unfetched packages are not errors", { skip }, async (t) => {
   const { execute, ask } = await open(t);
   await execute("const n: number = 1;");

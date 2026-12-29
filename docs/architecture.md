@@ -161,7 +161,7 @@ declares all its names again.
 
 How the two answers meet in one reply:
 
-![A complete_request or inspect_request goes to the target's runtime and to the language-service worker at once. The runtime answers with a side-effect-free lookup; the worker answers within 500 ms or is left out. Completion lists the typed names first, then names only the runtime has; inspection shows the declared type and JSDoc, then the runtime's view of the value.](images/concepts/completion.svg)
+![A complete_request or inspect_request goes to the target's runtime and to the language-service worker at once. The runtime answers with a side-effect-free lookup; the worker answers within 500 ms (an inspection waits up to 5 s while it loads) or is left out. Completion lists the typed names first, then names only the runtime has; inspection shows the declared type and JSDoc, then the runtime's view of the value.](images/concepts/completion.svg)
 
 The worker's module resolution follows the target. `npm:` and `jsr:` map to
 the package already installed in the kernel's (or Bun's) cache, never
@@ -172,7 +172,10 @@ from their URLs, so imports between them still resolve.
 
 Each request gets 500 ms, since JupyterLab gives a kernel's completions a
 second; past that the kernel answers from the runtime alone, so a slow
-first load never delays Tab. The design and its measurements, including why
+first load never delays Tab. An inspection is the exception: a tooltip
+without the declared type looks complete, so until the worker has answered
+with something, it waits up to 5 s from the worker's start
+(`src/language-client.ts`). The design and its measurements, including why
 TypeScript 6 in process rather than TypeScript 7's LSP server, are in
 [`probes/ts-language-service.md`](https://github.com/ganymede-notebook/cdp-kernel/blob/main/probes/ts-language-service.md).
 

@@ -2,9 +2,9 @@
 // (src/language-client.ts), the same in a Node worker thread
 // (src/language-service-worker.ts) and a page's Web Worker
 // (src/browser/language-worker.ts, #524): holds the cells that arrive
-// before TypeScript has loaded, answers null until it has, and answers the
-// requests that need the target's type packages with null until they are in.
-// No Node imports.
+// before TypeScript has loaded, answers null until it has (inspections are
+// held until then, #654), and answers the requests that need the target's
+// type packages with null until they are in. No Node imports.
 
 import type { NotebookTypesCore } from "./notebook-types-core.ts";
 import type { Result, WorkerRequest, WorkerResponse } from "./language-client.ts";
@@ -15,6 +15,8 @@ export class LanguageServer {
   #types: NotebookTypesCore | null = null;
   /** Cells that ran before TypeScript loaded, replayed to it. */
   #cells: string[] = [];
+  /** Inspections that arrived before TypeScript loaded. */
+  #held: WorkerRequest[] = [];
   /**
    * Type packages still loading, or failed: diagnostics wait for them, as
    * without them a target's globals are errors (#514).
@@ -32,6 +34,10 @@ export class LanguageServer {
     for (const code of this.#cells) types.addCell(code);
     this.#cells = [];
     this.#types = types;
+    // After the caller's own setup, such as adding the type packages.
+    const held = this.#held;
+    this.#held = [];
+    queueMicrotask(() => held.forEach((request) => this.handle(request)));
   }
 
   /** One of the type packages given to the constructor is in, or failed. */
@@ -58,7 +64,10 @@ export class LanguageServer {
       case "definition":
       case "rename":
         if (types === null) {
-          this.#post({ id: request.id, result: null });
+          // The client waits longer for an inspection than for the rest (#654),
+          // which answers it nothing while TypeScript is fetched or installed.
+          if (request.type === "quickInfo") this.#held.push(request);
+          else this.#post({ id: request.id, result: null });
           return;
         }
         try {

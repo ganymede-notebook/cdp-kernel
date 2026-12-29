@@ -59,10 +59,10 @@ export function workerEntry(url: URL = WORKER_URL): URL {
 export class LanguageService extends LanguageClient {
   constructor(
     options: Omit<WorkerOptions, "display">,
-    { budgetMs, log }: { budgetMs?: number; log?: (text: string) => void } = {},
+    { budgetMs, loadingMs, log }: { budgetMs?: number; loadingMs?: number; log?: (text: string) => void } = {},
   ) {
     const workerOptions: WorkerOptions = { ...options, display: DISPLAY_URL.protocol === "file:" ? fileURLToPath(DISPLAY_URL) : null };
-    super({ budgetMs, log, start: () => startWorker(workerOptions) });
+    super({ budgetMs, loadingMs, log, start: () => startWorker(workerOptions) });
   }
 }
 

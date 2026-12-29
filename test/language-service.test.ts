@@ -1,12 +1,19 @@
 // The language-service worker and its time budget (#273), src/language-service.ts.
+// The budget itself is src/language-client.ts's.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { aliasFor } from "../runtime/node-hooks.mjs";
+import { KernelCore } from "../src/kernel-core.ts";
+import { LanguageClient, type WorkerHandle, type WorkerRequest, type WorkerResponse } from "../src/language-client.ts";
+import { LanguageServer } from "../src/language-server.ts";
 import { LanguageService, workerEntry } from "../src/language-service.ts";
+import { Target } from "../src/target.ts";
+import type { NotebookTypesCore } from "../src/notebook-types-core.ts";
 import { TYPESCRIPT_RANGE } from "../src/typescript-package.ts";
+import { FakeChannels } from "./fake-channels.ts";
 
 const repo = join(import.meta.dirname, "..");
 
@@ -208,5 +215,177 @@ test("offline with an empty cache, requests get null and the kernel logs one lin
     assert.match(logs[0], /^typed completion unavailable: no typescript: npm install typescript@\^6\.0\.3 failed: .+$/);
   } finally {
     service.close();
+  }
+});
+
+/** A client on fake workers and fake time, so a test says when each answer comes. */
+function fakeClient(t: TestContext) {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000 });
+  const workers: { asked: (WorkerRequest & { id: number })[]; answer(response: WorkerResponse): void }[] = [];
+  const client = new LanguageClient({
+    start(): WorkerHandle {
+      let listener: (response: WorkerResponse) => void = () => {};
+      const asked: (WorkerRequest & { id: number })[] = [];
+      workers.push({ asked, answer: (response) => listener(response) });
+      return {
+        postMessage: (message) => asked.push(message as WorkerRequest & { id: number }),
+        onMessage: (l) => (listener = l),
+        onError: () => {},
+        onExit: () => {},
+        terminate: () => {},
+      };
+    },
+  });
+  /** What `request` resolved to, or "waiting". */
+  const state = async (request: Promise<unknown>) => {
+    let value: unknown = "waiting";
+    request.then((v) => (value = v), assert.fail);
+    await new Promise((resolve) => setImmediate(resolve));
+    return value;
+  };
+  /** Answers the last request worker `n` got. */
+  const answer = (result: string | null, n = workers.length - 1) =>
+    workers[n].answer({ id: workers[n].asked.at(-1)!.id, result });
+  return { client, workers, state, answer, tick: (ms: number) => t.mock.timers.tick(ms) };
+}
+
+test("an inspection waits for a worker that is still loading (#654)", async (t) => {
+  const { client, state, answer, tick } = fakeClient(t);
+  const info = client.quickInfo("a", 1);
+  tick(2_000);
+  assert.equal(await state(info), "waiting");
+  answer("const a: 1");
+  assert.equal(await state(info), "const a: 1");
+});
+
+test("once the worker is warm, an inspection waits the budget (#654)", async (t) => {
+  const { client, state, answer, tick } = fakeClient(t);
+  const first = client.quickInfo("a", 1);
+  answer("const a: 1");
+  await first;
+  const late = client.quickInfo("a", 1);
+  tick(499);
+  assert.equal(await state(late), "waiting");
+  tick(1);
+  assert.equal(await state(late), null);
+});
+
+test("a late answer warms the worker; a null one, as while loading, doesn't (#654)", async (t) => {
+  const { client, state, answer, tick } = fakeClient(t);
+  // What a loading worker answers: nothing, at once.
+  const nothing = client.diagnostics("a");
+  answer(null);
+  await nothing;
+  const info = client.quickInfo("a", 1);
+  tick(600);
+  assert.equal(await state(info), "waiting");
+  tick(4_400);
+  await info;
+  // Another worker: a completion is cut, then its answer comes.
+  client.close();
+  const completion = client.complete("a", 1);
+  tick(500);
+  await completion;
+  answer("late");
+  const next = client.quickInfo("a", 1);
+  tick(500);
+  assert.equal(await state(next), null);
+});
+
+test("requests other than inspections are cut at the budget on a loading worker (#654)", async (t) => {
+  const { client, state, tick } = fakeClient(t);
+  const requests = [
+    client.complete("a", 1),
+    client.diagnostics("a"),
+    client.signature("f(", 2),
+    client.definition(["a"], 0, 0),
+    client.rename(["a"], 0, 0, "b"),
+  ];
+  tick(500);
+  for (const request of requests) assert.equal(await state(request), null);
+});
+
+test("the longer wait counts from the worker's start (#654)", async (t) => {
+  const { client, state, tick } = fakeClient(t);
+  const first = client.quickInfo("a", 1);
+  tick(3_000);
+  const second = client.quickInfo("a", 1);
+  tick(2_000);
+  assert.equal(await state(first), null);
+  assert.equal(await state(second), null);
+  // Past it, an inspection has the budget like any request.
+  const third = client.quickInfo("a", 1);
+  tick(500);
+  assert.equal(await state(third), null);
+});
+
+test("an inspection that started waiting keeps its deadline when the worker warms (#654)", async (t) => {
+  const { client, workers, state, tick } = fakeClient(t);
+  const info = client.quickInfo("a", 1);
+  const completion = client.complete("a", 1);
+  workers[0].answer({ id: workers[0].asked.at(-1)!.id, result: { start: 0, entries: [] } });
+  await completion;
+  tick(2_000);
+  assert.equal(await state(info), "waiting");
+});
+
+test("unavailable settles a waiting inspection at once, and a new worker is cold again (#654)", async (t) => {
+  const { client, workers, state, answer, tick } = fakeClient(t);
+  const first = client.quickInfo("a", 1);
+  answer("const a: 1");
+  await first;
+  client.close();
+  const cold = client.quickInfo("a", 1);
+  assert.equal(workers.length, 2);
+  tick(2_000);
+  assert.equal(await state(cold), "waiting");
+  workers[1].answer({ unavailable: "offline" });
+  assert.equal(await state(cold), null);
+  assert.equal(await state(client.quickInfo("a", 1)), null);
+});
+
+test("the server holds inspections until TypeScript has loaded, and answers the rest null (#654)", async () => {
+  const posted: WorkerResponse[] = [];
+  const server = new LanguageServer((response) => posted.push(response));
+  server.handle({ type: "quickInfo", id: 1, code: "a", cursor: 1 });
+  server.handle({ type: "complete", id: 2, code: "a", cursor: 1 });
+  assert.deepEqual(posted, [{ id: 2, result: null }]);
+  server.start({ addCell() {}, quickInfo: () => "const a: 1" } as unknown as NotebookTypesCore);
+  await Promise.resolve();
+  assert.deepEqual(posted.slice(1), [{ id: 1, result: "const a: 1" }]);
+});
+
+test("the first inspection in a new kernel has the declared type and documentation (#654)", async () => {
+  // A 1 ms budget, so that loading takes longer on any machine; the longer
+  // wait is raised for a loaded one.
+  const types = new LanguageService(
+    { notebookDir: repo, npmCache: "npm", deno: null, denoTypes: false, typeFiles: [], typePackages: [{ name: "@types/node", range: "24" }] },
+    { budgetMs: 1, loadingMs: 30_000 },
+  );
+  const channels = new FakeChannels();
+  let target: Target | null = null;
+  const core = new KernelCore({
+    runtime: "node",
+    version: "0",
+    channels,
+    launchTarget: async (events) => (target = await Target.launch("node", events)),
+    types,
+    log: () => {},
+    exit: () => {},
+  });
+  core.run().catch(assert.fail);
+  try {
+    const code = "ganymede.table";
+    const inspect = channels.push("shell", "inspect_request", { code, cursor_pos: code.length, detail_level: 0 });
+    // An interrupt is answered while the inspection waits.
+    const interrupt = channels.push("control", "interrupt_request");
+    await channels.replyOf("interrupt_reply", interrupt);
+    const reply = await channels.replyOf("inspect_reply", inspect);
+    const text = (reply.content.data as Record<string, string>)["text/plain"];
+    assert.match(text, /table\(value: unknown, options\?: TableOptions\): Displayable\nShow rows and columns as a table\./);
+  } finally {
+    core.stopping();
+    (target as Target | null)?.kill();
+    types.close();
   }
 });
