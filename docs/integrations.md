@@ -217,7 +217,10 @@ On Node and Deno, a cell starts with `await __cdpk.tick()`, one macrotask.
 Without it, a busy loop would run inside the inspector's dispatch of
 `Runtime.evaluate`, and the inspector processes no other message until
 that dispatch returns, so the interrupt would never be read. After the
-tick, the cell runs as an ordinary task and V8 can terminate it.
+tick, the cell runs as an ordinary task and V8 can terminate it. The host
+asks the target what is running before it terminates, so that it ends the
+cell's code and not the runtime's
+([Interrupts](integration-cdp.md#interrupts)).
 
 On the other targets there is no way to stop JavaScript that is running,
 so a cell that is still computing costs the runtime and its state. A cell

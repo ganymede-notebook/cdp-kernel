@@ -94,7 +94,8 @@ test("comm messages still dispatch after a prompt's read is interrupted", async 
       if (msg.kind !== "input_request" || target === null) return;
       const t = target;
       void t.interrupt().catch(() => {});
-      setTimeout(() => t.replyInput("late"), 200);
+      // Past the time an interrupt waits for the runtime's own code (#647).
+      setTimeout(() => t.replyInput("late"), 1200);
     },
   });
   t.after(() => target?.kill());
@@ -108,7 +109,7 @@ test("comm messages still dispatch after a prompt's read is interrupted", async 
   await assert.rejects(target.evaluate(target.transform(`prompt("q")`, {})));
   // Before the read's bytes arrive, then after.
   const during = target.dispatchComm("comm_msg", { comm_id: "c4", data: { n: 1 } }, {}, []);
-  await new Promise((r) => setTimeout(r, 400));
+  await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(await during, { handled: true });
   assert.deepEqual(await target.dispatchComm("comm_msg", { comm_id: "c4", data: { n: 2 } }, {}, []), { handled: true });
   assert.equal(await run("JSON.stringify(got)"), '[{"n":1},{"n":2}]');

@@ -184,10 +184,40 @@ test("PipeDemux close flushes held text and releases waiters", async () => {
   assert.equal(c.joined(), "tail\x1b[cdpk:1");
 });
 
+test("PipeDemux tells of a held marker as soon as it is read, and prints none of it", async () => {
+  const c = collector();
+  const held: number[] = [];
+  let open = () => {};
+  const demux = new PipeDemux(c.onText, () => new Promise<void>((resolve) => (open = resolve)), null, (n) => held.push(n));
+  // Behind a gate that holds the pipe: the held marker doesn't wait for it.
+  demux.push("a\x1b[cdpk:1m]\x1bb\x1b[cdpk:7h]\x1bc");
+  assert.deepEqual(held, [7]);
+  open();
+  await tick();
+  assert.equal(c.joined(), "abc");
+});
+
+test("PipeDemux puts a held marker split across chunks together", async () => {
+  const marker = "\x1b[cdpk:12h]\x1b";
+  for (let at = 1; at < marker.length; at++) {
+    const c = collector();
+    const held: number[] = [];
+    const demux = new PipeDemux(c.onText, undefined, null, (n) => held.push(n));
+    demux.push("x" + marker.slice(0, at));
+    assert.deepEqual(held, [], `split at ${at}`);
+    demux.push(marker.slice(at) + "y");
+    await tick();
+    assert.deepEqual(held, [12], `split at ${at}`);
+    assert.equal(c.joined(), "xy", `split at ${at}`);
+  }
+});
+
 test("launchCommand for node", () => {
   const { cmd, args } = launchCommand("node", "/x/bootstrap.mjs");
   assert.equal(cmd, process.execPath);
   assert.ok(args.includes("--inspect=127.0.0.1:0"));
+  // Or an interrupted timer callback ends Node (#647).
+  assert.ok(args.includes("--no-force-async-hooks-checks"));
   assert.match(args[args.length - 1], /bootstrap\.mjs$/);
   assert.equal(launchCommand("node", "/x/bootstrap.mjs", { executable: "/opt/node" }).cmd, "/opt/node");
 });

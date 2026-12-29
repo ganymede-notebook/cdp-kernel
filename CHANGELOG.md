@@ -7,6 +7,14 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- An interrupt on Node or Deno no longer reports a cell stopped that then
+  runs, or leaves a cell printing in a loop without a reply. An interrupt
+  is also much less likely to end the runtime. When it does, the kernel
+  says that the state is gone
+  ([#647](https://github.com/ganymede-notebook/cdp-kernel/issues/647)).
+- On Node, `process.stdout.write` and `process.stderr.write` now write
+  before they return
+  ([#647](https://github.com/ganymede-notebook/cdp-kernel/issues/647)).
 - **SQL cells**: a cell starting `%%sql` runs on `ganymede.sql`'s DuckDB
   database and shows the result. `${name}` takes a TypeScript value as a
   bound parameter, `--out NAME` keeps the result, and statements separated

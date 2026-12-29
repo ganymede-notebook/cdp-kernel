@@ -38,6 +38,17 @@ export const YIELD = `await ${SHIM}.tick();\n`;
 const PRELUDE = `'use strict'; ${SHIM}.startCell(); ${YIELD}`;
 
 /**
+ * A transformed cell that gives the target its number, so that an interrupt
+ * that comes before the cell's code has begun can keep it from running
+ * (#647). A script without the prelude is returned as it is.
+ */
+export function numberCell(script: string, n: number): string {
+  if (!script.startsWith(PRELUDE)) return script;
+  const check = `if (!${SHIM}.begin(${n})) await ${SHIM}.never();`;
+  return `'use strict'; ${SHIM}.startCell(); ${YIELD.trimEnd()} ${check}\n${script.slice(PRELUDE.length)}`;
+}
+
+/**
  * Each replMode cell also ends by yielding one macrotask, so the script
  * settles with no other microtasks queued ahead of the inspector's
  * then-callback. Until that callback runs, the inspector holds the result
