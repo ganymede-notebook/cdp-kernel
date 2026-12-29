@@ -155,6 +155,20 @@ test("install --preload records each module; a file path as an absolute file URL
   }
 });
 
+test("install --shell-cells records the option only when given; workerd refuses it (#645)", (t) => {
+  const dir = dataDir(t);
+  const argvOf = (name: string): string[] => JSON.parse(readFileSync(join(dir, "kernels", name, "kernel.json"), "utf8")).argv;
+  for (const runtime of ["node", "deno", "bun"]) {
+    assert.equal(cli(dir, "install", "--runtime", runtime).status, 0, runtime);
+    assert.ok(!argvOf(`cdp-${runtime}`).includes("--shell-cells"), runtime);
+    assert.equal(cli(dir, "install", "--runtime", runtime, "--shell-cells").status, 0, runtime);
+    assert.ok(argvOf(`cdp-${runtime}`).includes("--shell-cells"), runtime);
+  }
+  const refused = cli(dir, "install", "--runtime", "workerd", "--shell-cells");
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /--shell-cells works on the node, deno and bun runtimes, not workerd/);
+});
+
 test("install --pin keeps the exact node; a checkout isn't copied", (t) => {
   const dir = dataDir(t);
   const r = cli(dir, "install", "--pin");

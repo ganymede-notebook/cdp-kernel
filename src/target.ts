@@ -422,6 +422,8 @@ export class Target implements KernelTarget {
       denoConfig?: string;
       /** Modules the target imports before the first cell (#569). */
       preload?: readonly string[];
+      /** Whether cells may run shell commands (#645). */
+      shellCells?: boolean;
       /** How long the start waits for all preload modules together (#569); 10 s by default. */
       preloadTimeoutMs?: number;
       startTimeoutMs?: number;
@@ -440,6 +442,9 @@ export class Target implements KernelTarget {
     env.CDPK_VERSION = VERSION; // ganymede.version (#531)
     if (options.denoCompat) env.CDPK_DENO_COMPAT = "1";
     if (runtime === "deno" && options.denoConfig !== undefined) env.CDPK_DENO_PROJECT = "1";
+    // Only the option turns shell cells on, not an inherited variable (#645).
+    if (options.shellCells) env.CDPK_SHELL_CELLS = "1";
+    else delete env.CDPK_SHELL_CELLS;
     const esbuild = runtime === "node" ? esbuildBinary() : null;
     if (esbuild !== null) env.CDPK_ESBUILD_BINARY = esbuild;
     delete env.NO_COLOR;

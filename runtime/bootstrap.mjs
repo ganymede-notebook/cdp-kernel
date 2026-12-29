@@ -11,7 +11,8 @@
 // Deno and Bun.
 
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createJupyter } from "./display.mjs";
+import { createJupyter, shellFailure } from "./display.mjs";
+import { ShellCellError, shellOffMessage } from "./shell-error.mjs";
 import { describeValue, inspectPath, resolvePath } from "./introspect.mjs";
 import { configureVariableInspector, describeVariableForCdp, sliceVariableForCdp } from "./variables.mjs";
 
@@ -86,7 +87,22 @@ function send(payload) {
 // Read once, so a cell that changes the environment can't change it (#531).
 const kernelVersion = isDeno ? Deno.env.get("CDPK_VERSION") : process.env.CDPK_VERSION;
 
+// Shell cells (#645): on when the kernel says so, read once as above. The
+// module is loaded on first use; an absolute URL, as the resolve hook
+// re-parents this module's relative imports to the notebook directory.
+const shellCells = (isDeno ? Deno.env.get("CDPK_SHELL_CELLS") : process.env.CDPK_SHELL_CELLS) === "1";
+let shellSession;
+function shell() {
+  if (!shellCells) {
+    const runtimeName = isDeno ? "deno" : isBun ? "bun" : "node";
+    return Promise.reject(new ShellCellError(shellOffMessage(runtimeName)));
+  }
+  return (shellSession ??= import(new URL("./shell.mjs", import.meta.url).href)
+    .then(({ createShell }) => createShell({ signal: () => jupyter.namespace.signal })));
+}
+
 const jupyter = createJupyter({
+  shell,
   inspect: (value) => inspect(value),
   // ganymede.params (#456): the kernel's environment reaches the target.
   params: () => (isDeno ? Deno.env.get("GANYMEDE_PARAMS") : process.env.GANYMEDE_PARAMS),
@@ -243,6 +259,15 @@ globalThis.__cdpk = {
     }
   },
 
+
+  // A %%bash cell (#645), as src/shell-cell.ts writes it. shellCheck is
+  // apart from it, so --out's variable is set before a failure is thrown.
+  async shellCell({ script, out }) {
+    return (await shell()).run(script, { show: { stdout: !out, stderr: true } });
+  },
+  shellCheck(result) {
+    if (result.code !== 0) throw shellFailure(result);
+  },
 
   // Cell code awaits this first; see PRELUDE in src/transform.ts.
   tick: yieldTask,

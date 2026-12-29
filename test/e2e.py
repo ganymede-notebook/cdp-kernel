@@ -208,6 +208,19 @@ def checks(runtime, workdir, offline):
         assert reply["status"] == "ok" and reply["execution_count"] >= 1
         assert text_of(out) == "asdf\n", out
 
+    def shell_cell(s):
+        # %%bash cells on a kernelspec installed with --shell-cells (#645).
+        reply, out = s.run('%%bash\ncd / && SHELL_SEEN=yes\necho "$SHELL_SEEN"')
+        if runtime.split("-")[0] == "workerd":
+            assert reply["status"] == "error" and reply["ename"] == "ShellCellError", reply
+            assert "can't run shell commands" in reply["evalue"], reply
+            return
+        assert reply["status"] == "ok" and text_of(out) == "yes\n", (reply, out)
+        _, out = s.run("%%sh --out sh\necho $PWD $SHELL_SEEN")
+        assert text_of(out) == "", out
+        _, out = s.run("sh.stdout")
+        assert "/ yes" in result_of(out)["text/plain"], out
+
     def execute_result(s):
         reply, out = s.run("1 + 1")
         assert strip_ansi(result_of(out)["text/plain"]) == "2", out
@@ -1246,7 +1259,7 @@ def checks(runtime, workdir, offline):
                 interrupt_await_keeps_state, interrupt_busy_restarts]
 
     tests = [
-        kernel_info, stdout_stream, execute_result, params_and_result, version_and_runtime, typescript, redeclare_const,
+        kernel_info, stdout_stream, shell_cell, execute_result, params_and_result, version_and_runtime, typescript, redeclare_const,
         top_level_await, object_literal, thrown_error, structured_traceback, syntax_error,
         display_ordering, display_symbol, markdown_template, tex_template, plotly_chart, update_display,
         png_bytes, node_builtin_import, relative_ts_import, import_meta,
@@ -1430,7 +1443,9 @@ def main():
         for runtime in runtimes:
             base, compat, project = VARIANTS[runtime]
             subprocess.run(
-                cli_command() + ["install", "--runtime", base] + (["--deno-compat"] if compat else []),
+                cli_command() + ["install", "--runtime", base] + (["--deno-compat"] if compat else [])
+                # So every check also runs with shell cells on (#645).
+                + (["--shell-cells"] if base != "workerd" else []),
                 check=True, env={**os.environ, "JUPYTER_DATA_DIR": data_dir}, stdout=subprocess.DEVNULL,
             )
             # A notebook directory with URL-special characters: every relative

@@ -25,6 +25,7 @@ import { createWidgetFactory } from "./widget.mjs";
 import { createControls } from "./controls.mjs";
 import { createSql } from "./sql.mjs";
 import { createChart } from "./chart.mjs";
+import { SHELL_UNAVAILABLE, ShellCellError } from "./shell-error.mjs";
 import { isTableLike, pageTable, tableBundle, tableSource } from "./table.mjs";
 import { createTablePager } from "./table-paging.mjs";
 
@@ -315,6 +316,7 @@ function isMediaBundle(obj) {
  *   params?: () => string | undefined,
  *   version?: () => string | undefined,
  *   runtime?: () => { name: string, version: string },
+ *   shell?: () => Promise<{ run: (script: string, options: object) => Promise<any> }>,
  * }} host
  */
 /** The MIME type of a named result (cdp-kernel#456): `{ name, value }`. */
@@ -326,6 +328,11 @@ function deepFreeze(value) {
     Object.freeze(value);
   }
   return value;
+}
+
+/** What a command that didn't exit 0 fails with. */
+export function shellFailure(result) {
+  return new ShellCellError(result.code === null ? `killed by ${result.signal}` : `exit code ${result.code}`, result);
 }
 
 export function createJupyter(host) {
@@ -569,6 +576,16 @@ export function createJupyter(host) {
 
   const widget = createWidgetFactory(comms.api, $display);
 
+  // ganymede.sh (cdp-kernel#645): the shell cells' session. A host that
+  // can't start processes gives no shell; one with shell cells off gives one
+  // that rejects. A nonzero exit rejects unless `check` is false.
+  async function sh(script, { env, show = false, check = true } = {}) {
+    if (!host.shell) throw new ShellCellError(SHELL_UNAVAILABLE);
+    const result = await (await host.shell()).run(script, { env, show });
+    if (check && result.code !== 0) throw shellFailure(result);
+    return result;
+  }
+
   return {
     namespace: {
       get signal() {
@@ -589,6 +606,7 @@ export function createJupyter(host) {
       table,
       sql,
       chart,
+      sh,
       format,
       md: taggedTemplate("text/markdown"),
       html: taggedTemplate("text/html"),

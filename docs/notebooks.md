@@ -141,6 +141,65 @@ decorators instead.
 
 For Workers projects, see [Choosing a runtime](runtimes.md#workers-projects).
 
+## Shell cells
+
+A cell whose first line is `%%bash` holds bash, as in IPython. `%%sh` is
+the same: it runs `bash` too. Shell cells are new, may still change, and
+are off by default. Turn them on for a kernelspec:
+
+```sh
+cdp-kernel install --runtime node --shell-cells
+```
+
+```bash
+%%bash
+cd /var/log/app
+errors=$(grep -c ERROR app.log)
+echo "$errors errors"
+```
+
+Output shows as the script prints it. A script that doesn't exit 0 fails
+the cell, so the cells queued behind it don't run;
+`%%bash --no-raise-error` carries on. With `--out NAME`, the result goes
+into a variable for later TypeScript cells instead of standard output
+being shown. It is set even when the script fails:
+
+```bash
+%%bash --out disks
+df -P | tail -n +2
+```
+
+```ts
+disks.lines().map((line) => line.split(/\s+/)[0]);
+```
+
+The result has `code`, `signal`, `stdout`, `stderr`, `ms`, `json()` and
+`lines()`. From TypeScript,
+[`ganymede.sh`](ganymede-api.md#shell-commands-ganymede-sh) runs a script
+in the same session.
+
+**What carries over.** The working directory, variables (arrays and
+exported ones included) and functions go on to the next shell cell. So
+does a variable a TypeScript cell sets on or deletes from `process.env`.
+Aliases and shell options such as `set -e` or `shopt` don't. A script
+that sets its own `EXIT` trap, or runs `exec`, keeps the state from
+before it ran, and so does an interrupted one. A restart starts afresh.
+
+**Interrupt** stops the script, and nothing after the running command
+runs. A command inside a subshell, such as `(a; b)`, gets the interrupt
+as it would in a terminal: if `a` handles it and exits 0, `b` can still
+run. A process started in the background (`server &`) doesn't keep the
+cell running. It ends when the kernel restarts or shuts down.
+
+**Limits.**
+
+- There is no terminal. Standard input is empty, so password prompts and
+  pagers don't work.
+- What a script prints is saved in the notebook, secrets included.
+- The browser target, which the iPad and iPhone apps use, and workerd
+  can't start processes. A shell cell fails there at once and says so.
+- `bash` must be on `PATH`. The bash 3.2 that macOS ships works.
+
 ## Interrupt
 
 **Kernel › Interrupt** (the ■ button) stops the running cell and keeps

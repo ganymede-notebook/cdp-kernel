@@ -24,6 +24,7 @@ import {
 } from "./transform.ts";
 import { checkIsComplete, codePointToUtf16Index, exprAtCursor, inspectTarget, utf16ToCodePointIndex } from "./text.ts";
 import { type HistoryEntry, queryHistory } from "./history.ts";
+import { languageCode, parseShellCell, shellCellIsComplete, type ShellCells, shellCellSource, shellRefusal } from "./shell-cell.ts";
 import { type CdpParams, type EvaluateResult, isRecord } from "./cdp.ts";
 import { buildTraceback, type CallFrame, type CellRecord, cellName, TRACEBACK_MIME } from "./traceback.ts";
 
@@ -86,6 +87,8 @@ export interface KernelHost {
   readonly types?: TypeService | null;
   /** Returned as `capabilities` in kernel_info_reply, when set: what the host offers cells (#384). */
   readonly capabilities?: JsonObject;
+  /** Whether %%bash cells run here (#645); "off" if not given. */
+  readonly shellCells?: ShellCells;
   /** JupyterLab's visual debugger, for targets driven over CDP (#18). */
   createDebugger?(publish: (event: JsonObject) => void, transformOptions: () => CellTransformOptions): Debugger;
   /** Read-only variable inspection, for targets without CDP (#559). */
@@ -125,6 +128,9 @@ export const DIAGNOSTICS_TARGET = "cdp-kernel.diagnostics.v1";
  * definitions and renames for frontends").
  */
 export const LANGUAGE_TARGET = "cdp-kernel.language.v1";
+
+/** A shell cell that isn't run at all (#645). */
+class ShellRefused extends Error {}
 
 /** Errors from launching a target, which `KernelHost.fault` doesn't get. */
 const launchFailures = new WeakSet<object>();
@@ -411,6 +417,7 @@ export class KernelCore {
 
   async #diagnosticsAnswer(data: JsonObject): Promise<JsonObject> {
     const code = typeof data.code === "string" ? data.code : "";
+    if (parseShellCell(code) !== null) return { diagnostics: [] };
     const found = (await this.#types?.diagnostics?.(code)) ?? null;
     // Offsets in code points, as cursor_pos is.
     const diagnostics = found?.map((d) => ({
@@ -429,6 +436,7 @@ export class KernelCore {
     if (data.op === "signature") {
       const code = typeof data.code === "string" ? data.code : "";
       const cursor = typeof data.cursor === "number" ? codePointToUtf16Index(code, data.cursor) : code.length;
+      if (parseShellCell(code) !== null) return { signature: null };
       return { signature: (await types?.signature?.(code, cursor)) ?? null };
     }
     if (data.op !== "definition" && data.op !== "rename") return { error: `unknown op: ${JSON.stringify(data.op ?? null)}` };
@@ -438,7 +446,9 @@ export class KernelCore {
     if (!Array.isArray(cells) || !cells.every((c) => typeof c === "string")) return unknown;
     if (typeof cell !== "number" || !Number.isInteger(cell) || cell < 0 || cell >= cells.length) return unknown;
     if (typeof cursor !== "number") return unknown;
-    const texts = cells as string[];
+    if (parseShellCell(cells[cell] as string) !== null) return unknown;
+    // A shell cell's text is bash: nothing in it is defined or renamed.
+    const texts = (cells as string[]).map((c) => (parseShellCell(c) === null ? c : ""));
     const utf16 = codePointToUtf16Index(texts[cell], cursor);
     const span = (s: CellSpan) => ({
       cell: s.cell,
@@ -1037,9 +1047,11 @@ export class KernelCore {
         case "complete_request":
           this.#reply("shell", peer, msg, "complete_reply", await this.#complete(msg));
           break;
-        case "is_complete_request":
-          this.#reply("shell", peer, msg, "is_complete_reply", checkIsComplete(String(msg.content.code ?? "")));
+        case "is_complete_request": {
+          const text = String(msg.content.code ?? "");
+          this.#reply("shell", peer, msg, "is_complete_reply", parseShellCell(text) === null ? checkIsComplete(text) : shellCellIsComplete(text));
           break;
+        }
         case "inspect_request":
           this.#reply("shell", peer, msg, "inspect_reply", await this.#inspect(msg));
           break;
@@ -1088,6 +1100,7 @@ export class KernelCore {
     const cursorCp = typeof msg.content.cursor_pos === "number"
       ? msg.content.cursor_pos
       : utf16ToCodePointIndex(code, code.length);
+    if (parseShellCell(code) !== null) return { status: "ok", found: false, data: {}, metadata: {} };
     const cursor = codePointToUtf16Index(code, cursorCp);
     const path = inspectTarget(code, cursor);
     const detail = msg.content.detail_level === 1 ? 1 : 0;
@@ -1106,6 +1119,7 @@ export class KernelCore {
     const cursorCp = typeof msg.content.cursor_pos === "number"
       ? msg.content.cursor_pos
       : utf16ToCodePointIndex(code, code.length);
+    if (parseShellCell(code) !== null) return { status: "ok", matches: [], cursor_start: cursorCp, cursor_end: cursorCp, metadata: {} };
     const cursor = codePointToUtf16Index(code, cursorCp);
     // Both at once: the language service may not answer within its budget.
     const [runtime, typed] = await Promise.all([
@@ -1228,6 +1242,9 @@ export class KernelCore {
 
   async #evaluateCell(target: KernelTarget, cell: CellRecord): Promise<EvaluateResult> {
     const code = cell.code;
+    // A shell cell runs as TypeScript that hands its bash to the target (#645).
+    const shell = parseShellCell(code);
+    const written = shell === null ? code : shellCellSource(shell);
     // Object-literal wrapping (Deno's evaluate_line_with_object_wrapping):
     // try `({ ... })` first and fall back to the code as written.
     // While debugging, cells carry the path JupyterLab gave them and keep a
@@ -1241,7 +1258,7 @@ export class KernelCore {
       debugging && this.#debugger
         ? this.#debugger.cellScript(code, source)
         : `${target.transform(source, this.#transformOptions())}\n//# sourceURL=${name}`;
-    const wrapped = objectLiteralCandidate(code);
+    const wrapped = objectLiteralCandidate(written);
     if (wrapped !== null) {
       try {
         const result = await target.evaluate(transform(wrapped));
@@ -1250,7 +1267,7 @@ export class KernelCore {
         if (!(err instanceof CellSyntaxError)) throw err;
       }
     }
-    return target.evaluate(transform(code));
+    return target.evaluate(transform(written));
   }
 
   /** execute_request's user_expressions, each as its value's MIME bundle or the error it threw (#340). */
@@ -1323,7 +1340,11 @@ export class KernelCore {
     this.#running++;
     this.#unflushed++;
     this.#cellRunning = true;
+    const shell = parseShellCell(code);
     try {
+      // A shell cell that can't run fails before anything does (#645).
+      const refusal = shell === null ? null : shellRefusal(shell, this.#host.shellCells ?? "off", this.#runtime);
+      if (refusal !== null) throw new ShellRefused(refusal);
       const target = await this.#targetForCell();
       if (target.notice !== undefined && this.#noticeShownFor !== target) {
         // Once per target, in the first cell it runs.
@@ -1337,7 +1358,7 @@ export class KernelCore {
       };
       const result = await this.#evaluateCell(target, cell);
       // It ran, so its declarations exist, even if it threw part way.
-      this.#types?.addCell(code);
+      this.#types?.addCell(languageCode(code));
       if (result.exceptionDetails) {
         const exception = result.exceptionDetails.exception;
         const described = exception
@@ -1348,7 +1369,9 @@ export class KernelCore {
           evalue: described.message,
           traceback: (described.stack || `${described.name}: ${described.message}`).split("\n"),
         };
-        structured = this.#structuredTraceback(error, described.stack, result.exceptionDetails.stackTrace?.callFrames, cell);
+        // A failed command is all a shell cell's error says: its frames are the kernel's.
+        if (shell !== null && error.ename === "ShellCellError") error.traceback = [`${error.ename}: ${error.evalue}`];
+        else structured = this.#structuredTraceback(error, described.stack, result.exceptionDetails.stackTrace?.callFrames, cell);
       } else if (!silent && result.result.type !== "undefined") {
         await target.broadcastResult(count, result.result);
       }
@@ -1356,7 +1379,9 @@ export class KernelCore {
       if (!result.exceptionDetails) userExpressions = await this.#userExpressions(target, msg.content.user_expressions);
       await target.flush();
     } catch (err) {
-      if (err instanceof CellSyntaxError) {
+      if (err instanceof ShellRefused) {
+        error = { ename: "ShellCellError", evalue: err.message, traceback: [`ShellCellError: ${err.message}`] };
+      } else if (err instanceof CellSyntaxError) {
         // Deno reports these as an opaque "Execution failed".
         error = { ename: "SyntaxError", evalue: err.message, traceback: [`SyntaxError: ${err.message}`] };
       } else if (err instanceof Interrupted) {

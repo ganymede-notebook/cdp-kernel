@@ -35,6 +35,8 @@ export interface DisplayHost {
   version?: () => string | undefined;
   /** The target's name and the runtime's version, or `""` for a version it can't tell. */
   runtime?: () => { name: string; version: string };
+  /** The target's shell session (cdp-kernel#645); none where processes can't start. */
+  shell?: () => Promise<{ run(script: string, options: { env?: Record<string, string>; show?: boolean }): Promise<ShellResult> }>;
 }
 
 /** The MIME type of a named result: `{ name, value }`. */
@@ -60,6 +62,36 @@ export interface ChartOptions {
    * draws Vega itself. Default `false`: the SVG and a text summary only.
    */
   spec?: boolean;
+}
+
+/** Options of `ganymede.sh`. */
+export interface ShellOptions {
+  /** Environment variables for this call only. */
+  env?: Record<string, string>;
+  /** Show the output as it comes, as a shell cell does. Default `false`. */
+  show?: boolean;
+  /** Reject when the script doesn't exit 0. Default `true`. */
+  check?: boolean;
+}
+
+/** How a shell cell or a `ganymede.sh` call ended. */
+export interface ShellResult {
+  /** The exit status, or `null` when a signal ended bash. */
+  readonly code: number | null;
+  /** The signal that ended bash, such as `"SIGTERM"`, else `null`. */
+  readonly signal: string | null;
+  /** Everything the script wrote to standard output. */
+  readonly stdout: string;
+  /** Everything it wrote to standard error. */
+  readonly stderr: string;
+  /** How long it took, in milliseconds. */
+  readonly ms: number;
+  /** `stdout` parsed as JSON. */
+  json(): any;
+  /** The lines of `stdout`, without the empty one after the last newline. */
+  lines(): string[];
+  /** `stdout`. */
+  toString(): string;
 }
 
 /** Options for `ganymede.display`. */
@@ -404,6 +436,32 @@ export interface GanymedeNamespace {
    */
   chart(chart: object, options?: ChartOptions | Record<string, unknown>): Displayable;
   /**
+   * Run a `bash` script, in the same session as the notebook's `%%bash`
+   * cells: its working directory, variables and functions carry over from
+   * one to the next. Calls run one at a time, in the order they were made.
+   * An interrupt ends the running script.
+   *
+   * @param script The script, as `bash` reads it.
+   * @param options `env`: variables for this call only. `show`: show the output
+   *   as it comes. `check: false`: resolve whatever the exit status.
+   * @returns The exit status and output.
+   * @throws {ShellCellError} The script didn't exit 0 (`check: false`
+   *   resolves instead; the error's `result` has the output), or shell
+   *   cells are off or can't run here.
+   * @availability Node, Deno and Bun kernels installed with `--shell-cells`.
+   * @example
+   * ```ts
+   * const branch = (await ganymede.sh("git branch --show-current")).stdout.trim();
+   * ```
+   * @example
+   * ```ts
+   * const found = await ganymede.sh('grep -c error "$LOG"', { env: { LOG: "app.log" }, check: false });
+   * found.code;
+   * ```
+   * @see ganymede-api.md#shell-commands-ganymede-sh
+   */
+  sh(script: string, options?: ShellOptions): Promise<ShellResult>;
+  /**
    * An `AbortSignal` that an interrupt aborts, so code waiting on something
    * only it can end can stop and clean up. Each cell gets its own, as does
    * a comm handler that starts while no cell runs. Read it once when the
@@ -641,6 +699,7 @@ export interface Jupyter {
   abortSignal(cellRunning?: boolean): void;
 }
 
+export function shellFailure(result: ShellResult): Error;
 export function escapeHTML(str: string): string;
 export function isJpg(obj: unknown): boolean;
 export function isPng(obj: unknown): boolean;

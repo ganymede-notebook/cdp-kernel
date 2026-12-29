@@ -54,6 +54,7 @@ test("declared jupyter namespace matches the runtime namespace", () => {
     host: true,
     HostError: true,
     device: true,
+    sh: true,
   } satisfies Record<keyof GanymedeNamespace, true> & Record<keyof JupyterNamespace, true>;
   const runtime = createJupyter({
     inspect: String,

@@ -1020,6 +1020,30 @@ ganymede.result("weekday_drop", -0.19);
 - When a name is published more than once, readers take the last output,
   as Python's scrapbook does. Ganymede also reads scrapbook's own outputs.
 
+### Shell commands: `ganymede.sh`
+
+`ganymede.sh(script)` runs a bash script in the same session as
+[shell cells](notebooks.md#shell-cells), so the working directory,
+variables and functions carry over between them. It is new, may still
+change, and needs a kernel installed with `--shell-cells`.
+
+```ts
+const log = await ganymede.sh('git log --oneline -n "$COUNT"', { env: { COUNT: "5" } });
+log.lines();
+```
+
+It resolves to the exit `code`, the `signal`, `stdout`, `stderr`, the time
+taken in `ms`, and `json()` and `lines()` over `stdout`.
+
+- A script that doesn't exit 0 rejects with a `ShellCellError`, whose
+  `result` has the output. With `check: false` it resolves instead.
+- `show: true` shows the output as it is printed. It is not shown by
+  default.
+- `env` sets variables for that call only.
+- Calls run one at a time, in order, and an interrupt ends the running one.
+- On the browser target and workerd it always rejects: they can't start
+  processes.
+
 ### Other notebooks: `ganymede.host()`
 
 Under a [Ganymede](https://ganymede-notebook.com) server, a cell can read
@@ -1198,6 +1222,7 @@ Everything on this page works on every runtime, except:
 | Native-add-on packages (Polars, canvas) | yes | yes | no |
 | `ganymede.sql` | yes | yes | no |
 | `ganymede.chart` | yes | yes | Plotly figures only |
+| [`%%bash` cells](notebooks.md#shell-cells), `ganymede.sh` (with `--shell-cells`) | yes | yes | no |
 
 What counts as a cell's result also differs slightly on Bun and workerd:
 only an expression statement at the very end of the cell is a

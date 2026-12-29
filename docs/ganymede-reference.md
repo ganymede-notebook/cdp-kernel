@@ -62,6 +62,7 @@ have only the object's older name: write `jupyter` for `ganymede` there.
 
 | Member | What it does |
 | --- | --- |
+| [`ganymede.sh(script, options?)`](#ganymede-sh-script-options) | Run a `bash` script, in the same session as the notebook's `%%bash` cells: its working directory, variables and functions carry over from one to the next. |
 | [`ganymede.params`](#ganymede-params) | The parameters of this run: a frozen object, empty unless whoever started the kernel passed some, such as `ganymede execute -p counter="2nd Ave"`. |
 | [`ganymede.result(name, value)`](#ganymede-result-name-value) | Publish a value under a name, as an output that a run's caller reads by name instead of parsing outputs: `ganymede execute --results`, or another notebook. |
 | [`ganymede.host(options?)`](#ganymede-host-options) | The Ganymede server running this kernel, through its host API: read, search and (when granted) run other notebooks under its root, and read the records of past runs. |
@@ -449,6 +450,39 @@ ganymede.chart({
 ```
 
 Guide: [The `ganymede` object](ganymede-api.md#charts)
+
+### `ganymede.sh(script, options?)`
+
+```ts
+sh(script: string, options?: ShellOptions): Promise<ShellResult>;
+```
+
+Run a `bash` script, in the same session as the notebook's `%%bash`
+cells: its working directory, variables and functions carry over from
+one to the next. Calls run one at a time, in the order they were made.
+An interrupt ends the running script.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `script` | `string` | yes | The script, as `bash` reads it. |
+| `options` | `ShellOptions` | no | `env`: variables for this call only. `show`: show the output as it comes. `check: false`: resolve whatever the exit status. |
+
+**Returns** `Promise<ShellResult>`: The exit status and output.
+
+**Throws** `ShellCellError`: The script didn't exit 0 (`check: false` resolves instead; the error's `result` has the output), or shell cells are off or can't run here.
+
+**Availability**: Node, Deno and Bun kernels installed with `--shell-cells`.
+
+```ts
+const branch = (await ganymede.sh("git branch --show-current")).stdout.trim();
+```
+
+```ts
+const found = await ganymede.sh('grep -c error "$LOG"', { env: { LOG: "app.log" }, check: false });
+found.code;
+```
+
+Guide: [The `ganymede` object](ganymede-api.md#shell-commands-ganymede-sh)
 
 ### `ganymede.signal`
 
@@ -1404,6 +1438,31 @@ Options for `ganymede.display`.
 | `raw` | `boolean` | no | Send a plain object as the MIME bundle itself instead of formatting it. Default `false`. |
 | `update` | `boolean` | no | Replace every earlier output that has the same `display_id`, including one shown by an earlier cell, instead of adding an output. Needs `display_id`. Default `false`. |
 | `display_id` | `string` | no | An id that a later display with `update: true` can replace. |
+
+### `ShellOptions`
+
+Options of `ganymede.sh`.
+
+| Property | Type | Required | Description |
+| --- | --- | --- | --- |
+| `env` | `Record<string, string>` | no | Environment variables for this call only. |
+| `show` | `boolean` | no | Show the output as it comes, as a shell cell does. Default `false`. |
+| `check` | `boolean` | no | Reject when the script doesn't exit 0. Default `true`. |
+
+### `ShellResult`
+
+How a shell cell or a `ganymede.sh` call ended.
+
+| Property | Type | Required | Description |
+| --- | --- | --- | --- |
+| `code` | `number \| null` | yes | The exit status, or `null` when a signal ended bash. |
+| `signal` | `string \| null` | yes | The signal that ended bash, such as `"SIGTERM"`, else `null`. |
+| `stdout` | `string` | yes | Everything the script wrote to standard output. |
+| `stderr` | `string` | yes | Everything it wrote to standard error. |
+| `ms` | `number` | yes | How long it took, in milliseconds. |
+| `json` | `() => any` | yes | `stdout` parsed as JSON. |
+| `lines` | `() => string[]` | yes | The lines of `stdout`, without the empty one after the last newline. |
+| `toString` | `() => string` | yes | `stdout`. |
 
 ### `HostOptions`
 

@@ -122,6 +122,8 @@ export function startBrowserKernel(options: BrowserKernelOptions): BrowserKernel
     launchTarget: async (events) => (target = await BrowserTarget.launch(events, options)),
     typeStrip: options.typeStrip ?? "sucrase",
     capabilities: options.capabilities,
+    // A page can't start processes (#645).
+    shellCells: "unavailable",
     variableInspector: true,
     types,
     get languageVersion() {

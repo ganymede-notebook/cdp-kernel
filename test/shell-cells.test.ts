@@ -1,0 +1,532 @@
+// Shell cells and ganymede.sh (#645): %%bash cells on the Node, Deno and Bun
+// targets, what a session keeps between them, interrupts and background
+// processes, and what the kernel does with their text. Under bash 3.2, put
+// it first on PATH.
+import { type TestContext, test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startBrowserKernel } from "../src/browser/mod.ts";
+import { BunTarget } from "../src/bun-target.ts";
+import { Debugger } from "../src/debugger.ts";
+import { KernelCore } from "../src/kernel-core.ts";
+import { LanguageService } from "../src/language-service.ts";
+import type { OutgoingMessage } from "../src/message.ts";
+import { languageCode, parseShellCell, type ShellCells, shellCellIsComplete } from "../src/shell-cell.ts";
+import { Target } from "../src/target.ts";
+import type { KernelTarget } from "../src/target-api.ts";
+import { loadTypeStripper } from "../src/transform.ts";
+import { createJupyter } from "../runtime/display.mjs";
+import { hasBun } from "./bun.ts";
+import { FakeChannels } from "./fake-channels.ts";
+
+await loadTypeStripper("esbuild");
+
+const hasDeno = spawnSync("deno", ["--version"]).status === 0;
+type Runtime = "node" | "deno" | "bun";
+const RUNTIMES: [Runtime, boolean][] = [["node", true], ["deno", hasDeno], ["bun", hasBun()]];
+
+const UNAVAILABLE = "This kernel can't run shell commands: it can't start processes here. Use a kernel on a computer, such as a connected machine.";
+const offMessage = (runtime: string) =>
+  `Shell cells are off in this kernel. Turn them on with \`cdp-kernel install --runtime ${runtime} --shell-cells\`.`;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until(what: () => boolean, label: string, ms = 20_000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!what()) {
+    assert.ok(Date.now() < deadline, `timed out waiting for ${label}`);
+    await sleep(10);
+  }
+}
+
+/** Running, and not a zombie waiting to be reaped. */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  return !spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim().startsWith("Z");
+}
+
+interface Ran {
+  status: string;
+  ename?: string;
+  evalue?: string;
+  traceback: string[];
+  stdout: string;
+  stderr: string;
+  /** The execute_result's text/plain, if there was one. */
+  result: string | null;
+}
+
+interface Options {
+  shellCells?: ShellCells;
+  /** Passed to the target; by default as shellCells says. */
+  targetOn?: boolean;
+  types?: LanguageService;
+  debug?: boolean;
+}
+
+function kernel(t: TestContext, runtime: Runtime, options: Options = {}) {
+  const shellCells = options.shellCells ?? "on";
+  const on = options.targetOn ?? shellCells === "on";
+  // Real path, as `pwd` in the cells gives it.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "cdpk-shell-")));
+  const channels = new FakeChannels();
+  let target: (KernelTarget & { kill(): void }) | undefined;
+  let launches = 0;
+  let launching: Promise<unknown> = Promise.resolve();
+  const core = new KernelCore({
+    runtime,
+    version: "0",
+    channels,
+    shellCells,
+    types: options.types,
+    createDebugger: options.debug ? (publish, transform) => new Debugger(publish, transform) : undefined,
+    launchTarget: (events) => {
+      launches++;
+      const launched = (runtime === "bun"
+        ? BunTarget.launch(events, { cwd: dir, shellCells: on })
+        : Target.launch(runtime, events, { cwd: dir, shellCells: on })).then((t) => (target = t));
+      launching = launched;
+      return launched;
+    },
+    log: () => {},
+    exit: () => {},
+  });
+  core.run().catch(assert.ifError);
+  t.after(async () => {
+    core.stopping();
+    // A test that ends before the eager launch has still to stop it.
+    await launching.catch(() => {
+      // A launch that failed left nothing to stop.
+    });
+    target?.kill();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const published = (id: string) => channels.published.filter((m) => m.parentHeader.msg_id === id);
+  const text = (messages: OutgoingMessage[], name: string) =>
+    messages.filter((m) => m.header.msg_type === "stream" && m.content.name === name).map((m) => m.content.text).join("");
+  const send = (code: string) => channels.push("shell", "execute_request", { code });
+  const wait = async (id: string): Promise<Ran> => {
+    const reply = (await channels.replyOf("execute_reply", id)).content;
+    const messages = published(id);
+    const result = messages.find((m) => m.header.msg_type === "execute_result");
+    return {
+      status: String(reply.status),
+      ename: reply.ename as string | undefined,
+      evalue: reply.evalue as string | undefined,
+      traceback: (reply.traceback ?? []) as string[],
+      stdout: text(messages, "stdout"),
+      stderr: text(messages, "stderr"),
+      result: result ? String((result.content.data as Record<string, unknown>)["text/plain"]) : null,
+    };
+  };
+  const run = (code: string) => wait(send(code));
+  const ok = async (code: string): Promise<Ran> => {
+    const ran = await run(code);
+    assert.equal(ran.status, "ok", `${code}\n${ran.ename}: ${ran.evalue}\n${ran.stderr}`);
+    return ran;
+  };
+  /** A request other than a cell, answered. */
+  const ask = async (type: string, content: Record<string, unknown>, reply: string) =>
+    (await channels.replyOf(reply, channels.push("shell", type, content))).content;
+  const interrupt = async () => {
+    await channels.replyOf("interrupt_reply", channels.push("control", "interrupt_request"));
+  };
+  return { dir, channels, send, wait, run, ok, ask, interrupt, text, published, launches: () => launches, target: () => target! };
+}
+
+type Kernel = ReturnType<typeof kernel>;
+
+/** Sends a cell and waits until it has printed `marker`, so it is under way. */
+async function start(k: Kernel, code: string, marker: string): Promise<string> {
+  const id = k.send(code);
+  await until(() => k.text(k.published(id), "stdout").includes(marker), `${marker} from ${code}`);
+  return id;
+}
+
+// --- what a cell says --------------------------------------------------------
+
+test("parseShellCell reads the magic line and its options", () => {
+  assert.equal(parseShellCell("const a = 1;"), null);
+  assert.equal(parseShellCell("%%writefile a.txt\nx"), null);
+  assert.equal(parseShellCell("%%bashful\nx"), null);
+  assert.equal(parseShellCell("x\n%%bash\ny"), null);
+  assert.deepEqual(parseShellCell("%%bash\necho 1\necho 2"), { body: "echo 1\necho 2", raise: true });
+  assert.deepEqual(parseShellCell("\n\n%%sh\r\necho 1\r\necho 2\r\n"), { body: "echo 1\necho 2\n", raise: true });
+  assert.deepEqual(parseShellCell("%%bash --out r --no-raise-error\nx"), { body: "x", raise: false, out: "r" });
+  for (const [line, message] of [
+    ["%%bash --bg", /^Unknown option --bg\. A %%bash cell takes --out NAME and --no-raise-error\.$/],
+    ["%%bash --out", /--out needs a variable name/],
+    ["%%bash --out 1x", /can't name a variable "1x"/],
+    ["%%bash --out a.b", /can't name/],
+    ["%%bash --out let", /can't name/],
+    ["%%bash --out await", /can't name/],
+    ["%%bash --out ganymede", /can't name/],
+    ["%%bash --out jupyter", /can't name/],
+    ["%%bash --out __cdpk", /can't name/],
+  ] as const) {
+    assert.match(parseShellCell(`${line}\nx`)!.error!, message, line);
+  }
+});
+
+test("the language service gets only what --out declares", () => {
+  assert.equal(languageCode("const a = 1;"), "const a = 1;");
+  assert.equal(languageCode("%%writefile x\ny"), "%%writefile x\ny");
+  assert.equal(languageCode("%%bash\necho hi"), "");
+  assert.equal(languageCode("%%bash --out r\necho hi"), 'let r = await ganymede.sh("");');
+  assert.equal(languageCode("%%bash --out r --bogus\necho hi"), "");
+});
+
+test("a shell cell is complete when it ends with a blank line", () => {
+  assert.deepEqual(shellCellIsComplete("%%bash"), { status: "incomplete", indent: "" });
+  assert.deepEqual(shellCellIsComplete("%%bash\nif true; then"), { status: "incomplete", indent: "" });
+  assert.deepEqual(shellCellIsComplete("%%bash\necho 1\n"), { status: "complete" });
+  assert.deepEqual(shellCellIsComplete("%%bash\r\necho 1\r\n  "), { status: "complete" });
+});
+
+test("ganymede.sh without a shell, as on the browser and workerd targets, rejects", async () => {
+  const j = createJupyter({ inspect: String, base64: () => "", readFile: () => new Uint8Array(), send: () => {}, input: () => null });
+  await assert.rejects(j.namespace.sh("echo"), { name: "ShellCellError", message: UNAVAILABLE });
+});
+
+test("a page's kernel fails a shell cell at once", async (t) => {
+  let workers = 0;
+  const k = startBrowserKernel({
+    createWorker: () => {
+      workers++;
+      // Never answers: the cell must not wait for a target.
+      return { addEventListener: () => {}, postMessage: () => {}, terminate: () => {} };
+    },
+    base: "https://app.test/",
+  });
+  t.after(() => k.send("control", { header: header("shutdown_request"), parent_header: {}, metadata: {}, content: { restart: false } }));
+  const replies: Record<string, unknown>[] = [];
+  k.onMessage((_channel, msg) => {
+    if (msg.header.msg_type === "execute_reply") replies.push(msg.content);
+  });
+  k.send("shell", { header: header("execute_request"), parent_header: {}, metadata: {}, content: { code: "%%bash\nls" } });
+  await until(() => replies.length === 1, "the reply");
+  assert.equal(replies[0].ename, "ShellCellError");
+  assert.equal(replies[0].evalue, UNAVAILABLE);
+  assert.ok(workers <= 1);
+});
+
+function header(type: string) {
+  return { msg_id: crypto.randomUUID(), session: "s", date: "", username: "u", msg_type: type, version: "5.5" };
+}
+
+// --- off and unavailable -------------------------------------------------------
+
+test("off, unavailable and a bad option fail before anything runs or starts", async (t) => {
+  for (const [shellCells, message] of [["off", offMessage("node")], ["unavailable", UNAVAILABLE]] as const) {
+    const k = kernel(t, "node", { shellCells });
+    // The kernel's eager start is the only launch.
+    await until(() => k.launches() === 1, "the eager launch");
+    const first = k.send("%%bash\ntouch ran");
+    const queued = k.send("globalThis.after = 1");
+    const ran = await k.wait(first);
+    assert.deepEqual([ran.status, ran.ename, ran.evalue], ["error", "ShellCellError", message]);
+    assert.deepEqual(ran.traceback, [`ShellCellError: ${message}`]);
+    assert.equal((await k.wait(queued)).status, "aborted");
+    assert.equal(existsSync(join(k.dir, "ran")), false);
+  }
+  const k = kernel(t, "node");
+  const bad = await k.run("%%bash --bogus\ntouch ran");
+  assert.equal(bad.ename, "ShellCellError");
+  assert.match(bad.evalue!, /^Unknown option --bogus/);
+  assert.equal(existsSync(join(k.dir, "ran")), false);
+});
+
+test("a variable inherited by the kernel doesn't turn shell cells on", async (t) => {
+  process.env.CDPK_SHELL_CELLS = "1";
+  t.after(() => delete process.env.CDPK_SHELL_CELLS);
+  for (const [runtime, installed] of RUNTIMES) {
+    if (!installed) continue;
+    const k = kernel(t, runtime, { shellCells: "off" });
+    const ran = await k.run('await ganymede.sh("echo")');
+    assert.deepEqual([ran.ename, ran.evalue], ["ShellCellError", offMessage(runtime)], runtime);
+  }
+});
+
+// --- on the targets --------------------------------------------------------------
+
+for (const [runtime, installed] of RUNTIMES) {
+  const skip = !installed;
+  const name = (what: string) => `${runtime}: ${what}`;
+
+  test(name("output shows as it is printed, and TypeScript cells run as before"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    const id = await start(k, "%%bash\necho first\nwhile [ ! -e go ]; do sleep 0.05; done\necho last >&2", "first");
+    assert.equal(k.channels.replies.some((m) => m.parentHeader.msg_id === id), false, "still running");
+    writeFileSync(join(k.dir, "go"), "");
+    const ran = await k.wait(id);
+    assert.deepEqual([ran.status, ran.stdout, ran.stderr, ran.result], ["ok", "first\n", "last\n", null]);
+    assert.equal((await k.ok("const n: number = 20; n + 1")).result?.includes("21"), true);
+    assert.equal((await k.ok('{ "a": 1 }')).result?.includes("a"), true);
+    assert.match((await k.ok("%%sh\necho via sh >/dev/stderr; echo tee | tee /dev/stderr")).stderr, /^via sh\ntee\n$/);
+  });
+
+  test(name("a nonzero exit fails the cell and aborts the queued ones, unless --no-raise-error"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    const first = k.send("%%bash\nexit 3");
+    const queued = k.send("%%bash\ntouch ran");
+    const ran = await k.wait(first);
+    assert.deepEqual([ran.status, ran.ename, ran.evalue, ran.traceback], ["error", "ShellCellError", "exit code 3", ["ShellCellError: exit code 3"]]);
+    assert.equal((await k.wait(queued)).status, "aborted");
+    assert.equal(existsSync(join(k.dir, "ran")), false);
+    const signalled = await k.run("%%bash\nkill -TERM $$");
+    assert.deepEqual([signalled.ename, signalled.evalue], ["ShellCellError", "killed by SIGTERM"]);
+    const kept = await k.ok("%%bash --no-raise-error\necho out\nexit 3");
+    assert.deepEqual([kept.stdout, kept.result], ["out\n", null]);
+    assert.equal((await k.ok("%%bash --no-raise-error --out r\nexit 4")).result, null);
+    assert.match((await k.ok("r.code")).result!, /4/);
+  });
+
+  test(name("--out sets the variable, on success and failure, over any earlier one"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("const r = 'declared by TypeScript'; let other = 1");
+    const ran = await k.ok(`%%bash --out r\necho '{"a": [1, 2]}'\necho shown >&2`);
+    assert.deepEqual([ran.stdout, ran.stderr, ran.result], ["", "shown\n", null]);
+    const read = await k.ok("console.log(JSON.stringify([r.json().a, r.code, r.signal, r.stderr, String(r).trim()]))");
+    assert.equal(read.stdout, `[[1,2],0,null,"shown\\n","{\\"a\\": [1, 2]}"]\n`);
+    const failed = await k.run("%%bash --out r\nprintf 'x\\ny\\n'\nexit 7");
+    assert.deepEqual([failed.ename, failed.evalue, failed.stdout], ["ShellCellError", "exit code 7", ""]);
+    assert.match((await k.ok("JSON.stringify([r.code, r.lines(), r.ms >= 0])")).result!, /\[7,\["x","y"\],true\]/);
+    await k.ok("%%bash --out r\n:");
+    assert.match((await k.ok("JSON.stringify([r.stdout, r.lines()])")).result!, /\["",\[\]\]/);
+    await k.ok("const r = 5");
+    await k.ok("%%bash --out other\necho now");
+    assert.match((await k.ok("other.stdout")).result!, /now/);
+  });
+
+  test(name("the directory, variables, arrays and functions carry over"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok(
+      "%%bash\n" +
+        "mkdir 'sub dir' && cd 'sub dir'\n" +
+        "plain=hello\n" +
+        "export exported=world\n" +
+        "list=(one 'two words' \"it's\")\n" +
+        "multi=$'line1\\nline2'\n" +
+        `quoted='a "b" \\$c \`d\` \\\\ '\\''e'\\'''\n` +
+        "greet() {\n  echo \"hi $1\"\n}\n" +
+        "shout() { echo loud; }; export -f shout",
+    );
+    const ran = await k.ok(
+      "%%bash\n" +
+        'echo "${PWD##*/}"; echo "$plain/$exported"; printenv exported; printenv plain || echo unexported\n' +
+        'echo "${#list[@]}:${list[1]}:${list[2]}"; echo "$multi"; echo "$quoted"; greet you; bash -c shout',
+    );
+    assert.equal(ran.stdout, "sub dir\nhello/world\nworld\nunexported\n3:two words:it's\nline1\nline2\na \"b\" \\$c `d` \\\\ 'e'\nhi you\nloud\n");
+    assert.equal(ran.stderr, "");
+    // exit keeps what the script had set by then.
+    assert.equal((await k.run("%%bash\nkept=1; cd ..; exit 3")).evalue, "exit code 3");
+    assert.equal((await k.ok('%%bash\necho "$kept ${PWD##*/}"')).stdout, `1 ${k.dir.split("/").pop()}\n`);
+    // An EXIT trap of the script's own, or exec, keeps the state from before.
+    await k.ok("%%bash\nkept=2; trap 'echo bye' EXIT");
+    await k.ok("%%bash\nkept=3; exec true");
+    assert.equal((await k.ok('%%bash\necho "$kept"')).stdout, "1\n");
+  });
+
+  test(name("a big variable doesn't stop a later command"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("%%bash\nbig=$(head -c 300000 /dev/zero | tr '\\0' a)");
+    const ran = await k.ok('%%bash\necho ${#big}; ls -d /');
+    assert.equal(ran.stdout, "300000\n/\n");
+  });
+
+  test(name("what TypeScript sets on or deletes from process.env reaches the shell"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("process.env.CDPK_T_EARLY = 'no'; process.env.T_GONE = 'here'");
+    await k.ok("%%bash\nT_MINE=shell; export T_SHARED=shell");
+    await k.ok(`process.env.T_NEW = "it's \\"new\\" $HOME\\nline"; delete process.env.T_GONE; process.env["not-a.name"] = "x"`);
+    const ran = await k.ok('%%bash\necho "$T_NEW"; echo "${T_GONE-unset} $T_MINE $T_SHARED ${CDPK_T_EARLY-unset} ${FORCE_COLOR-nocolor}"; printenv T_NEW >/dev/null && echo exported');
+    assert.equal(ran.stdout, `it's "new" $HOME\nline\nunset shell shell unset nocolor\nexported\n`);
+    assert.equal(ran.stderr, "");
+    // A later change of the shell's own stands until TypeScript changes it again.
+    await k.ok("%%bash\nexport T_NEW=again");
+    assert.equal((await k.ok('%%bash\necho $T_NEW')).stdout, "again\n");
+  });
+
+  test(name("set -e, -u and -x, and a syntax error"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("%%bash\nbefore=1");
+    const e = await k.run("%%bash\nset -e\nstep=e\nfalse\necho no");
+    assert.deepEqual([e.evalue, e.stdout, e.stderr], ["exit code 1", "", ""]);
+    const u = await k.run("%%bash\nset -u\nstep=u\necho $nothing\necho no");
+    assert.deepEqual([u.ename, u.stdout], ["ShellCellError", ""]);
+    assert.match(u.stderr, /nothing: unbound variable/);
+    const x = await k.ok("%%bash\nset -x\nstep=x");
+    assert.match(x.stderr, /^\++ step=x\n$/);
+    // The options don't carry over.
+    assert.equal((await k.ok('%%bash\necho "$step ${before}"; false; echo on${nothing}')).stdout, "x 1\non\n");
+    const syntax = await k.run("%%bash\necho (");
+    assert.equal(syntax.ename, "ShellCellError");
+    assert.match(syntax.stderr, /syntax error near unexpected token/);
+    assert.equal((await k.ok('%%bash\necho "$step"')).stdout, "x\n");
+  });
+
+  test(name("ganymede.sh: its result, options and errors, one at a time"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("%%bash\nshared=session");
+    const ran = await k.ok(
+      `const got = await ganymede.sh('echo "$shared $ONCE"; echo e >&2', { env: { ONCE: "1", shared: "call" } });\n` +
+        "console.log(JSON.stringify([got.code, got.stdout, got.stderr]))",
+    );
+    // Nothing but what the cell itself prints.
+    assert.deepEqual([ran.stdout, ran.stderr], [`[0,"call 1\\n","e\\n"]\n`, ""]);
+    assert.equal((await k.ok('%%bash\necho "$shared ${ONCE-unset}"')).stdout, "session unset\n");
+    assert.equal((await k.ok("void await ganymede.sh('echo seen', { show: true })")).stdout, "seen\n");
+    assert.match((await k.ok("(await ganymede.sh('exit 2', { check: false })).code")).result!, /2/);
+    const caught = await k.ok(
+      "try { await ganymede.sh('echo why >&2; exit 2') } catch (err) { console.log(err.name, err.message, err.result.stderr.trim()) }",
+    );
+    assert.equal(caught.stdout, "ShellCellError exit code 2 why\n");
+    await k.ok(
+      "await Promise.all([ganymede.sh('sleep 0.3; echo 1 >> order; n=1'), ganymede.sh('echo 2 $n >> order')]); void 0",
+    );
+    assert.equal(readFileSync(join(k.dir, "order"), "utf8"), "1\n2 1\n");
+  });
+
+  test(name("a character split between two writes arrives whole"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    const ran = await k.ok("%%bash\nprintf 'a\\342\\202'; sleep 0.3; printf '\\254b\\n'; printf '\\303' >&2; sleep 0.3; printf '\\251' >&2");
+    assert.deepEqual([ran.stdout, ran.stderr], ["a€b\n", "é"]);
+  });
+
+  test(name("a saved directory that is gone, and a PATH without bash"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("%%bash\nmkdir gone && cd gone && rmdir ../gone");
+    const ran = await k.ok("%%bash\npwd");
+    assert.equal(ran.stdout, `${k.dir}\n`);
+    assert.match(ran.stderr, /working directory, .*gone, is gone; running in /);
+    await k.ok("process.env.PATH = '/nonexistent'");
+    const none = await k.run("%%bash\necho");
+    assert.deepEqual([none.ename, none.evalue], ["ShellCellError", "bash isn't installed, or isn't on PATH"]);
+  });
+
+  test(name("an interrupt ends the command, and nothing after it runs"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("%%bash\nkept=1");
+    for (const [what, command] of [
+      ["a long sleep", "echo go; sleep 30"],
+      ["a command that handles SIGINT and exits 0", "bash -c 'trap \"exit 0\" INT; echo go; sleep 30 & wait'"],
+      ["a command that ignores SIGINT and SIGTERM", "bash -c 'trap \"\" INT TERM; echo go; sleep 30'"],
+      ["a script that traps SIGTERM", "trap 'true' TERM; echo go; bash -c 'trap \"exit 0\" INT; sleep 30 & wait'"],
+    ]) {
+      const id = await start(k, `%%bash\necho $$ > pid; kept=lost; ${command}; touch marker`, "go");
+      const pid = Number(readFileSync(join(k.dir, "pid"), "utf8"));
+      const at = Date.now();
+      await k.interrupt();
+      const ran = await k.wait(id);
+      assert.equal(ran.ename, "Interrupted", what);
+      // The next step waits for the interrupted one to be gone.
+      assert.equal((await k.ok('%%bash\necho "$kept"')).stdout, "1\n", what);
+      assert.ok(Date.now() - at < 10_000, what);
+      await until(() => spawnSync("pgrep", ["-g", String(pid)]).status !== 0, `${what}: its group to end`, 10_000);
+      assert.equal(existsSync(join(k.dir, "marker")), false, what);
+    }
+  });
+
+  test(name("a queued ganymede.sh doesn't run after an interrupt"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    const id = await start(
+      k,
+      "await Promise.all([ganymede.sh('echo go; sleep 30', { show: true }), ganymede.sh('touch second')])",
+      "go",
+    );
+    await k.interrupt();
+    assert.equal((await k.wait(id)).ename, "Interrupted");
+    assert.equal((await k.ok("%%bash\necho next")).stdout, "next\n");
+    assert.equal(existsSync(join(k.dir, "second")), false);
+  });
+
+  test(name("a background process doesn't keep the cell running, and ends with the target"), { skip }, async (t) => {
+    for (const end of ["kill", "SIGKILL", "shutdown"] as const) {
+      const k = kernel(t, runtime);
+      const targetPid = Number(/\d+/.exec((await k.ok("process.pid")).result!.replace(/\x1b\[[\d;]*m/g, ""))![0]);
+      const at = Date.now();
+      const ran = await k.ok(
+        "%%bash\n(while [ ! -e speak ]; do sleep 0.05; done; echo later; exec sleep 60) & echo $!",
+      );
+      assert.ok(Date.now() - at < 10_000);
+      const pid = Number(ran.stdout);
+      // A later interrupt leaves a finished step's process alone.
+      const id = await start(k, "%%bash\necho go; sleep 30", "go");
+      writeFileSync(join(k.dir, "speak"), "");
+      await until(() => k.channels.published.some((m) => m.header.msg_type === "stream" && m.content.text === "later\n"), "its later output");
+      await k.interrupt();
+      await k.wait(id);
+      await k.ok("%%bash\n:");
+      assert.equal(alive(pid), true, end);
+      if (end === "kill") k.target().kill();
+      else if (end === "SIGKILL") process.kill(targetPid, "SIGKILL");
+      else await k.ask("shutdown_request", { restart: true }, "shutdown_reply");
+      await until(() => !alive(pid), `${end}: the background process to end`, 10_000);
+    }
+  });
+
+  test(name("a shell cell runs with the debugger started"), { skip: skip || runtime === "bun" }, async (t) => {
+    const k = kernel(t, runtime, { debug: true });
+    let seq = 0;
+    for (const command of ["initialize", "attach"]) {
+      const id = k.channels.push("control", "debug_request", { type: "request", seq: ++seq, command, arguments: {} });
+      assert.equal((await k.channels.replyOf("debug_reply", id)).content.success, true, command);
+    }
+    const ran = await k.ok("%%bash --out r\necho debugged");
+    assert.equal(ran.result, null);
+    assert.match((await k.ok("r.stdout")).result!, /debugged/);
+    assert.equal((await k.run("%%bash\nexit 5")).evalue, "exit code 5");
+  });
+}
+
+// --- language features -------------------------------------------------------
+
+test("completion, inspection, is_complete and the language comms leave bash alone", { timeout: 60_000 }, async (t) => {
+  const types = new LanguageService(
+    { notebookDir: process.cwd(), npmCache: null, deno: null, denoTypes: false, typeFiles: [], typePackages: [] },
+    { budgetMs: 30_000 },
+  );
+  t.after(() => types.close());
+  const k = kernel(t, "node", { types });
+  await k.ok("%%bash --out listing\necho a");
+  assert.equal((await k.ask("is_complete_request", { code: "%%bash\necho (" }, "is_complete_reply")).status, "incomplete");
+  assert.equal((await k.ask("is_complete_request", { code: "%%bash\necho (\n" }, "is_complete_reply")).status, "complete");
+  const code = "%%bash\nlisting.";
+  assert.deepEqual((await k.ask("complete_request", { code, cursor_pos: code.length }, "complete_reply")).matches, []);
+  const bash = "%%bash\nlisting";
+  assert.equal((await k.ask("inspect_request", { code: bash, cursor_pos: bash.length }, "inspect_reply")).found, false);
+  // --out's variable is a ShellResult to TypeScript.
+  const typed = await k.ask("complete_request", { code: "listing.", cursor_pos: 8 }, "complete_reply");
+  assert.ok((typed.matches as string[]).includes("lines"), JSON.stringify(typed.matches));
+
+  const comm = async (target: string, data: Record<string, unknown>) => {
+    const commId = crypto.randomUUID();
+    k.channels.push("shell", "comm_open", { comm_id: commId, target_name: target, data: {} });
+    const id = k.channels.push("shell", "comm_msg", { comm_id: commId, data: { request: 1, ...data } });
+    const answer = () => k.published(id).find((m) => m.header.msg_type === "comm_msg");
+    await until(() => answer() !== undefined, "the comm's answer");
+    return answer()!.content.data as Record<string, unknown>;
+  };
+  const diagnostics = "cdp-kernel.diagnostics.v1";
+  const language = "cdp-kernel.language.v1";
+  assert.deepEqual((await comm(diagnostics, { code: "%%bash\necho (" })).diagnostics, []);
+  assert.deepEqual((await comm(diagnostics, { code: "listing.lines();" })).diagnostics, []);
+  assert.equal((await comm(language, { op: "signature", code: "%%bash\nfetch(", cursor: 13 })).signature, null);
+  const cells = ["%%bash --out listing\necho listing", "const count = listing.lines().length;", "count;"];
+  assert.equal((await comm(language, { op: "definition", cells, cell: 0, cursor: 14 })).locations, null);
+  assert.equal((await comm(language, { op: "rename", cells, cell: 0, cursor: 14, newName: "x" })).edits, null);
+  // No span lands in a shell cell, and its --out name can't be renamed from TypeScript.
+  const defined = await comm(language, { op: "definition", cells, cell: 1, cursor: 16 });
+  assert.ok(((defined.locations ?? []) as { cell: number }[]).every((s) => s.cell !== 0), JSON.stringify(defined));
+  const renamed = await comm(language, { op: "rename", cells, cell: 1, cursor: 16, newName: "files" });
+  assert.equal(renamed.edits, undefined, JSON.stringify(renamed));
+  assert.equal(typeof renamed.error, "string", JSON.stringify(renamed));
+  const local = await comm(language, { op: "rename", cells, cell: 2, cursor: 2, newName: "total" });
+  assert.deepEqual((local.edits as { cell: number }[]).map((e) => e.cell), [1, 2]);
+});
