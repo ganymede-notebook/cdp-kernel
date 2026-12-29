@@ -159,7 +159,7 @@ sends two kinds of message:
   `confirm()` and password input.
 
 Every message carries a barrier number, and the target writes the matching
-gated marker to stderr just before the record. A cell can call
+gated marker to stderr right after the record. A cell can call
 `__cdpk_send` or print a record itself; the host drops anything that
 isn't a well-formed message. The host's
 `PipeDemux` uses the markers to keep pipe output and messages in order.
@@ -219,17 +219,18 @@ JavaScript is running, so the stack shows what that is:
   calls. Interrupting a cell that prints in a loop can therefore take up
   to about a second. Whatever the target answers, the host terminates after
   2 s.
-- **A message half sent**, between its marker on stderr and its record on
-  stdout. The target sends the held marker once both are written. If the
-  2 s limit cuts a message in two, the host drops it: stdout's next marker
-  shows that its record isn't coming.
+- **A message half sent**, between its record on stdout and its marker on
+  stderr. The target sends the held marker once both are written. If the
+  2 s limit cuts it there, the message is delivered at the next flush.
 - **Nothing.** There is nothing to terminate, and terminating would end
   whatever runs next. Between two `await`s there are no frames either, so
   the host asks 20 times, and the target checks that the event loop has
   turned. A cell or comm handler that hasn't begun is told not to.
 
-An interrupt stops only what began before it. If all of that ends by itself,
-the host stops asking. A cell that starts meanwhile is left alone, with its
+Interrupts run one after another, and each stops only what began before it
+was called. If all of that ends by itself, the host stops asking. A cell
+that throws while it is interrupted is reported `Interrupted`, whatever it
+threw; one that finishes keeps its result. A cell that starts meanwhile is left alone, with its
 `ganymede.signal`.
 
 A cell can replace `Date.now`, `setImmediate` and the like. So the target
@@ -246,10 +247,11 @@ Some limits remain:
 
 - A loop that mostly waits, such as one that sleeps between steps, is not
   stopped. The cell is abandoned and `ganymede.signal` aborts, as below.
-- On Deno, a terminated callback that the runtime itself calls can still
-  end the runtime: a timer imported from `node:timers`, or an
-  `AbortSignal.timeout` listener. The kernel then says that the state is
-  gone, and starts a new runtime on the next cell.
+- Deno can still exit for a timer imported from `node:timers`, or an
+  `AbortSignal.timeout` listener. The runtime calls these itself, so they
+  don't run in a microtask as the global timers' callbacks do, and Deno
+  exits when such a callback is terminated. The kernel then says that the
+  state is gone, and starts a new runtime on the next cell.
 
 Then it calls `__cdpk.abortSignal()`, which aborts
 [`ganymede.signal`](ganymede-api.md#stopping-on-interrupt-ganymede-signal), so

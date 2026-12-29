@@ -91,12 +91,14 @@ function send(payload) {
     return;
   }
   const n = ++barrierSeq;
-  // Cut between the two writes, the host waits for a record that never
-  // comes. An interrupt therefore waits for the end of them (#647).
+  // The record first: a flush() can run between the two writes, and its
+  // markers then can't get ahead of the record, nor can a send cut there
+  // leave the host waiting for one. An interrupt waits for the end of both,
+  // so that no record is cut short (#647).
   sending = true;
   try {
-    writeErr(`\x1b[cdpk:${n}m]\x1b`);
     sendRecord(`{"barrier":${n},${body.slice(1)}`);
+    writeErr(`\x1b[cdpk:${n}m]\x1b`);
   } finally {
     sending = false;
     const question = heldAfterSend;
@@ -460,6 +462,7 @@ globalThis.__cdpk = {
   async commDispatch(msgType, content, metadata, buffers64, ownSignal, work = Infinity) {
     await globalThis.__cdpk.tick();
     if (!begin(work)) await never();
+    sendingIsOver();
     const buffers = buffers64.map((b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0)));
     return await jupyter.commDispatch(msgType, content, metadata, buffers, ownSignal);
   },
@@ -696,11 +699,39 @@ async function platform() {
 async function writeThrough() {
   const { writeAll } = await import(new URL("./bun-channel.mjs", import.meta.url).href);
   const bytes = Buffer.from.bind(Buffer);
+  const nextTick = process.nextTick.bind(process);
   for (const [stream, fd] of [[process.stdout, 1], [process.stderr, 2]]) {
+    // Callbacks run on one tick, and one repeated, as console.log's is, is
+    // counted rather than kept, as Node's streams do: a loop that never yields
+    // would otherwise queue one for every line.
+    let waiting = [];
+    const callBack = () => {
+      const due = waiting;
+      // First, as an interrupt can end a callback.
+      waiting = [];
+      for (const { callback, count } of due) {
+        for (let i = 0; i < count; i++) {
+          try {
+            callback(null);
+          } catch (err) {
+            // Uncaught all the same, without losing the calls after it.
+            nextTick(() => {
+              throw err;
+            });
+          }
+        }
+      }
+    };
     stream.write = (chunk, encoding, callback) => {
       if (typeof encoding === "function") [callback, encoding] = [encoding, undefined];
       writeAll(fd, typeof chunk === "string" ? bytes(chunk, encoding) : chunk);
-      if (callback) process.nextTick(callback);
+      if (callback) {
+        // Before the push: an interrupt between them leaves a tick too many, not too few.
+        if (waiting.length === 0) nextTick(callBack);
+        const last = waiting[waiting.length - 1];
+        if (last?.callback === callback) last.count++;
+        else waiting.push({ callback, count: 1 });
+      }
       return true;
     };
   }

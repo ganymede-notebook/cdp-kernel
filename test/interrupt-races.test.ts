@@ -31,7 +31,11 @@ for (const runtime of ["node", "deno"] as const) {
       `const { execSync } = await import("node:child_process"); Date.now = () => 0; console.log("in"); for (;;) execSync("sleep 0.05");`,
       "in",
     );
+    const at = performance.now();
     await interrupt(k.target, reply, "blocking calls");
+    // The target's own clock still ends the asking after a second: the host's
+    // limit is two.
+    assert.ok(performance.now() - at < 1950, `took ${performance.now() - at} ms`);
     assert.equal(await k.value("Date.now = realNow; 1 + 1"), 2);
     assert.deepEqual(k.exits, []);
   });

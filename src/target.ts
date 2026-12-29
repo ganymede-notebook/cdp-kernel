@@ -163,20 +163,17 @@ export class PipeDemux {
   readonly gate: (n: number) => Promise<void>;
   readonly onMessage: ((msg: TargetMessage) => void) | null;
   readonly onHeld: ((n: number) => void) | null;
-  readonly onReached: ((n: number) => void) | null;
 
   constructor(
     onText: (text: string) => void,
     gate: (n: number) => Promise<void> = () => Promise.resolve(),
     onMessage: ((msg: TargetMessage) => void) | null = null,
     onHeld: ((n: number) => void) | null = null,
-    onReached: ((n: number) => void) | null = null,
   ) {
     this.onText = onText;
     this.gate = gate;
     this.onMessage = onMessage;
     this.onHeld = onHeld;
-    this.onReached = onReached;
   }
 
   push(chunk: string): void {
@@ -249,7 +246,6 @@ export class PipeDemux {
 
   #reach(n: number): void {
     this.#reached = Math.max(this.#reached, n);
-    this.onReached?.(n);
     this.#waiters = this.#waiters.filter((w) => {
       if (w.n > this.#reached) return true;
       w.resolve();
@@ -343,10 +339,6 @@ export class StderrFilter {
 /** Promises keyed by barrier number, resolvable before or after first use. */
 export class Gates {
   #map = new Map<number, { promise: Promise<void>; resolve: () => void }>();
-  /** Gates waited on whose message hasn't been seen. */
-  #unseen = new Set<number>();
-  #seen = new Set<number>();
-  #released = 0;
   #entry(n: number) {
     let entry = this.#map.get(n);
     if (!entry) {
@@ -358,31 +350,7 @@ export class Gates {
     return entry;
   }
   wait(n: number): Promise<void> {
-    const entry = this.#entry(n);
-    if (!this.#seen.has(n)) {
-      if (n < this.#released) entry.resolve();
-      else this.#unseen.add(n);
-    }
-    return entry.promise;
-  }
-  /** Message `n` has arrived: its gate opens once it is delivered. */
-  see(n: number): void {
-    this.#seen.add(n);
-    this.#unseen.delete(n);
-  }
-  /**
-   * The pipe that carries the messages has reached `n`: one below it that
-   * hasn't arrived was never written, as when an interrupt cut send() in two
-   * (#647). Its gate would stay shut for good.
-   */
-  releaseBelow(n: number): void {
-    if (n <= this.#released) return;
-    this.#released = n;
-    for (const m of this.#unseen) {
-      if (m >= n) continue;
-      this.#unseen.delete(m);
-      this.open(m);
-    }
+    return this.#entry(n).promise;
   }
   open(n: number): void {
     this.#entry(n).resolve();
@@ -452,9 +420,9 @@ export class Target implements KernelTarget {
    * exit now is the interrupt's doing.
    */
   #terminated = 0;
+  /** Settles once every interrupt() called so far has. */
+  #interrupting: Promise<void> = Promise.resolve();
   #debugging = false;
-  /** Interrupts under way with the debugger's pauses skipped. */
-  #skippingPauses = 0;
   /** Cells running: a comm handler that starts with none gets its own ganymede.signal (#421). */
   #cells = 0;
   /** Settles with the running cell, if that one stops by itself on interrupt. */
@@ -577,12 +545,8 @@ export class Target implements KernelTarget {
       (text) => events.stream("stdout", text),
       (n) => gates.wait(n),
       (msg) => {
-        if (!target) return;
-        gates.see(msg.barrier);
-        target.#deliver(msg, events);
+        if (target) target.#deliver(msg, events);
       },
-      null,
-      (n) => gates.releaseBelow(n),
     );
     const stderr = new PipeDemux(
       (text) => events.stream("stderr", text),
@@ -874,19 +838,15 @@ export class Target implements KernelTarget {
     this.#unsettled.add(work);
     try {
       const evaluated = this.#evaluateRaw(numberCell(script, work));
-      if (!options.stopsItself) {
-        const result = await evaluated;
-        // Deno can settle the evaluate with "Uncaught null" for terminated
-        // code, such as a custom inspect in the middle of console.log.
-        if (result.exceptionDetails?.exception?.subtype === "null" && this.#interrupts !== interrupts) {
-          throw new Interrupted("Execution interrupted");
-        }
-        return result;
+      if (options.stopsItself) {
+        this.#stopping = evaluated.then(() => {}, () => {
+          // Rethrown below: only that it is over matters here.
+        });
       }
-      this.#stopping = evaluated.then(() => {}, () => {
-        // Rethrown below: only that it is over matters here.
-      });
       const result = await evaluated;
+      // Whatever it threw: the interrupt may have caused it (Deno throws null
+      // from a terminated inspect), and a cell that failed is run again as
+      // written after the ({ ... }) form.
       if (result.exceptionDetails && this.#interrupts !== interrupts) throw new Interrupted("Execution interrupted");
       return result;
     } catch (err) {
@@ -932,21 +892,43 @@ export class Target implements KernelTarget {
    * evaluate is abandoned here and the session stays usable; ganymede.signal
    * tells code still waiting on such a promise to stop (#418).
    */
-  async interrupt(): Promise<void> {
+  interrupt(): Promise<void> {
     this.#interrupts++;
-    // Before abandoning the evaluate, which ends the count.
-    const cellRunning = this.#cells > 0;
-    // What a call sent from here on is for, this interrupt leaves alone.
-    const work = this.#work;
-    const lastSent = this.#shell.lastSent;
+    // What it is for is noted now: what starts later, it leaves alone.
+    const asked = {
+      // Before abandoning the evaluate, which ends the count.
+      cellRunning: this.#cells > 0,
+      work: this.#work,
+      covered: [...this.#unsettled],
+      stopping: this.#stopping,
+      lastSent: this.#shell.lastSent,
+    };
+    // One after the other: two at once would take each other's answers.
+    const done = this.#interrupting.then(() => this.#interruptNow(asked));
+    this.#interrupting = done.catch(() => {
+      // The caller has the failure; the next interrupt goes ahead.
+    });
+    return done;
+  }
+
+  async #interruptNow({ cellRunning, work, covered, stopping, lastSent }: {
+    cellRunning: boolean;
+    work: number;
+    covered: number[];
+    stopping: Promise<void> | null;
+    lastSent: number;
+  }): Promise<void> {
+    // An earlier interrupt has stopped all this one was for. With nothing
+    // covered it is for background code, and asks all the same.
+    if (covered.length > 0 && !covered.some((n) => this.#unsettled.has(n))) return;
     // A `debugger` statement or breakpoint in a loop would pause it again
     // before it could be asked or terminated.
     const skip = this.#debugging;
     try {
-      if (skip && this.#skippingPauses++ === 0) await this.#shell.send("Debugger.setSkipAllPauses", { skip: true });
+      if (skip) await this.#shell.send("Debugger.setSkipAllPauses", { skip: true });
       // A paused isolate runs nothing to terminate: let it go first (#18).
       if (this.#paused) await this.#shell.send("Debugger.resume").catch(() => {});
-      if (this.#stopping !== null && await this.#stopsItself(this.#stopping)) return;
+      if (stopping !== null && stopping === this.#stopping && await this.#stopsItself(stopping)) return;
       await this.#stopRunning(work);
       this.#shell.abandonPending(lastSent);
       // A cell that started meanwhile has its own signal.
@@ -955,7 +937,7 @@ export class Target implements KernelTarget {
       // The runtime ended under the interrupt, which fails the cell's call.
       if (!(err instanceof CdpClosed)) throw err;
     } finally {
-      if (skip && --this.#skippingPauses === 0 && this.#debugging) {
+      if (skip && this.#debugging) {
         await this.#shell.send("Debugger.setSkipAllPauses", { skip: false }).catch(() => {
           // The runtime is gone, and its debugger with it.
         });
@@ -1177,6 +1159,8 @@ export class Target implements KernelTarget {
     }
     const details = res.exceptionDetails as EvaluateResult["exceptionDetails"];
     if (details) {
+      // As for a cell, in evaluate().
+      if (this.#interrupts !== interrupts) throw new Interrupted("Comm handler interrupted");
       const error = details.exception
         ? await this.describeError(details.exception)
         : { name: "Error", message: details.text, stack: "" };

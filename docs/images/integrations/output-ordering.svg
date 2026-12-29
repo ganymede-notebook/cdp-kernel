@@ -48,10 +48,10 @@
   <rect class="inner" x="462" y="68" width="64" height="32" rx="4"/>
   <text class="m" x="494" y="88" text-anchor="middle">"b\n"</text>
   <text class="l" x="348" y="114" text-anchor="middle">message 7, as a record</text>
-  <rect class="acc" x="202" y="124" width="64" height="32" rx="4"/>
-  <text class="m" x="234" y="144" text-anchor="middle">⟨7m⟩</text>
-  <text class="l" x="234" y="170" text-anchor="middle">marker 7, written first;</text>
-  <text class="l" x="234" y="184" text-anchor="middle">“m” = gated, see step 3</text>
+  <rect class="acc" x="430" y="124" width="64" height="32" rx="4"/>
+  <text class="m" x="462" y="144" text-anchor="middle">⟨7m⟩</text>
+  <text class="l" x="462" y="170" text-anchor="middle">marker 7, written next;</text>
+  <text class="l" x="462" y="184" text-anchor="middle">“m” = gated, see step 3</text>
   <text class="l" x="20" y="216">On Bun, message 7 goes over fd 3 instead, and both pipes carry ⟨7m⟩.</text>
 
   <!-- Host rules -->

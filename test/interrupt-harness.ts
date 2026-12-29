@@ -2,7 +2,7 @@
 import { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { Interrupted, Target } from "../src/target.ts";
+import { Interrupted, Target, type TargetMessage } from "../src/target.ts";
 import { loadTypeStripper } from "../src/transform.ts";
 
 await loadTypeStripper("esbuild");
@@ -33,12 +33,13 @@ export async function launch(t: TestContext, runtime: "node" | "deno") {
   const output = { stdout: "", stderr: "" };
   const waiters = new Set<() => void>();
   const exits: unknown[][] = [];
+  const messages: TargetMessage[] = [];
   const target = await Target.launch(runtime, {
     stream: (name, text) => {
       output[name] = (output[name] + text).slice(-4000);
       for (const waiter of waiters) waiter();
     },
-    message: () => {},
+    message: (msg) => messages.push(msg),
     exit: (...args) => {
       exits.push(args);
       for (const waiter of waiters) waiter();
@@ -81,7 +82,7 @@ export async function launch(t: TestContext, runtime: "node" | "deno") {
     await until(() => output.stdout.includes(line), `a cell printing ${line}`);
     return { reply };
   };
-  return { target, output, exits, until, evaluate, value, start };
+  return { target, output, exits, messages, until, evaluate, value, start };
 }
 
 /** Interrupts and checks that `reply` says so. */

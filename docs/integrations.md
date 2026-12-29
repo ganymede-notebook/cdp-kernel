@@ -196,9 +196,9 @@ pipes (`console.log`, and anything a library writes), and messages
 (`display()`, `prompt()`, comm messages) as records on stdout (Node,
 Deno) or over fd 3 (Bun). The two routes race, so on Node, Deno and Bun
 the target numbers every message and writes a matching marker to the
-pipes first:
+pipes:
 
-![On Node and Deno the target writes a gated marker numbered 7 to stderr, then message 7 as a record on stdout. The host publishes the message only after both pipes reach 7, and holds pipe text after the marker until the message is out, so the frontend sees "a", the display, then "b". On Bun the message goes over fd 3 and both pipes carry the marker.](images/integrations/output-ordering.svg)
+![On Node and Deno the target writes message 7 as a record on stdout, then a gated marker numbered 7 to stderr. The host publishes the message only after both pipes reach 7, and holds pipe text after the marker until the message is out, so the frontend sees "a", the display, then "b". On Bun the message goes over fd 3 and both pipes carry the marker.](images/integrations/output-ordering.svg)
 
 The markers are `ESC[cdpk:<n>m]ESC` sequences, which `PipeDemux` in
 `src/target.ts` strips out. On Node and Deno a message record on stdout,
@@ -249,9 +249,10 @@ message also carries metadata, so a frontend need not match the text:
 { "cdp_kernel": { "state_reset": true, "reason": "interrupt", "runtime": "bun" } }
 ```
 
-`reason` is `"interrupt"` when the target was stopped because a busy cell
-couldn't be interrupted in place (Bun, workerd and the browser
-Worker), and `"exit"` for any other end: a crash, `process.exit()`, or a
+`reason` is `"interrupt"` when an interrupt ended the target: Bun, workerd
+and the browser Worker stop it when a busy cell can't be interrupted in
+place, and Node or Deno can exit as their cell is terminated. It is
+`"exit"` for any other end: a crash, `process.exit()`, or a
 message the kernel couldn't parse. `runtime` is the kernel's runtime name.
 An interrupt that a waiting cell answers in place keeps the target and
 publishes no such metadata. No message type is added, and Jupyter clients
