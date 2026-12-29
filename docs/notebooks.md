@@ -287,7 +287,9 @@ one's result shows. There is no transaction around them unless you write
 one. A failure stops there: the statements before it have run, and the
 error says which one failed. A query that fails doesn't set `--out`'s
 variable, so it keeps what it had before. A new name isn't set at all (on
-Bun and the browser target it is `undefined`).
+Bun and the browser target it is `undefined`). A `%%sql --out big` cell
+with no statement to run (empty, or only comments) succeeds and leaves
+`big` as it was.
 
 **Interrupt** stops the running query, and no later statement runs. In
 the browser target, DuckDB can't stop in the middle of some steps, such
