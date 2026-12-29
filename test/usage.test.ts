@@ -78,8 +78,9 @@ test("a target's memory and CPU are added to the host's", async () => {
   const target = { usage: async () => ({ memory: 1e12, cpuTime: 1_000_000, startedAt }) } as unknown as KernelTarget;
   const reply = await new UsageMeter().reply(target);
   assert.ok((reply.kernel_memory as number) > 1e12, JSON.stringify(reply));
-  // One second of CPU in about one second since it started.
-  assert.ok((reply.kernel_cpu as number) >= 50, JSON.stringify(reply));
+  // One second of CPU since it started.
+  const share = 1000 / (Date.now() - startedAt) * 100;
+  assert.ok((reply.kernel_cpu as number) >= share - 0.1, `${share}%: ${JSON.stringify(reply)}`);
 });
 
 test("a missed sample keeps the previous CPU baseline", async () => {
@@ -88,14 +89,16 @@ test("a missed sample keeps the previous CPU baseline", async () => {
   let sample: { cpuTime?: number; memory?: number } = { cpuTime: 0, memory: 1 };
   const target = { usage: async () => ({ ...sample, startedAt }) } as unknown as KernelTarget;
   const meter = new UsageMeter();
+  const began = Date.now();
   await meter.reply(target);
   sample = { memory: 1 };
   assert.equal("kernel_cpu" in await meter.reply(target), false);
-  // Then busy: half a second of CPU in the last half second or so.
+  // Then busy: half a second of CPU since the first reply.
   await new Promise((r) => setTimeout(r, 500));
   sample = { cpuTime: 500_000, memory: 1 };
   const reply = await meter.reply(target);
-  assert.ok((reply.kernel_cpu as number) >= 50, JSON.stringify(reply));
+  const share = 500 / (Date.now() - began) * 100;
+  assert.ok((reply.kernel_cpu as number) >= share - 0.1, `${share}%: ${JSON.stringify(reply)}`);
 });
 
 test("a restarted target's CPU counts from its own start", async () => {
@@ -185,10 +188,12 @@ for (const [runtime, { launch: start, missing }] of Object.entries(launchers)) {
     let sample: TargetUsage = {};
     const sampled = { usage: async () => (sample = await target.usage!()) } as unknown as KernelTarget;
     const meter = new UsageMeter();
-    // Again when a slow `ps` left the CPU time out.
+    // Again when a slow `ps` left the CPU time out, but not for good, as it
+    // is when the target is gone.
     const measure = async () => {
       let reply = await meter.reply(sampled);
-      while (sample.cpuTime === undefined) reply = await meter.reply(sampled);
+      for (let tries = 1; sample.cpuTime === undefined && tries < 20; tries++) reply = await meter.reply(sampled);
+      assert.ok(sample.cpuTime !== undefined, `no CPU time for the target: ${JSON.stringify(reply)}`);
       return { reply, cpuTime: sample.cpuTime };
     };
     const began = Date.now();
@@ -200,7 +205,10 @@ for (const [runtime, { launch: start, missing }] of Object.entries(launchers)) {
     void target.evaluate(target.transform("for (;;);", {})).then(end, end);
     // Until the cell has had CPU time, however long a busy machine takes to
     // give it that (#652).
-    while (((await target.usage!()).cpuTime ?? 0) - before.cpuTime < 300_000) await new Promise((r) => setTimeout(r, 50));
+    while (((await target.usage!()).cpuTime ?? 0) - before.cpuTime < 300_000) {
+      assert.equal(ended, false, "the cell is still running");
+      await new Promise((r) => setTimeout(r, 50));
+    }
     const after = await measure();
     assert.equal(ended, false, "the cell is still running");
     // The meter's interval lies inside this one, so its share is no smaller;

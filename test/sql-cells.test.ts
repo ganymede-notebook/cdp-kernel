@@ -236,6 +236,17 @@ test("an interrupted cell stays stopped once another has begun", async () => {
   assert.deepEqual(f.calls.map((c) => c.text), ["slow"]);
 });
 
+test("an interrupt the database misses in the last statement still ends the cell", { timeout: 5_000 }, async () => {
+  const controller = new AbortController();
+  const f = fakeSql({ signal: () => controller.signal, deaf: true });
+  const done = f.run("slow");
+  await new Promise((r) => setImmediate(r));
+  controller.abort(new DOMException("stop", "AbortError"));
+  assert.equal(f.interrupted(), 1);
+  f.release();
+  await assert.rejects(done, { name: "AbortError" });
+});
+
 test("a signal that had already aborted ends the cell before the database opens", { timeout: 5_000 }, async () => {
   const signal = AbortSignal.abort(new DOMException("stop", "AbortError"));
   const f = fakeSql({ signal: () => signal, opening: new Promise(() => {}) });
@@ -365,6 +376,8 @@ for (const [runtime, installed] of [["node", true], ["deno", hasDeno], ["bun", h
       else assert.equal((await k.run("fresh")).ename, "ReferenceError");
       await k.ok("%%sql --out kept\nselect 7 as n");
       await k.run("%%sql --out kept\nselect * from nope");
+      assert.equal((await k.ok("kept.rows[0].n")).result, "7");
+      assert.equal((await k.ok("%%sql --out kept\n-- nothing")).result, null);
       assert.equal((await k.ok("kept.rows[0].n")).result, "7");
     });
 
