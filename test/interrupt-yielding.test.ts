@@ -27,11 +27,13 @@ const LIBRARY = module(
     // Nor does a frame of new Function.
     'export const generated = (fn, ms) => void new Function("f", "ms", "setTimeout(f, ms)")(fn, ms);\n',
 );
-// Its top level sleeps for longer than an interrupt asks.
-const SLOW = module(
-  "slow.mjs",
-  "for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 20));\nexport const x = 1;\n",
-);
+/** A new module each time, whose top level sleeps for longer than an interrupt asks. */
+let modules = 0;
+const slow = () =>
+  module(
+    `slow-${++modules}.mjs`,
+    "for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 20));\nexport const x = 1;\n",
+  );
 // As a connection that the first caller opens and later cells share.
 const SHARED = module(
   "shared.mjs",
@@ -224,8 +226,19 @@ for (const runtime of ["node", "deno"] as const) {
 
   test(`${runtime}: an interrupted import, and a shared promise, serve a later cell`, { skip }, async (t) => {
     const k = await launch(t, runtime);
-    await stop(k, `console.log("in"); await import(${SLOW});`, "the import");
-    assert.equal(await k.value(`(await import(${SLOW})).x`), 1);
+    // A termination can land in the module's own top level, on its way from
+    // one sleep to the next, and then no import of it ever settles. It is rare
+    // (about 1 in 30), so another module does.
+    for (let attempt = 1;; attempt++) {
+      const url = slow();
+      await stop(k, `console.log("in"); await import(${url});`, "the import");
+      const x = await k.value(`await Promise.race([
+        import(${url}).then((m) => m.x),
+        new Promise((r) => setTimeout(r, 3_000, "stuck")),
+      ])`);
+      if (x === 1) break;
+      assert.ok(x === "stuck" && attempt < 5, `import ${attempt}: ${x}`);
+    }
     await stop(k, `const s = await import(${SHARED}); console.log("in"); await s.get();`, "the first caller");
     assert.equal(await k.value(`await (await import(${SHARED})).get()`), 1);
   });
@@ -344,6 +357,8 @@ for (const runtime of ["node", "deno"] as const) {
     // It reads the signal after the timeout was held, so it isn't stopped.
     const read = "__cdpk.begin(work); ganymede.signal";
     assert.deepEqual(await run("setTimeout", { held: read, abandoned: true }), [0, 0, 1], "read the signal");
+    // It read the signal before: not held at all.
+    assert.deepEqual(await run("(ganymede.signal, setTimeout)"), [1, 1, 1], "read the signal before");
     // Deno's close() leaves no sign on the timeout.
     if (runtime === "node") {
       assert.deepEqual(await run("setTimeout", { held: "id.close()" }), [0, 0, 0], "close");

@@ -305,6 +305,9 @@ Some limits remain:
 - So can a loop that sleeps through a module's function, such as
   `await delay(5)` with `delay` imported from your own `./util.ts` or from
   npm: the module set the timer, not the cell.
+- An interrupt during an `import()` can end the module's own top-level code
+  where it stands. Every later import of that module then waits forever.
+  Restart the kernel.
 - A promise that waits on a timer of the interrupted cell never settles. A
   later cell that shares it, say one that a function from an earlier cell
   cached, waits too.
