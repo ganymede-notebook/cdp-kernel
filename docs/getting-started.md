@@ -204,6 +204,10 @@ if (confirm("Restart the worker queue?")) {
 
 Save the notebook after a run and it doubles as the incident log.
 
+For steps that are shell commands, [shell cells](notebooks.md#shell-cells)
+(new, and off by default) take plain bash, show output as it comes and
+stop on interrupt.
+
 ### Exploring an API
 
 When you're learning an HTTP API or a library, a notebook lets you make one

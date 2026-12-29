@@ -59,6 +59,8 @@ export const RUNTIME_FILES = [
   "node-hooks.mjs",
   "deno-compat.mjs",
   "node-modules-resolve.mjs",
+  "shell-error.mjs",
+  "shell.mjs",
 ] as const;
 
 export type HostRuntime = "node" | "deno";

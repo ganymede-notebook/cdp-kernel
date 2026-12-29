@@ -15,6 +15,7 @@ import { hostRuntime, isInsideNodeModules, runtimeDir, VERSION } from "./package
 import { killOnExit } from "./children.ts";
 import {
   type CdpRuntime,
+  type EvaluateOptions,
   Interrupted,
   isTargetMessage,
   type KernelTarget,
@@ -348,6 +349,9 @@ export class Gates {
   }
 }
 
+/** How long a cell that stops by itself has to, before it is terminated. */
+const STOP_MS = 1_000;
+
 /** A catch handler: a call interrupt() abandoned becomes Interrupted. */
 function interrupted(what: string): (err: unknown) => never {
   return (err) => {
@@ -372,6 +376,8 @@ export class Target implements KernelTarget {
   #interrupts = 0;
   /** Cells running: a comm handler that starts with none gets its own ganymede.signal (#421). */
   #cells = 0;
+  /** Settles with the running cell, if that one stops by itself on interrupt. */
+  #stopping: Promise<void> | null = null;
   #paused = false;
   /** What the debugger asked to pause on (#307), and how many kernel calls hold it off. */
   #pauseOnExceptions = "none";
@@ -422,6 +428,8 @@ export class Target implements KernelTarget {
       denoConfig?: string;
       /** Modules the target imports before the first cell (#569). */
       preload?: readonly string[];
+      /** Whether cells may run shell commands (#645). */
+      shellCells?: boolean;
       /** How long the start waits for all preload modules together (#569); 10 s by default. */
       preloadTimeoutMs?: number;
       startTimeoutMs?: number;
@@ -440,6 +448,9 @@ export class Target implements KernelTarget {
     env.CDPK_VERSION = VERSION; // ganymede.version (#531)
     if (options.denoCompat) env.CDPK_DENO_COMPAT = "1";
     if (runtime === "deno" && options.denoConfig !== undefined) env.CDPK_DENO_PROJECT = "1";
+    // Only the option turns shell cells on, not an inherited variable (#645).
+    if (options.shellCells) env.CDPK_SHELL_CELLS = "1";
+    else delete env.CDPK_SHELL_CELLS;
     const esbuild = runtime === "node" ? esbuildBinary() : null;
     if (esbuild !== null) env.CDPK_ESBUILD_BINARY = esbuild;
     delete env.NO_COLOR;
@@ -754,11 +765,18 @@ export class Target implements KernelTarget {
   }
 
   /** Runs transformed cell code. Rejects with Interrupted after interrupt(). */
-  async evaluate(script: string): Promise<EvaluateResult> {
+  async evaluate(script: string, options: EvaluateOptions = {}): Promise<EvaluateResult> {
     const interrupts = this.#interrupts;
     this.#cells++;
     try {
-      return await this.#evaluateRaw(script);
+      const evaluated = this.#evaluateRaw(script);
+      if (!options.stopsItself) return await evaluated;
+      this.#stopping = evaluated.then(() => {}, () => {
+        // Rethrown below: only that it is over matters here.
+      });
+      const result = await evaluated;
+      if (result.exceptionDetails && this.#interrupts !== interrupts) throw new Interrupted("Execution interrupted");
+      return result;
     } catch (err) {
       if (err instanceof CdpAbandoned || this.#interrupts !== interrupts) throw new Interrupted("Execution interrupted");
       // The control session's executionContextDestroyed event can arrive
@@ -773,6 +791,7 @@ export class Target implements KernelTarget {
       throw err;
     } finally {
       this.#cells--;
+      if (options.stopsItself) this.#stopping = null;
     }
   }
 
@@ -806,9 +825,24 @@ export class Target implements KernelTarget {
     const cellRunning = this.#cells > 0;
     // A paused isolate runs nothing to terminate: let it go first (#18).
     if (this.#paused) await this.#shell.send("Debugger.resume").catch(() => {});
+    if (this.#stopping !== null && await this.#stopsItself(this.#stopping)) return;
     await this.#control.send("Runtime.terminateExecution");
     this.#shell.abandonPending();
     await this.#abortSignal(cellRunning);
+  }
+
+  /**
+   * Has a cell that stops by itself (EvaluateOptions) do so. Terminating
+   * can end Node or Deno, and the notebook's state with it, when it lands
+   * in a timer's callback, and a waiting shell cell is mostly those (#647).
+   * False if it doesn't in time, as when other code keeps the thread busy.
+   */
+  async #stopsItself(settled: Promise<void>): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), STOP_MS)));
+    const stopped = await Promise.race([Promise.all([this.#abortSignal(true), settled]).then(() => true), late]);
+    clearTimeout(timer);
+    return stopped;
   }
 
   /**

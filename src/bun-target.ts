@@ -82,12 +82,15 @@ export class BunTarget implements KernelTarget {
 
   static async launch(
     events: TargetEvents,
-    options: { cwd?: string; executable?: string; startTimeoutMs?: number } = {},
+    options: { cwd?: string; executable?: string; startTimeoutMs?: number; shellCells?: boolean } = {},
   ): Promise<BunTarget> {
     const bootstrap = join(await runtimeDir(new URL("../runtime/", import.meta.url).href), "bootstrap.mjs");
     const { cmd, args } = bunLaunchCommand(bootstrap, options.executable);
     const env: Record<string, string | undefined> = { ...process.env, FORCE_COLOR: "1" };
     env.CDPK_VERSION = VERSION; // ganymede.version (#531)
+    // Only the option turns shell cells on, not an inherited variable (#645).
+    if (options.shellCells) env.CDPK_SHELL_CELLS = "1";
+    else delete env.CDPK_SHELL_CELLS;
     delete env.NO_COLOR;
     const child = spawn(cmd, args, { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe", "pipe"], env });
     killOnExit(child);

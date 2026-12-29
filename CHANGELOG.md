@@ -5,6 +5,18 @@ JSR), which was `@tlockney/cdp-kernel` through 0.20.1.
 Issue and pull request numbers refer to
 [ganymede-notebook/cdp-kernel](https://github.com/ganymede-notebook/cdp-kernel).
 
+## Unreleased
+
+- **Shell cells** (new, off by default, may change): with
+  `cdp-kernel install --shell-cells`, a cell starting `%%bash` or `%%sh`
+  runs as bash on the Node, Deno and Bun targets, and
+  `ganymede.sh(script)` runs one from TypeScript. The working directory,
+  variables and functions carry over between them
+  ([#645](https://github.com/ganymede-notebook/cdp-kernel/issues/645)).
+- A cell starting `%%bash` or `%%sh` now fails with a `ShellCellError`
+  that says why it can't run, rather than a `SyntaxError`
+  ([#645](https://github.com/ganymede-notebook/cdp-kernel/issues/645)).
+
 ## 0.22.0 (2026-12-28)
 
 - The variable list and the debugger's global scope keep the kernel's own

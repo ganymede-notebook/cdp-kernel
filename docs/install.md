@@ -118,7 +118,7 @@ tested).
 ## Install options
 
 ```sh
-cdp-kernel install [--runtime RUNTIME] [--deno-compat] [--type-strip STRIPPER] [--no-language-service] [--preload MODULE]... [--pin] [--name NAME] [--display NAME]
+cdp-kernel install [--runtime RUNTIME] [--deno-compat] [--type-strip STRIPPER] [--no-language-service] [--preload MODULE]... [--shell-cells] [--pin] [--name NAME] [--display NAME]
 ```
 
 - `--runtime` is `node` (the default), `deno`, `bun` or `workerd`.
@@ -169,6 +169,9 @@ cdp-kernel install [--runtime RUNTIME] [--deno-compat] [--type-strip STRIPPER] [
     });
   }
   ```
+- `--shell-cells` (Node, Deno and Bun) lets cells run shell commands:
+  [`%%bash` cells](notebooks.md#shell-cells) and `ganymede.sh`. It is new,
+  may still change, and is off without the option.
 - `--pin` makes the kernelspec run the exact `node` (or `deno`) that ran
   `install`, not a version manager's shim. See
   [What the kernelspec points at](#what-the-kernelspec-points-at).

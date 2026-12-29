@@ -160,6 +160,8 @@ export class Kernel {
       languageService?: boolean;
       /** Modules a Node or Deno target imports before the first cell (#569). */
       preload?: readonly string[];
+      /** Let a Node, Deno or Bun target run %%bash cells and ganymede.sh (#645); off by default. */
+      shellCells?: boolean;
     } = {},
   ) {
     // A JavaScript caller can pass any string, which would otherwise run as Node (#584).
@@ -180,6 +182,7 @@ export class Kernel {
       }
     }
     const denoCompat = options.denoCompat ?? false;
+    const shellCells = options.shellCells === true;
     const usage = new UsageMeter();
     // Opt-in reports of the kernel's own faults (#422): null, and nothing
     // installed, unless CDP_KERNEL_CRASH_REPORTS=1.
@@ -199,11 +202,12 @@ export class Kernel {
       },
       channels: new ZmqChannels(conn, log),
       launchTarget(events) {
-        if (runtime === "bun") return BunTarget.launch(events);
+        if (runtime === "bun") return BunTarget.launch(events, { shellCells });
         if (runtime === "workerd") return WorkerdTarget.launch(events);
-        return Target.launch(runtime, events, { denoCompat, denoConfig: project?.configPath, preload: options.preload });
+        return Target.launch(runtime, events, { denoCompat, denoConfig: project?.configPath, preload: options.preload, shellCells });
       },
       typeStrip: options.typeStrip,
+      shellCells: runtime === "workerd" ? "unavailable" : shellCells ? "on" : "off",
       transform: project?.transform,
       warning,
       types,

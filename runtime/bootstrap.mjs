@@ -11,7 +11,8 @@
 // Deno and Bun.
 
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createJupyter } from "./display.mjs";
+import { createJupyter, shellFailure } from "./display.mjs";
+import { quietRejections, ShellCellError, shellOffMessage } from "./shell-error.mjs";
 import { describeValue, inspectPath, resolvePath } from "./introspect.mjs";
 import { configureVariableInspector, describeVariableForCdp, sliceVariableForCdp } from "./variables.mjs";
 
@@ -86,7 +87,24 @@ function send(payload) {
 // Read once, so a cell that changes the environment can't change it (#531).
 const kernelVersion = isDeno ? Deno.env.get("CDPK_VERSION") : process.env.CDPK_VERSION;
 
+// Shell cells (#645): on when the kernel says so, read once as above. The
+// module is loaded here, not at first use, where an interrupt could stop its
+// loading and leave every later shell cell waiting; an absolute URL, as the
+// resolve hook re-parents this module's relative imports to the notebook
+// directory.
+const shellCells = (isDeno ? Deno.env.get("CDPK_SHELL_CELLS") : process.env.CDPK_SHELL_CELLS) === "1";
+const createShell = shellCells ? (await import(new URL("./shell.mjs", import.meta.url).href)).createShell : undefined;
+let shellSession;
+function shell() {
+  if (!shellCells) {
+    const runtimeName = isDeno ? "deno" : isBun ? "bun" : "node";
+    return Promise.reject(new ShellCellError(shellOffMessage(runtimeName)));
+  }
+  return Promise.resolve((shellSession ??= createShell({ signal: () => jupyter.namespace.signal })));
+}
+
 const jupyter = createJupyter({
+  shell,
   inspect: (value) => inspect(value),
   // ganymede.params (#456): the kernel's environment reaches the target.
   params: () => (isDeno ? Deno.env.get("GANYMEDE_PARAMS") : process.env.GANYMEDE_PARAMS),
@@ -244,6 +262,16 @@ globalThis.__cdpk = {
   },
 
 
+  // A %%bash cell (#645), as src/shell-cell.ts writes it. shellCheck is
+  // apart from it, so --out's variable is set before a failure is thrown.
+  async shellCell({ script, out }) {
+    // Only --out's variable is ever read, so only then is the output kept.
+    return (await shell()).run(script, { show: { stdout: !out, stderr: true }, collect: out });
+  },
+  shellCheck(result) {
+    if (result.code !== 0) throw shellFailure(result);
+  },
+
   // Cell code awaits this first; see PRELUDE in src/transform.ts.
   tick: yieldTask,
   // Node: the resolve hook re-parents these imports. Deno would resolve
@@ -374,6 +402,7 @@ function stackOf(err) {
 
 // An error thrown later by a cell's timer or promise must not kill the kernel.
 function reportUncaught(kind, err) {
+  if (quietRejections.has(err)) return;
   writeErr(`${kind}: ${explainError(err instanceof Error ? (stackOf(err) || err.message) : inspect(err))}\n`);
 }
 if (isDeno) {

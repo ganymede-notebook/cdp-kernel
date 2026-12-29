@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // cdp-kernel CLI.
-//   cdp-kernel install [--runtime node|deno|bun|workerd] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... [--pin] [--name NAME] [--display NAME]
-//   cdp-kernel kernel --runtime node|deno|bun|workerd [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... --conn CONNECTION_FILE
+//   cdp-kernel install [--runtime node|deno|bun|workerd] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... [--shell-cells] [--pin] [--name NAME] [--display NAME]
+//   cdp-kernel kernel --runtime node|deno|bun|workerd [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... [--shell-cells] --conn CONNECTION_FILE
 //   cdp-kernel list
 //   cdp-kernel uninstall [NAME...] [--name NAME] [--all]
 //   cdp-kernel version
@@ -12,7 +12,9 @@
 // typed completion (src/language-service.ts), which costs about 150 MB
 // while in use. --preload (Node and Deno, #569) names a module the target
 // imports before the first cell, as the browser target's preload option
-// does; install writes a file path as an absolute file URL. install writes
+// does; install writes a file path as an absolute file URL. --shell-cells
+// (Node, Deno and Bun, #645) lets cells run shell commands: %%bash cells and
+// ganymede.sh. install writes
 // a kernelspec that survives Node upgrades (#508): it runs a copy of an
 // npm-installed package kept in the Jupyter data directory, and names the
 // version manager's shim for node or deno (--pin keeps the exact binary);
@@ -82,6 +84,7 @@ function install(
   typeStrip: TypeStripperName,
   languageService: boolean,
   preload: string[],
+  shellCells: boolean,
   name: string,
   display: string,
   pin: boolean,
@@ -105,6 +108,7 @@ function install(
       ...(typeStrip !== "esbuild" ? ["--type-strip", typeStrip] : []),
       ...(languageService ? [] : ["--no-language-service"]),
       ...preload.flatMap((module) => ["--preload", preloadSpecifier(module)]),
+      ...(shellCells ? ["--shell-cells"] : []),
       "--conn",
       "{connection_file}",
     ]),
@@ -231,7 +235,7 @@ function uninstall(names: string[], all: boolean): void {
 }
 
 const USAGE =
-  "usage: cdp-kernel install [--runtime node|deno|bun|workerd] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... [--pin] | list | uninstall [NAME...] [--all] | kernel --runtime node|deno|bun|workerd --conn FILE | version";
+  "usage: cdp-kernel install [--runtime node|deno|bun|workerd] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... [--shell-cells] [--pin] | list | uninstall [NAME...] [--all] | kernel --runtime node|deno|bun|workerd --conn FILE | version";
 
 /** The command line, or exit 2 with the usage when it doesn't parse (an unknown option, a missing value). */
 function parseCommandLine() {
@@ -248,6 +252,7 @@ function parseCommandLine() {
         "type-strip": { type: "string", default: "esbuild" },
         "no-language-service": { type: "boolean", default: false },
         preload: { type: "string", multiple: true, default: [] },
+        "shell-cells": { type: "boolean", default: false },
         pin: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
@@ -287,6 +292,12 @@ if (preload.length > 0 && runtime !== "node" && runtime !== "deno") {
   process.exit(2);
 }
 
+const shellCells = values["shell-cells"] === true;
+if (shellCells && runtime === "workerd") {
+  console.error("--shell-cells works on the node, deno and bun runtimes, not workerd");
+  process.exit(2);
+}
+
 // Deno targets have the real namespace; the shim is for Node.
 const denoCompat = values["deno-compat"] === true && runtime === "node";
 
@@ -299,6 +310,7 @@ switch (positionals[0]) {
       typeStrip,
       languageService,
       preload,
+      shellCells,
       values.name ?? `cdp-${runtime}${suffix}`,
       values.display ?? `TypeScript (cdp-kernel, ${runtime}${denoCompat ? ", Deno compat" : ""})`,
       values.pin === true,
@@ -310,7 +322,7 @@ switch (positionals[0]) {
       console.error("kernel: --conn CONNECTION_FILE is required");
       process.exit(2);
     }
-    const kernel = new Kernel(parseConnectionInfo(readFileSync(values.conn, "utf8")), runtime, { denoCompat, typeStrip, languageService, preload });
+    const kernel = new Kernel(parseConnectionInfo(readFileSync(values.conn, "utf8")), runtime, { denoCompat, typeStrip, languageService, preload, shellCells });
     await kernel.run();
     break;
   }

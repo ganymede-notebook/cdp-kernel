@@ -52,6 +52,7 @@ export const WORKER_MODULES = [
   "evaluator.mjs",
   "introspect.mjs",
   "variables.mjs",
+  "shell-error.mjs",
 ];
 
 /** See BunTarget: how long an interrupted cell has to show it isn't busy. */

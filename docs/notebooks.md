@@ -141,6 +141,105 @@ decorators instead.
 
 For Workers projects, see [Choosing a runtime](runtimes.md#workers-projects).
 
+## Shell cells
+
+A cell whose first line is `%%bash` holds bash, as in IPython. `%%sh` is
+the same: it runs `bash` too. Shell cells are new, may still change, and
+are off by default. Turn them on for a kernelspec:
+
+```sh
+cdp-kernel install --runtime node --shell-cells
+```
+
+```bash
+%%bash
+cd /var/log/app
+errors=$(grep -c ERROR app.log)
+echo "$errors errors"
+```
+
+Output shows as the script prints it. A script that doesn't exit 0 fails
+the cell, so the cells queued behind it don't run;
+`%%bash --no-raise-error` carries on. With `--out NAME`, the result goes
+into a variable for later TypeScript cells instead of standard output
+being shown. It is set even when the script fails:
+
+```bash
+%%bash --out disks
+df -P | tail -n +2
+```
+
+```ts
+disks.lines().map((line) => line.split(/\s+/)[0]);
+```
+
+The result has `code`, `signal`, `stdout`, `stderr`, `ms`, `json()` and
+`lines()`. From TypeScript,
+[`ganymede.sh`](ganymede-api.md#shell-commands-ganymede-sh) runs a script
+in the same session.
+
+**What carries over.** The working directory (as you spelled it, so
+`cd -` and a symlinked path work), variables (arrays, exported ones and
+`IFS` included) and functions go on to the next shell cell. So does a
+variable a TypeScript cell sets on or deletes from `process.env`; one the
+shell has made `readonly` keeps its value, with a warning. The shell keeps
+its own `PWD`, `OLDPWD` and bash's own variables: a change to them on
+`process.env` doesn't reach it. Only a changed value does: after
+`export STAGE=dev` in a shell cell, setting `process.env.STAGE` to the
+value it already had changes nothing, and the shell keeps `dev`.
+`FORCE_COLOR=1`, which the kernel sets for TypeScript cells, isn't passed
+on; another value is. These don't carry over: aliases, shell options such as `set -e` or `shopt`,
+traps, `umask`, bash's own variables such as `RANDOM`, and a function bash
+can't print back, such as one named `a=b` or `if`.
+
+A script that sets its own `EXIT` trap, or runs `exec`, keeps the state
+from before it ran, and so does an interrupted one. A restart starts
+afresh. When `exit` (or `set -e`) ends a script inside a function, the
+function's local variables don't carry over, and the variables they hide
+keep their values; where the local is `readonly`, the hidden variable
+keeps its value from before the script. On bash 3.2, which macOS ships,
+every variable then keeps its value from before the script. Bash 3.2
+also doubles the control characters `\x01` and `\x7f` in a variable each
+time it is carried over.
+
+**Interrupt** ends the script at once: nothing after the running command
+runs, and the script's own traps don't either. The command it was running,
+and whatever that started (under `timeout` or `set -m` too), gets
+`SIGINT` and can clean up in its own time. Nothing stronger is sent by
+itself. A command inside a subshell, such as `(a; b)`, gets the interrupt
+as it would in a terminal: if `a` handles it and exits 0, `b` can still
+run.
+
+Shell cells and `ganymede.sh` calls run one at a time, and the next one
+waits until an interrupted one's processes are gone. A command still
+running a second after the interrupt is reported. That includes one
+started with `&` in the interrupted script, which ignores `SIGINT`. To end
+it, interrupt the cell that is waiting: what is left gets `SIGTERM`, then
+`SIGKILL` 2 seconds later. Interrupting a waiting cell also interrupts
+the step it waits for, even if an earlier cell started it and didn't await
+it.
+
+A process started in the background (`server &`) doesn't keep a plain
+shell cell running. With `--out` or `ganymede.sh`, which collect all of
+the output, the cell or call waits for it unless its output is redirected
+(`server >server.log 2>&1 &`); interrupt to stop waiting. A background
+process ends when the kernel restarts or shuts down. A program that
+detaches itself from the shell (a daemon, or `setsid`), or one started in
+the background from a subshell on macOS, can outlive an interrupt and the
+kernel.
+
+**Limits.**
+
+- There is no terminal. Standard input is empty, so password prompts and
+  pagers don't work.
+- What a script prints is saved in the notebook, secrets included.
+- With `--out` or `ganymede.sh`, more than 256 MB on standard output or
+  standard error fails the cell or call once the script ends. Send that
+  much to a file instead.
+- The browser target, which the iPad and iPhone apps use, and workerd
+  can't start processes. A shell cell fails there at once and says so.
+- `bash` must be on `PATH`. The bash 3.2 that macOS ships works.
+
 ## Interrupt
 
 **Kernel › Interrupt** (the ■ button) stops the running cell and keeps
