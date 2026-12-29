@@ -338,10 +338,9 @@ test("on workerd a %%sql cell fails with the reason ganymede.sql gives", { skip:
   const k = kernel(t, "workerd");
   const failed = await k.run("%%sql\nselect 1; select 2");
   assert.equal(failed.ename, "SqlCellError", failed.evalue);
-  // Not the engine's "workerd has no DuckDB": nodejs_compat makes it look like Node to ganymede.sql.
   const tag = await k.run("await ganymede.sql`select 1`");
   assert.equal(failed.evalue, tag.evalue);
-  assert.match(failed.evalue ?? "", /duckdb/i);
+  assert.match(failed.evalue ?? "", /workerd has no DuckDB/);
 });
 
 test("editor features treat a %%sql cell as they do a %%bash one", { timeout: 60_000 }, async (t) => {

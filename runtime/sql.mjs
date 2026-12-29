@@ -394,6 +394,8 @@ function inWorker() {
 }
 
 function hasNativeRuntime() {
+  // Its nodejs_compat gives workerd a process.versions.node too.
+  if (globalThis.navigator?.userAgent === "Cloudflare-Workers") return false;
   return typeof globalThis.Deno?.version?.deno === "string" || typeof globalThis.Bun?.version === "string" ||
     typeof globalThis.process?.versions?.node === "string" && !inWorker();
 }
