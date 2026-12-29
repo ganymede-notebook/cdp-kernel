@@ -697,6 +697,9 @@ or `await ganymede.sql.close()`. Interrupting the kernel stops a running
 query. `await ganymede.sql.connection()` returns DuckDB's own connection
 for anything the tag doesn't cover. workerd has no DuckDB.
 
+A query can also be a cell of its own, starting `%%sql`: see
+[SQL cells](notebooks.md#sql-cells).
+
 ### Charts
 
 For a wide range of charts, each with its code and output, see the [chart gallery](charts.md).
@@ -1229,7 +1232,7 @@ Everything on this page works on every runtime, except:
 | `prompt`, `confirm` | yes | yes | return `null` / `false` |
 | `Deno.jupyter` | Deno, or Node with `--deno-compat` | no | no |
 | Native-add-on packages (Polars, canvas) | yes | yes | no |
-| `ganymede.sql` | yes | yes | no |
+| `ganymede.sql`, [`%%sql` cells](notebooks.md#sql-cells) | yes | yes | no |
 | `ganymede.chart` | yes | yes | Plotly figures only |
 | [`%%bash` cells](notebooks.md#shell-cells), `ganymede.sh` (with `--shell-cells`) | yes | yes | no |
 

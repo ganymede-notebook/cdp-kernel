@@ -221,6 +221,18 @@ def checks(runtime, workdir, offline):
         _, out = s.run("sh.stdout")
         assert "/ yes" in result_of(out)["text/plain"], out
 
+    def sql_cell(s):
+        # %%sql cells (#646): on by default, on ganymede.sql's database.
+        reply, out = s.run("const above = 1")
+        reply, out = s.run("%%sql\ncreate or replace table e2e as select range as n from range(4);\nselect n from e2e where n > ${above}")
+        if runtime.split("-")[0] == "workerd":
+            assert reply["status"] == "error" and reply["ename"] == "SqlCellError", reply
+            return
+        assert reply["status"] == "ok" and "Table (2 rows, 1 column)" in result_of(out)["text/plain"], (reply, out)
+        s.run("%%sql --out found\nselect count(*) as c from e2e")
+        _, out = s.run("found.rows[0].c")
+        assert strip_ansi(result_of(out)["text/plain"]) == "4", out
+
     def execute_result(s):
         reply, out = s.run("1 + 1")
         assert strip_ansi(result_of(out)["text/plain"]) == "2", out
@@ -1259,7 +1271,7 @@ def checks(runtime, workdir, offline):
                 interrupt_await_keeps_state, interrupt_busy_restarts]
 
     tests = [
-        kernel_info, stdout_stream, shell_cell, execute_result, params_and_result, version_and_runtime, typescript, redeclare_const,
+        kernel_info, stdout_stream, shell_cell, sql_cell, execute_result, params_and_result, version_and_runtime, typescript, redeclare_const,
         top_level_await, object_literal, thrown_error, structured_traceback, syntax_error,
         display_ordering, display_symbol, markdown_template, tex_template, plotly_chart, update_display,
         png_bytes, node_builtin_import, relative_ts_import, import_meta,

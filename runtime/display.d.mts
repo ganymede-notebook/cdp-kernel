@@ -692,6 +692,8 @@ export interface Jupyter {
     buffers: Uint8Array[],
     ownSignal?: boolean,
   ): Promise<boolean>;
+  /** A %%sql cell's statements, on ganymede.sql's database (#646). */
+  sqlCell(statements: { strings: string[]; values: unknown[] }[]): Promise<unknown>;
   /** A new ganymede.signal: a cell is starting (#421). */
   startCell(): void;
   /**

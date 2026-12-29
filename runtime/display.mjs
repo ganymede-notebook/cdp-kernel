@@ -23,7 +23,7 @@ import { unavailableDevice } from "./device.mjs";
 import { createHost, HostError } from "./host.mjs";
 import { createWidgetFactory } from "./widget.mjs";
 import { createControls } from "./controls.mjs";
-import { createSql } from "./sql.mjs";
+import { createSql, RUN_CELL } from "./sql.mjs";
 import { createChart } from "./chart.mjs";
 import { SHELL_UNAVAILABLE, ShellCellError } from "./shell-error.mjs";
 import { isTableLike, pageTable, tableBundle, tableSource } from "./table.mjs";
@@ -587,6 +587,8 @@ export function createJupyter(host) {
   }
 
   return {
+    /** A %%sql cell's statements, on ganymede.sql's database (#646). */
+    sqlCell: (statements) => sql[RUN_CELL](statements),
     namespace: {
       get signal() {
         return current.signal;

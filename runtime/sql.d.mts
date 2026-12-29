@@ -136,8 +136,12 @@ export function decimalValue(words: ArrayLike<number> | number | bigint, scale: 
 export function toParam(value: unknown): unknown;
 /** A parameter as a SQL literal. */
 export function sqlLiteral(value: unknown): string;
-/** The query with each `?` placeholder (outside strings, quoted names and comments) replaced by its parameter as a literal. */
+/** The query with each `?` placeholder (outside strings, quoted names, dollar quotes and comments) replaced by its parameter as a literal. */
 export function inlineParams(text: string, params: unknown[]): string;
+/** What a %%sql cell fails with. */
+export class SqlCellError extends Error {}
+/** The %%sql cell's way into createSql's result (display.mjs). */
+export const RUN_CELL: unique symbol;
 /** A DuckDB TIME as `HH:MM:SS[.fraction]`, from its count in the declared type's unit (microseconds by default). */
 export function timeText(value: number | bigint, declared?: string): string;
 /** Column names made unique: a repeated `id` becomes `id_1`, `id_2`, and so on. */
@@ -159,4 +163,4 @@ export function createSql(options: {
   mapped?: (specifier: string) => string | null | undefined;
   signal?: () => AbortSignal | undefined;
   openEngine?: () => Promise<SqlEngine>;
-}): Sql;
+}): Sql & { [RUN_CELL](statements: { strings: string[]; values: unknown[] }[]): Promise<SqlResult | undefined> };
