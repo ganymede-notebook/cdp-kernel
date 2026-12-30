@@ -251,11 +251,11 @@ JavaScript is running, so the stack shows what that is:
   isn't terminated, however many interrupts come. The host abandons the
   cell's call and the load goes on. A cell's own code is still terminated.
   Microtasks with no frames may be the load's as well. Deno and Node from
-  24 (or with `--experimental-async-context-frame`) say whose a microtask
-  is, so one of no cell or comm handler isn't terminated while a library
-  loads. A cell's, or any where the runtime doesn't say, is terminated once
-  100 answers over at least 1 s have found microtasks, with the event loop
-  not turning. For 1 s after a load that ended during the
+  24 (or with `--experimental-async-context-frame`) say whether a microtask
+  is the load's own, and those are left alone. Any other, or any where the
+  runtime doesn't say, is terminated once 100 answers over at least 1 s have
+  found microtasks, with the event loop not turning. For 1 s after a load
+  that ended during the
   interrupt, code with no frame of a cell's isn't terminated either, so that
   the time the load blocked the runtime isn't held against it.
 
@@ -357,9 +357,10 @@ Some limits remain:
 - While `ganymede.chart` or `ganymede.sql` loads its library, no interrupt
   terminates code with no frame of a cell's on the stack. An endless loop
   there, in the library or in a module's callback, needs a restart of the
-  kernel, and so does an endless loop of microtasks outside any cell. On a
-  Node target below 24 launched without the flag, a load that stays in
-  microtasks for more than a second can be taken for a cell's and
+  kernel, and so does an endless loop of microtasks in the load itself. One
+  outside the load that does nothing but await, as `for (;;) await null`,
+  doesn't. On a Node target below 24 launched without the flag, a load that
+  stays in microtasks for more than a second can be taken for a cell's and
   terminated; restart the kernel then too. Ending a cell's loop that runs in
   the same batch of microtasks as a step of the load can also end the load
   for good.

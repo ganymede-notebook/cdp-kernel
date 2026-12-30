@@ -343,6 +343,22 @@ for (const runtime of ["node", "deno"] as const) {
     });
   }
 
+  // Loops of microtasks with no cell's frame, as the load's own have none: only
+  // the load's are left alone.
+  const AWAITS = {
+    "a module's loop of awaits": "await spin();",
+    "a module's loop that interact runs": "await ganymede.controls.interact(() => spin(), {});",
+  };
+  for (const [name, run] of Object.entries(AWAITS)) {
+    test(`${runtime}: ${name} is terminated while a library loads`, { skip }, async (t) => {
+      const k = await launch(t, runtime);
+      const spinner = library('export const spin = async () => { console.log("in"); for (;;) await null; };');
+      await stop(k, `const { spin } = await (${spinner})(); __cdpk.load(${waitingLibrary()}); ${run}`, name);
+      assert.equal(await bounded(k.value("1 + 1"), "the next cell"), 2);
+      assert.equal(k.exits.length, 0);
+    });
+  }
+
   for (const apart of [0, 1_100]) {
     test(`${runtime}: two interrupts ${apart} ms apart leave a library that installs`, { skip }, async (t) => {
       const k = await launch(t, runtime);
@@ -500,3 +516,15 @@ for (const runtime of ["node", "deno"] as const) {
     assert.equal(await bounded(k.value("1 + 1"), "the next cell"), 2);
   });
 }
+
+// Node below 24 says whose a microtask is only with the flag, which the kernel
+// leaves out when the executable is given. Nothing is then taken for the load's.
+const says = Number(process.versions.node.split(".")[0]) >= 24 && "Node 24 and later say whose a microtask is";
+test("node without async context frames: a loop of microtasks is terminated while a library loads", { skip: says }, async (t) => {
+  const k = await launch(t, "node", { executable: process.execPath });
+  const spinner = library('export const spin = async () => { console.log("in"); for (;;) await null; };');
+  // Not awaited: the cell waits for something else.
+  await stop(k, `const { spin } = await (${spinner})(); __cdpk.load(${waitingLibrary()}); spin(); await new Promise((r) => (globalThis.keep = r));`, "the cell");
+  assert.equal(await bounded(k.value("1 + 1"), "the next cell"), 2);
+  assert.equal(k.exits.length, 0);
+});

@@ -329,6 +329,8 @@ const ownsWork = isDeno ||
     (Number(process.versions.node.split(".")[0]) >= 24 ||
       process.execArgv.includes("--experimental-async-context-frame")));
 const owners = ownsWork ? new AsyncLocalStorage() : null;
+/** True in a load of the kernel's own, and in what it starts; see load(). */
+const loadMark = ownsWork ? new AsyncLocalStorage() : null;
 /** The number of the running work, or undefined. */
 const ownerNow = () => owners?.getStore();
 const runAs = (owner, fn) => (owners ? owners.run(owner, fn) : fn());
@@ -427,7 +429,9 @@ function load(start) {
   };
   // In a task of its own, so that no cell is below it on the stack. A microtask
   // would be dropped if the cell's code is terminated before it runs.
-  const loaded = runAs(undefined, () => yieldTask().then(start));
+  const run = () => yieldTask().then(start);
+  // Marked, so that interrupting() can tell its microtasks from others.
+  const loaded = runAs(undefined, () => (loadMark ? loadMark.run(true, run) : run()));
   loaded.then(done, done);
   return loaded;
 }
@@ -490,10 +494,10 @@ function running(loads) {
 let turn = { since: 0, at: 0, turned: true, answers: 0 };
 /**
  * While a library loads: how many answers have to find microtasks, with the
- * loop not turning, before a cell's are terminated, or any where the runtime
- * doesn't say whose they are. Time alone won't do, as a load can block the
- * thread for seconds, which is one answer. The answers have to span `patience`
- * too: 100 of them take well under a second.
+ * loop not turning, before they are terminated, unless the runtime says they
+ * are the load's own. Time alone won't do, as a load can block the thread for
+ * seconds, which is one answer. The answers have to span `patience` too: 100 of
+ * them take well under a second.
  */
 const LOAD_ANSWERS = 100;
 
@@ -522,9 +526,11 @@ function inMicrotasks(since) {
  * taken to be the load, and "nothing runs" is answered "loading", which the
  * host never terminates. Microtasks then may be the load's too: the answer is
  * "wait", to be asked again, until LOAD_ANSWERS of them over `patience` ms.
- * Where the runtime says whose a microtask is, it stays "wait" for one of no
- * cell or comm handler: the loop may not turn in a load for seconds, as when
- * Deno runs file operations that are already done one after another (#671).
+ * Where the runtime says whose a microtask is, it stays "wait" for one of the
+ * load's own: the loop may not turn in a load for seconds, as when Deno runs
+ * file operations that are already done one after another (#671). Any other is
+ * terminated all the same, a module's loop that ganymede.controls.interact
+ * runs as no cell's work included.
  * For `patience` ms after a load that ended during this interrupt, "wait" is
  * answered in place of "loading": the load is over, but what runs then mustn't
  * be terminated yet, nor counted as nothing running.
@@ -549,8 +555,8 @@ function interrupting(n, work, since, patience, unsettled) {
     if (!inMicrotasks(since)) return loading > 0 ? "loading" : what;
     if (loading > 0) {
       const few = ++turn.answers < LOAD_ANSWERS || now() - turn.at < patience;
-      // A load runs as no work's; see load().
-      if (few || (owners && ownerNow() === undefined)) return "wait";
+      // The load's own are marked; see load().
+      if (few || loadMark?.getStore()) return "wait";
     }
   } else if (what === "runtime" && now() - since < patience) {
     return what;
