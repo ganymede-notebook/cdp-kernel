@@ -240,6 +240,7 @@ function unlessAborted(promise, signal) {
 /**
  * @param {{
  *   importModule: (specifier: string) => Promise<any>,
+ *   load?: <T>(start: () => Promise<T>) => Promise<T>,
  *   mapped?: (specifier: string) => string | null | undefined,
  *   signal?: () => AbortSignal | undefined,
  *   openEngine?: () => Promise<Engine>,
@@ -252,9 +253,9 @@ function unlessAborted(promise, signal) {
  *   connection: unknown,
  * }} Engine
  */
-export function createSql({ importModule, mapped, signal, openEngine }) {
+export function createSql({ importModule, load = (start) => start(), mapped, signal, openEngine }) {
   let engine = null;
-  const open = () => (engine ??= (openEngine ?? (() => defaultEngine(importModule, mapped)))().catch((err) => {
+  const open = () => (engine ??= load(openEngine ?? (() => defaultEngine(importModule, mapped))).catch((err) => {
     engine = null;
     throw err;
   }));

@@ -24,6 +24,8 @@ export function composeSVG(
 export function summarizePlot(element: unknown, options: Record<string, unknown>, Plot?: unknown): string;
 export function createChart(options: {
   importModule: (specifier: string) => Promise<any>;
+  /** Runs a library's load apart from the cell that needs it (bootstrap.mjs). */
+  load?: <T>(start: () => Promise<T>) => Promise<T>;
   summarizeSpec?: (spec: Record<string, unknown>) => string | undefined;
   warn?: (message: string) => void;
 }): (chart: unknown, options?: unknown) => import("./display.d.mts").Displayable;

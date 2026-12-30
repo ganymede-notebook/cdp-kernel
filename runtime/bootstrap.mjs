@@ -358,15 +358,57 @@ function isRuntimeFrame(file) {
   return /^(?:node|ext):/.test(file) || file.startsWith(kernelDir) || file.startsWith(kernelPath);
 }
 
+/** Whether a stack frame is a cell's own code: it names no file. eval's name none either, so they don't count. */
+const isCellFrame = (frame) => !frame.isEval() && !frame.getFileName();
+
+/** How many loads of the kernel's own libraries, such as Vega, are under way (#661). */
+let loading = 0;
+/**
+ * Runs `start`, which loads a library, apart from the cell that needs it
+ * first: later cells share the library, so an interrupt leaves the load alone.
+ * A module whose evaluation is terminated never finishes, and every later
+ * import of it waits forever.
+ *
+ * @template T
+ * @param {() => Promise<T>} start
+ * @returns {Promise<T>}
+ */
+function load(start) {
+  loading++;
+  const done = () => void loading--;
+  // In a task of its own, so that no cell is below it on the stack.
+  const loaded = runAs(undefined, () => yieldTask().then(start));
+  loaded.then(done, done);
+  return loaded;
+}
+
+/** The first interrupt to find a library loading since the event loop last turned. */
+let stuck = { since: 0, at: 0, turned: true };
+
+/**
+ * Whether an earlier interrupt, `patience` ms or more ago, found a library
+ * loading, and the event loop hasn't turned since: a library's endless loop,
+ * say, which only a termination ends.
+ */
+function loadIsStuck(since, patience) {
+  if (stuck.turned) {
+    const probe = (stuck = { since, at: now(), turned: false });
+    nativeSetImmediate(() => (probe.turned = true));
+  }
+  return stuck.since !== since && now() - stuck.at >= patience;
+}
+
 /**
  * What runs right now. The inspector evaluates this in the middle of it, so
  * the stack below this call is that code's. "idle", "runtime" when the
- * innermost code is the runtime's own, or "cell".
+ * innermost code is the runtime's own, "cell", or "loading" when a library
+ * loads and no cell's code is on the stack.
  */
 function running() {
   const { prepareStackTrace, stackTraceLimit } = NativeError;
   try {
-    NativeError.stackTraceLimit = 30;
+    // While a library loads, all of it: a cell's frame may be far down.
+    NativeError.stackTraceLimit = loading > 0 ? Infinity : 30;
     NativeError.prepareStackTrace = (_, frames) => frames;
     const frames = new NativeError().stack;
     if (!isArray(frames)) return "runtime";
@@ -374,6 +416,7 @@ function running() {
     // functions, such as Array.prototype.map, have no line.
     const below = frames.slice(3).filter((frame) => frame.getLineNumber() !== null);
     if (below.length === 0) return "idle";
+    if (loading > 0 && !below.some(isCellFrame)) return "loading";
     return isRuntimeFrame(below[0].getFileName() ?? "") ? "runtime" : "cell";
   } finally {
     NativeError.prepareStackTrace = prepareStackTrace;
@@ -405,6 +448,10 @@ function inMicrotasks(since) {
  * two microtasks of a loop of them there are no frames either, but then the
  * event loop doesn't turn.
  *
+ * While a library of the kernel's own loads, what isn't a cell's code is
+ * taken to be the load, and "nothing runs" is answered "loading", which the
+ * host never terminates.
+ *
  * In the middle of send() the answer is "sending", and send() writes the held
  * marker at its end.
  */
@@ -417,8 +464,15 @@ function interrupting(n, work, since, patience, unsettled) {
     return "sending";
   }
   const what = running();
-  if (what === "idle" && !inMicrotasks(since)) return what;
-  if (what === "runtime" && now() - since < patience) return what;
+  if (what === "loading") {
+    if (!loadIsStuck(since, patience)) return what;
+  } else if (what === "idle") {
+    if (!inMicrotasks(since)) return loading > 0 ? "loading" : what;
+    // The microtasks may be the load's.
+    if (loading > 0 && now() - since < patience) return "runtime";
+  } else if (what === "runtime" && now() - since < patience) {
+    return what;
+  }
   holdFor(n);
   return "held";
 }
@@ -511,6 +565,8 @@ globalThis.__cdpk = {
   },
   barrier,
   hold,
+  // What ganymede.chart and ganymede.sql load on first use (#661).
+  load,
   // inspect_request (#10). CDP targets find the value with
   // throwOnSideEffect and describe it here; Bun resolves the path here
   // too, by descriptor, so nothing runs.

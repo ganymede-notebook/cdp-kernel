@@ -463,27 +463,29 @@ async function loadVega(importModule, specifiers) {
 /**
  * @param {{
  *   importModule: (specifier: string) => Promise<any>,
+ *   load?: <T>(start: () => Promise<T>) => Promise<T>,
  *   summarizeSpec?: (spec: object) => string | undefined,
  *   warn?: (message: string) => void,
  * }} options
  */
-export function createChart({ importModule, summarizeSpec, warn = (m) => console.warn(m) }) {
+export function createChart({ importModule, load = (start) => start(), summarizeSpec, warn = (m) => console.warn(m) }) {
   let dom;
   async function document() {
     if (globalThis.document && typeof globalThis.document.createElementNS === "function") return globalThis.document;
     // A failed load isn't kept, so the next chart tries again.
-    dom ??= importModule(LINKEDOM)
-      .then(({ parseHTML }) => parseHTML("<!doctype html><html><body></body></html>").document)
-      .catch((err) => {
-        dom = undefined;
-        throw err;
-      });
+    dom ??= load(async () => {
+      const { parseHTML } = await importModule(LINKEDOM);
+      return parseHTML("<!doctype html><html><body></body></html>").document;
+    }).catch((err) => {
+      dom = undefined;
+      throw err;
+    });
     return dom;
   }
 
   async function renderVega(spec, options) {
     const keepSpec = isObject(options) && options.spec === true;
-    const [vega, vl] = await loadVega(importModule, isVegaSpec(spec) ? [VEGA] : [VEGA, VEGA_LITE]);
+    const [vega, vl] = await load(() => loadVega(importModule, isVegaSpec(spec) ? [VEGA] : [VEGA, VEGA_LITE]));
     const config = mergeConfig(VEGA_CONFIG, spec.config);
     const vgSpec = vl ? vl.compile({ ...spec, config }).spec : { ...spec, config };
     const view = new vega.View(vega.parse(vgSpec), { renderer: "none" });

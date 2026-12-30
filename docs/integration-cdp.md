@@ -234,10 +234,25 @@ JavaScript is running, so the stack shows what that is:
   the host asks until 20 answers in a row say that nothing runs, and the
   target says so only while the event loop keeps turning. A cell or comm
   handler that hasn't begun is told not to.
+- **A library of the kernel's own, loading.** On first use,
+  `ganymede.chart` loads linkedom or Vega, and `ganymede.sql` loads
+  DuckDB. Later cells share them, and a module whose evaluation is
+  terminated never finishes, so they load in a task of their own, apart
+  from the cell that needs them first (`__cdpk.load`). While one loads,
+  code with no frame of a cell's on the stack is taken to be the load, and
+  isn't terminated. The host abandons the cell's call and the load goes
+  on. A cell's own code is still terminated. If the load never lets the
+  event loop turn, a second interrupt, a second or more after the first,
+  terminates it, which on Deno can end the runtime.
 
 The host stops asking after 2 s. Unless it has stopped before, after those
 20 answers or because all that was to be stopped has ended, it then
-terminates, whatever the answer.
+terminates, unless the last answer was that a library is loading: an
+install on first use can block the runtime for longer than that.
+
+The cell that was waiting for a library isn't terminated, so its code
+after the wait runs once the load ends. A `ganymede.sql` query doesn't
+run: it checks `ganymede.signal` first.
 
 A loop that yields, such as one that sleeps between steps, is mostly
 between two of them when asked, with nothing to terminate. So an
@@ -305,9 +320,10 @@ Some limits remain:
 - So can a loop that sleeps through a module's function, such as
   `await delay(5)` with `delay` imported from your own `./util.ts` or from
   npm: the module set the timer, not the cell.
-- An interrupt during an `import()` can end the module's own top-level code
-  where it stands. Every later import of that module then waits forever.
-  Restart the kernel.
+- An interrupt during a cell's own `import()` can end the module's
+  top-level code where it stands. Every later import of that module then
+  waits forever. Restart the kernel. The libraries the kernel loads itself
+  aren't affected.
 - A promise that waits on a timer of the interrupted cell never settles. A
   later cell that shares it, say one that a function from an earlier cell
   cached, waits too.

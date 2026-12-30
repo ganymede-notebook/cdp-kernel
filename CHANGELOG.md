@@ -7,6 +7,12 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- An interrupt on Node or Deno while `ganymede.chart` or `ganymede.sql`
+  loads its library for the first time no longer breaks it: later cells
+  with a chart or a query could hang until a restart, and Deno could exit.
+  The library now goes on loading, and the interrupted cell's code after
+  the wait runs once it has
+  ([#661](https://github.com/ganymede-notebook/cdp-kernel/issues/661)).
 - An interrupt on Node or Deno now stops a cell or comm handler that loops
   on a timer, such as one that sleeps between steps: the timers an
   interrupted cell had set don't call back, so its `setInterval` stops too.

@@ -985,7 +985,10 @@ export class Target implements KernelTarget {
    * STOP_MS by the target's clock and twice that by this one. When nothing
    * runs, there is nothing to terminate, and a cell that hasn't begun is told
    * not to. A cell of awaits also has no frames between two of them, so
-   * "nothing runs" takes IDLE_ANSWERS such answers in a row.
+   * "nothing runs" takes IDLE_ANSWERS such answers in a row. "loading" says
+   * that only a library of the kernel's own may be running: nothing to
+   * terminate however long the answer took, as when an install blocks the
+   * thread (#661).
    *
    * Resolves to the last shell call sent when the termination was, or to
    * undefined without one.
@@ -1038,9 +1041,9 @@ export class Target implements KernelTarget {
         await Promise.all(sent);
         return cut;
       }
-      idle = answer === "idle" ? idle + 1 : 0;
+      idle = answer === "idle" || answer === "loading" ? idle + 1 : 0;
       if (idle >= IDLE_ANSWERS) return;
-      if (Date.now() - since >= 2 * STOP_MS) {
+      if (answer !== "loading" && Date.now() - since >= 2 * STOP_MS) {
         await terminate();
         return cut;
       }

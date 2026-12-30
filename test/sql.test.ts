@@ -202,3 +202,27 @@ test("the browser kernel's SQL_MODULES name what jupyter.sql loads", async () =>
     mvpWorker: DUCKDB_FILES.mvp.mainWorker,
   });
 });
+
+test("the engine loads through the load option (#661)", async () => {
+  let inside = false;
+  const seen: boolean[] = [];
+  const load = <T>(start: () => Promise<T>) => {
+    inside = true;
+    try {
+      return start();
+    } finally {
+      inside = false;
+    }
+  };
+  const { openEngine } = fake();
+  const sql = createSql({
+    load,
+    importModule: () => Promise.reject(new Error("unused")),
+    openEngine: () => (seen.push(inside), openEngine()),
+  });
+  await sql`select 1`;
+  // Without openEngine: DuckDB's own import.
+  const native = createSql({ load, importModule: () => (seen.push(inside), Promise.reject(new Error("offline"))) });
+  await assert.rejects(native`select 1`, /offline/);
+  assert.deepEqual(seen, [true, true]);
+});
