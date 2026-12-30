@@ -27,17 +27,21 @@ const LIBRARY = module(
     // Nor does a frame of new Function.
     'export const generated = (fn, ms) => void new Function("f", "ms", "setTimeout(f, ms)")(fn, ms);\n',
 );
-/** A new module each time, whose top level sleeps for longer than an interrupt asks. */
+/** A new module each time, whose top level sleeps, over and over, until `globalThis.finish` is its number. */
 let modules = 0;
-const slow = () =>
-  module(
-    `slow-${++modules}.mjs`,
-    "for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 20));\nexport const x = 1;\n",
+const slow = () => {
+  const number = ++modules;
+  const url = module(
+    `slow-${number}.mjs`,
+    `while (globalThis.finish !== ${number}) await new Promise((r) => setTimeout(r, 20));\nexport const x = 1;\n`,
   );
-// As a connection that the first caller opens and later cells share.
+  return { url, finish: `globalThis.finish = ${number};` };
+};
+// As a connection that the first caller opens and later cells share. It takes
+// longer than an interrupt does on a busy machine.
 const SHARED = module(
   "shared.mjs",
-  "let p; export const get = () => (p ??= new Promise((r) => setTimeout(r, 100, 1)));\n",
+  "let p; export const get = () => (p ??= new Promise((r) => setTimeout(r, 3_000, 1)));\n",
 );
 
 const TURN = "await new Promise((r) => setTimeout(r, 0));";
@@ -230,9 +234,9 @@ for (const runtime of ["node", "deno"] as const) {
     // one sleep to the next, and then no import of it ever settles. It is rare
     // (about 1 in 30), so another module does.
     for (let attempt = 1;; attempt++) {
-      const url = slow();
+      const { url, finish } = slow();
       await stop(k, `console.log("in"); await import(${url});`, "the import");
-      const x = await k.value(`await Promise.race([
+      const x = await k.value(`${finish} await Promise.race([
         import(${url}).then((m) => m.x),
         new Promise((r) => setTimeout(r, 3_000, "stuck")),
       ])`);
