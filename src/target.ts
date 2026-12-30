@@ -999,7 +999,11 @@ export class Target implements KernelTarget {
    * "nothing runs" takes IDLE_ANSWERS such answers in a row. "loading" says
    * that only a library of the kernel's own may be running, and "wait" that
    * what runs may yet be its, or be charged for the time it took: neither is
-   * terminated at the deadline (#661).
+   * terminated at the deadline (#661). "left" says that a finished cell's
+   * timer callback is running, and counts as "nothing runs". "other" says that
+   * it is still running, or the runtime between such callbacks: it neither
+   * counts towards "nothing runs" nor resets the count. Nothing is terminated
+   * at the deadline on either, nor on "idle" there after one (#667).
    *
    * Resolves to the last shell call sent when the termination was, or to
    * undefined without one.
@@ -1010,6 +1014,7 @@ export class Target implements KernelTarget {
     // kernel's, or a callback left behind.
     const over = () => had && this.#unsettled.size === 0;
     let idle = 0;
+    let others = false;
     let cut: number | undefined;
     const terminate = () => {
       cut = this.#shell.lastSent;
@@ -1052,11 +1057,12 @@ export class Target implements KernelTarget {
         await Promise.all(sent);
         return cut;
       }
-      idle = answer === "idle" || answer === "loading" ? idle + 1 : 0;
+      others ||= answer === "left" || answer === "other";
+      if (answer !== "other") idle = answer === "idle" || answer === "left" || answer === "loading" ? idle + 1 : 0;
       if (idle >= IDLE_ANSWERS) return;
       if (Date.now() - since >= 2 * STOP_MS) {
         // A load is left to go on, and the interrupt ends without it.
-        if (answer === "loading" || answer === "wait") return;
+        if (answer === "loading" || answer === "wait" || answer === "left" || answer === "other" || (answer === "idle" && others)) return;
         await terminate();
         return cut;
       }

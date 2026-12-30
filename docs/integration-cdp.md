@@ -237,6 +237,16 @@ JavaScript is running, so the stack shows what that is:
 - **A message half sent**, between its record on stdout and its marker on
   stderr. The target sends the held marker once both are written. If the
   2 s limit cuts it there, the message is delivered at the next flush.
+- **A finished cell's timer callback.** Terminating it would end its
+  `setTimeout` chain or its interval for good, so one that has run for less
+  than 1 s is left alone, and counts as "nothing runs", below, the first
+  time it is found. Only timers set with the global `setTimeout`,
+  `setInterval` and `setImmediate` are recognised
+  ([#667](https://github.com/ganymede-notebook/cdp-kernel/issues/667)).
+  After one, the runtime's own code between callbacks is left alone too:
+  ended there, Deno exits. This needs to know whose code runs, which the
+  target does on Deno, on Node 24 and later, and on an older Node launched
+  with the flag [above](#launch).
 - **Nothing.** There is nothing to terminate, and terminating would end
   whatever runs next. Between two `await`s there are no frames either, so
   the host asks until 20 answers in a row say that nothing runs, and the
@@ -264,7 +274,8 @@ The host stops asking after 2 s, or once the runtime answers again if it
 was blocked then. Unless it has stopped before, after those 20 answers or
 because all that was to be stopped has ended, it then terminates, unless
 the last answer was that a library is loading, that its microtasks may be
-running, or that it has just ended.
+running, that it has just ended, or that a finished cell's callback is
+running (or nothing, after such an answer).
 
 The cell that was waiting for a library isn't terminated. Its wait, for a
 chart to render or for `ganymede.sql.connection()` or `close()`, never
@@ -322,6 +333,12 @@ usual.
 
 Some limits remain:
 
+- Only the callbacks of timers set with the global `setTimeout`,
+  `setInterval` and `setImmediate` are left alone. A finished cell's other
+  code, such as a promise loop, an event listener or a timer from
+  `node:timers`, is terminated like the interrupted cell's. A `setTimeout`
+  chain that the interrupted cell starts from a listener on an earlier
+  cell's object counts as the earlier cell's.
 - **Node with async hooks on** (`createHook`, or `AsyncLocalStorage` on a
   Node below 24 launched without the flag [above](#launch)) aborts when a
   terminated callback leaves its async context on Node's stack. On Node 22

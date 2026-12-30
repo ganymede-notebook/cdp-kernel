@@ -355,6 +355,52 @@ let epoch = 0;
  * it may yet end by itself.
  */
 const kept = new Map();
+/** Numbers of all the work interrupts have stopped, readers of ganymede.signal too. */
+const abandonedWork = new Set();
+
+/**
+ * The timer callback of some work that is running, and since when (#667).
+ * A termination skips the `finally` that clears it: by then it is older than
+ * an interrupt's patience, or of work being stopped, so it spares nothing.
+ *
+ * @type {{ n: number, at: number, seen: number } | undefined}
+ */
+let timerCallback;
+/** Whether work `n` is none that an interrupt is stopping, or has stopped. */
+const isLeft = (n) => !stopping.has(n) && !abandonedWork.has(n);
+/** When a callback of such work last returned. */
+let leftEnded = 0;
+/** The last interrupt, by `since`, that found such a callback running. */
+let sparedFor = 0;
+
+/** Calls a timer's callback, noting that work `n` set it. */
+function callTimer(n, callback, self, given) {
+  if (n === undefined) return apply(callback, self, given);
+  timerCallback = { n, at: now(), seen: 0 };
+  try {
+    return apply(callback, self, given);
+  } finally {
+    if (isLeft(n)) leftEnded = now();
+    // Last: after a blocking call, the first call here may be where the host's
+    // question is answered.
+    timerCallback = undefined;
+  }
+}
+
+/**
+ * What to answer while a timer callback runs that some work left, and this
+ * interrupt doesn't stop: terminating it would end its chain or interval for
+ * good (#667). "left" the first time this run of it is found, as the
+ * interrupted work isn't what runs, and "other" after that. Undefined for any
+ * other code, and once the callback has run for `patience` ms: it is ended.
+ */
+function spared(since, patience) {
+  const found = timerCallback;
+  if (!found || !isLeft(found.n) || now() - found.at >= patience) return undefined;
+  const again = found.seen === since;
+  found.seen = sparedFor = since;
+  return again ? "other" : "left";
+}
 
 // A realm no cell can reach: V8 captures and formats a stack there with that
 // realm's Error, whatever a cell did to its own, such as freezing it or
@@ -464,17 +510,22 @@ function unlessStopped(promise) {
   });
 }
 
+/** Whether running() last found code of the runtime's with no other below it. */
+let bare = false;
+
 /**
  * What runs right now. The inspector evaluates this in the middle of it, so
  * the stack below this call is that code's. "idle", "runtime" when the
  * innermost code is the runtime's own, "cell", or "loading" when `loads` and
- * no cell's code is on the stack.
+ * no cell's code is on the stack. Sets `bare` when all the code is the
+ * runtime's own.
  */
 function running(loads) {
+  bare = false;
   const { prepareStackTrace, stackTraceLimit } = NativeError;
   try {
-    // While a library loads, all of it: a cell's frame may be far down.
-    NativeError.stackTraceLimit = loads ? Infinity : 30;
+    // All of it: a cell's frame may be far down.
+    NativeError.stackTraceLimit = Infinity;
     NativeError.prepareStackTrace = (_, frames) => frames;
     const frames = new NativeError().stack;
     if (!isArray(frames)) return "runtime";
@@ -483,7 +534,10 @@ function running(loads) {
     const below = frames.slice(3).filter((frame) => frame.getLineNumber() !== null);
     if (below.length === 0) return "idle";
     if (loads && !below.some(isCellFrame)) return "loading";
-    return isRuntimeFrame(below[0].getFileName() ?? "") ? "runtime" : "cell";
+    const isRuntime = (frame) => isRuntimeFrame(frame.getFileName() ?? "");
+    if (!isRuntime(below[0])) return "cell";
+    bare = below.every(isRuntime);
+    return "runtime";
   } finally {
     NativeError.prepareStackTrace = prepareStackTrace;
     NativeError.stackTraceLimit = stackTraceLimit;
@@ -504,7 +558,10 @@ let turn = { since: 0, at: 0, turned: true, answers: 0, other: /** @type {number
  */
 const LOAD_ANSWERS = 100;
 
-/** Whether the event loop hasn't turned for some time after an "idle" answer. */
+/**
+ * Whether the event loop hasn't turned for some time after an "idle" answer.
+ * Time spent in callbacks that spared() leaves alone doesn't count.
+ */
 function inMicrotasks(since) {
   // A new one once the last has fired: the cell may turn the loop, then stay
   // in microtasks. And one for each interrupt, should a termination lose it.
@@ -513,7 +570,7 @@ function inMicrotasks(since) {
     nativeSetImmediate(() => (probe.turned = true));
     return false;
   }
-  return now() - turn.at >= 10;
+  return now() - Math.max(turn.at, leftEnded) >= 10;
 }
 
 /**
@@ -538,6 +595,12 @@ function inMicrotasks(since) {
  * answered in place of "loading": the load is over, but what runs then mustn't
  * be terminated yet, nor counted as nothing running.
  *
+ * A timer callback that other work left is answered as spared() says, not
+ * held. Once one has been, and after `patience` ms, the runtime's code with no
+ * other below it is "other" too: Deno exits when terminated between callbacks.
+ * Not in the interrupted work's own context, such as its stream's: a loop there
+ * must still be terminated.
+ *
  * In the middle of send() the answer is "sending", and send() writes the held
  * marker at its end.
  */
@@ -546,6 +609,9 @@ function interrupting(n, work, since, patience, unsettled) {
   stoppedWork = work;
   stopping = new Set(unsettled || []);
   if (sending) {
+    // Before the send is marked to be held, which would end the callback too.
+    const answer = spared(since, patience);
+    if (answer) return answer;
     heldAfterSend = n;
     return "sending";
   }
@@ -563,8 +629,13 @@ function interrupting(n, work, since, patience, unsettled) {
       turn.other ??= now();
       if (++turn.answers < LOAD_ANSWERS || now() - turn.other < patience) return "wait";
     }
-  } else if (what === "runtime" && now() - since < patience) {
-    return what;
+  } else {
+    const answer = spared(since, patience);
+    if (answer) return answer;
+    if (what === "runtime") {
+      if (now() - since < patience) return what;
+      if (bare && sparedFor === since && isLeft(ownerNow())) return "other";
+    }
   }
   holdFor(n);
   return "held";
@@ -685,6 +756,7 @@ globalThis.__cdpk = {
   // the timeouts and waits kept back.
   abortSignal(cellRunning, abandoned = []) {
     for (const n of abandoned) {
+      abandonedWork.add(n);
       if (!readers.has(n)) stopped.set(n, epoch);
       // It may never settle, so it would be kept for good (#670).
       apply(mapDelete, resultPromises, [n]);
@@ -778,11 +850,11 @@ if (ownsWork) {
         let busy = false;
         let id;
         const run = (self, given) => {
-          if (!isDeno) return apply(callback, self, given);
+          if (!isDeno) return callTimer(n, callback, self, given);
           microtask(() => {
             busy = true;
             try {
-              apply(callback, self, given);
+              callTimer(n, callback, self, given);
             } finally {
               busy = false;
             }

@@ -7,6 +7,13 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- On Node and Deno, an interrupt no longer ends a timer callback that an
+  earlier, finished cell left, which stopped that cell's `setTimeout` chain
+  or interval for good
+  ([#667](https://github.com/ganymede-notebook/cdp-kernel/issues/667)). One
+  that has run for a second is still ended. A Node below 24 launched
+  without `--experimental-async-context-frame`, as under a Deno host,
+  behaves as before.
 - On Node 22 and 23, a cell that waits on something that never comes, such
   as `await new Promise(() => {})`, no longer fails at a random moment with
   "Promise was collected", and a cell that throws no longer loses its error

@@ -1,12 +1,13 @@
 // A cell that loops on a timer stops on interrupt (#656): between two of its
 // tasks there is nothing to terminate, so its timers don't call back. What
 // isn't the interrupted cell's goes on.
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { CdpSession } from "../src/cdp.ts";
 import { Interrupted, launchCommand, type Target } from "../src/target.ts";
 import { bounded, hasDeno, interrupt, launch, sleep } from "./interrupt-harness.ts";
 
@@ -42,6 +43,12 @@ const slow = () => {
   );
   return { url, finish: `globalThis.finish = ${number};` };
 };
+// Asks as the host does, adding the answer to `answers`: the frame that calls
+// interrupting() is taken to be the host's.
+const ASK = module(
+  "ask.mjs",
+  "export default (since, answers, stopping) => void answers.push(__cdpk.interrupting(1e9, 0, since, 1_000, stopping));\n",
+);
 // As a connection that the first caller opens and later cells share. It takes
 // longer than an interrupt does on a busy machine.
 const SHARED = module(
@@ -79,29 +86,84 @@ async function stops(k: Kernel, code: string, what: string) {
 
 /** Waits for `expression` to be true in the runtime. */
 async function eventually(k: Kernel, expression: string, what: string) {
-  const end = Date.now() + 5_000;
+  const end = Date.now() + 30_000;
   while (await k.value(expression) !== true) {
     assert.ok(Date.now() < end, what);
     await sleep(10);
   }
 }
 
+/** Keeps the thread for 30 ms, running `step` over and over. */
+const busy = (step = "") => `for (const end = performance.now() + 30; performance.now() < end;) { ${step} }`;
+
+/**
+ * Has an earlier cell leave each of `bodies` as an interval and as a chain of
+ * timeouts, interrupts a setImmediate loop a few times, and checks that they
+ * all go on (#667).
+ */
+async function goOn(k: Kernel, bodies: string[]) {
+  await k.value(`globalThis.ticks = [];
+    for (const body of [${bodies.join(", ")}]) {
+      const i = ticks.push(0) - 1;
+      (function next() { ticks[i]++; body(); setTimeout(next, 5); })();
+      const j = ticks.push(0) - 1;
+      setInterval(() => { ticks[j]++; body(); }, 5);
+    }
+    0`);
+  for (let i = 1; i <= 2; i++) {
+    await stops(k, loop("await new Promise((r) => setImmediate(r));"), `interrupt ${i}`);
+    await k.value("globalThis.seen = [...ticks]; 0");
+    await eventually(k, "ticks.every((n, i) => n > seen[i] + 1)", `interrupt ${i} ended an earlier cell's callback`);
+  }
+  assert.equal(k.exits.length, 0);
+}
+
 const comm = (target: Target, type: "comm_open" | "comm_msg", content: Record<string, unknown>) =>
   target.dispatchComm(type, content, {}, []);
+
+/**
+ * Interrupts until `n` has stood still for a second, as a user would who finds
+ * a loop still running.
+ */
+async function stopsInTime(k: Kernel, what: string) {
+  for (let i = 1;; i++) {
+    const n = await k.value("n");
+    const end = Date.now() + 600;
+    while (await k.value("n") === n && Date.now() < end) await sleep(20);
+    if (await k.value("n") === n) return;
+    assert.ok(i < 100, `${what} ran on after ${i} interrupts`);
+    // Not in step with the loop: this would start just after its work.
+    await sleep(Math.random() * 130);
+    await bounded(k.target.interrupt(), what);
+  }
+}
 
 /** An interrupt of work 777, as far as timers are concerned. */
 const STOPPING = "__cdpk.interrupting(1e9, 0, Date.now(), 1e6, [777])";
 /** nap(), for work 778, which nothing stops. */
 const NAP = "__cdpk.begin(778); const nap = (ms) => new Promise((r) => setTimeout(r, ms));";
 
+// Where the host's own Node needs the flag, one launched without it can't say
+// whose code runs.
+test("node without the flag: a cell looping in blocking calls stops", {
+  skip: Number(process.versions.node.split(".")[0]) >= 24,
+}, async (t) => {
+  const k = await launch(t, "node", { executable: process.execPath });
+  const { reply } = await k.start(
+    `const { execSync } = await import("node:child_process");
+     console.log("in");
+     for (;;) execSync("sleep 0.1");`,
+    "in",
+  );
+  await interrupt(k.target, reply, "the loop");
+  assert.equal(await k.value("1 + 1"), 2);
+});
+
 for (const runtime of ["node", "deno"] as const) {
   const skip = runtime === "deno" && !hasDeno;
 
   test(`${runtime}: the issue's timer loops stop, ten times over, and what earlier cells left goes on`, { skip }, async (t) => {
     const k = await launch(t, runtime);
-    // Several of each: a termination can land in an earlier cell's own
-    // callback, as it can without any of this, which ends that chain or
-    // interval. It is rare, so most must go on.
     await k.value(`globalThis.ticks = [0, 0, 0, 0]; globalThis.again = [0, 0, 0, 0];
       ticks.forEach((_, i) => {
         setInterval(() => ticks[i]++, 5);
@@ -112,8 +174,280 @@ for (const runtime of ["node", "deno"] as const) {
       for (let i = 0; i < 10; i++) await stops(k, code, `${name}, try ${i + 1}`);
     }
     await k.value("globalThis.seen = [...ticks, ...again]; 0");
-    await eventually(k, "[...ticks, ...again].filter((n, i) => n > seen[i] + 3).length >= 6", "earlier cells' timers stopped");
+    const since = "JSON.stringify([...ticks, ...again].map((n, i) => n - seen[i]))";
+    const end = Date.now() + 30_000;
+    let made: number[];
+    do {
+      await sleep(20);
+      made = JSON.parse(String(await k.value(since))) as number[];
+    } while (made.some((n) => n <= 3) && Date.now() < end);
+    assert.ok(made.every((n) => n > 3), `earlier cells' timers stopped; ticks since: ${made.join(", ")}`);
     assert.equal(k.exits.length, 0);
+  });
+
+  test(`${runtime}: an earlier cell's slow callbacks, which may print, go on after interrupts`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    // console.log is the runtime's code, and a display is a message being sent.
+    await goOn(k, [
+      `() => { ${busy()} }`,
+      `() => { ${busy('console.log("tick");')} }`,
+      `() => { ${busy('jupyter.broadcast("display_data", { data: { "text/plain": "x".repeat(100_000) }, metadata: {} });')} }`,
+    ]);
+  });
+
+  /** What an earlier cell can leave running for good, in a callback that waits for the time `go`. */
+  const endless = {
+    "an endless loop": `for (;;);`,
+    "a loop of microtasks": `for (;;) await null;`,
+  };
+  for (const [name, code] of Object.entries(endless)) {
+    const leave = `globalThis.go = Infinity;
+      setTimeout(async function wait() {
+        if (Date.now() < go) return setTimeout(wait, 5);
+        console.log("spinning");
+        ${code}
+      }, 5);
+      0`;
+
+    test(`${runtime}: an interrupt ends ${name} that an earlier cell left, with no cell waiting`, { skip }, async (t) => {
+      const k = await launch(t, runtime);
+      await k.value(leave);
+      // Late enough that the cell that says so has replied.
+      await k.value("go = Date.now() + 500; 0");
+      await k.until(() => k.output.stdout.includes("spinning"), "the callback");
+      await bounded(k.target.interrupt(), "the interrupt");
+      assert.equal(await k.value("1 + 1"), 2);
+    });
+
+    test(`${runtime}: an interrupt ends ${name} that an earlier cell left, with a cell waiting`, { skip }, async (t) => {
+      const k = await launch(t, runtime);
+      await k.value(leave);
+      const { reply } = await k.start("go = 0; await new Promise((r) => (globalThis.keep = r));", "spinning");
+      await interrupt(k.target, reply, "the cell");
+      assert.equal(await k.value("1 + 1"), 2);
+    });
+  }
+
+  test(`${runtime}: a finished cell's timer that blocks in runtime calls for good is ended`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    await k.value(`const { execSync } = await import("node:child_process");
+      globalThis.go = Infinity;
+      setTimeout(function wait() {
+        if (Date.now() < go) return setTimeout(wait, 5);
+        console.log("spinning");
+        for (;;) execSync("sleep 2");
+      }, 5);
+      0`);
+    await k.value("go = Date.now() + 500; 0");
+    await k.until(() => k.output.stdout.includes("spinning"), "the callback");
+    await bounded(k.target.interrupt(), "the interrupt");
+    assert.equal(await k.value("1 + 1"), 2);
+  });
+
+  test(`${runtime}: a running timer callback is answered "left" once, then "other" until it is stuck`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    // Of work 777, which the questions don't say is interrupted.
+    const answers = await k.value(`__cdpk.begin(777);
+      const since = Date.now();
+      // The frame that calls interrupting() is taken to be the host's.
+      const ask = (s) => __cdpk.interrupting(1e9, 0, s, 1_000, []);
+      await new Promise((done) => setTimeout(() => {
+        const answers = [ask(since), ask(since), ask(since + 1)];
+        for (const end = Date.now() + 1_100; Date.now() < end;);
+        answers.push(ask(since));
+        done(JSON.stringify(answers));
+      }, 1))`);
+    assert.equal(answers, '["left","other","left","held"]');
+  });
+
+  test(`${runtime}: between callbacks, the runtime's code is "other" once one has been found`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    // Called by the runtime's own timer, so nothing but its code is below.
+    // Deno exits when terminated there.
+    const answers = await k.value(`const { setTimeout: later } = await import("node:timers");
+      const { default: ask } = await import(${ASK});
+      const since = Date.now() - 2_000;
+      const answers = [];
+      const asked = (at, stopping) => new Promise((done) => {
+        later(ask, 1, at, answers, stopping);
+        later(done, 2);
+      });
+      __cdpk.begin(777);
+      await asked(Date.now());
+      await asked(since);
+      await new Promise((done) => setTimeout(() => (ask(since + 1, answers), done()), 1));
+      await asked(since + 1);
+      // In the context of work the interrupt stops, as its stream's is.
+      await asked(since + 1, [777]);
+      JSON.stringify(answers)`);
+    assert.equal(answers, '["runtime","held","left","other","held"]');
+  });
+
+  test(`${runtime}: time in a finished cell's callback doesn't count as microtasks of the interrupted work`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    // The timer's callback is called from a reaction, so the event loop doesn't
+    // turn between the two questions.
+    const answers = await k.value(`__cdpk.begin(777);
+      const { default: ask } = await import(${ASK});
+      const timer = setTimeout(() => { for (const end = Date.now() + 20; Date.now() < end;); }, 60_000);
+      const answers = [];
+      // With no frames below: a gap between two microtasks.
+      const gap = ask.bind(null, Date.now(), answers);
+      // V8 adds the awaiting cell's frame to a chain it can follow to it.
+      await new Promise((done) => {
+        Promise.resolve().then(gap).then(() => timer._onTimeout()).then(() => {}).then(gap).then(() => done());
+      });
+      clearTimeout(timer);
+      JSON.stringify(answers)`);
+    assert.equal(answers, '["idle","idle"]');
+  });
+
+  test(`${runtime}: a callback of stopped work counts as microtasks, and one of no work is held`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    const answers = await k.value(`const { default: ask } = await import(${ASK});
+      const answers = [];
+      __cdpk.abortSignal(false, [777]);
+      __cdpk.begin(777);
+      // Set after the interrupt that stopped its work, so it calls back.
+      const timer = setTimeout(() => { for (const end = Date.now() + 20; Date.now() < end;); }, 60_000);
+      const gap = ask.bind(null, Date.now(), answers, []);
+      await new Promise((done) => {
+        Promise.resolve().then(gap).then(() => timer._onTimeout()).then(() => {}).then(gap).then(() => done());
+      });
+      clearTimeout(timer);
+      // Of no work, as a timer a library sets while it loads.
+      __cdpk.begin();
+      await new Promise((done) => setTimeout(() => (ask(Date.now(), answers, []), done()), 1));
+      JSON.stringify(answers)`);
+    assert.equal(answers, '["idle","held","held"]');
+  });
+
+  test(`${runtime}: a cell's frame far below the runtime's is found`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    // Each emit() is a frame of the runtime's, and the cell's is below them.
+    const answers = await k.value(`const { EventEmitter } = await import("node:events");
+      const { default: ask } = await import(${ASK});
+      const answers = [];
+      const since = Date.now() - 2_000;
+      let call = () => {};
+      // A callback of other work has been found by this interrupt.
+      __cdpk.begin(777);
+      await new Promise((done) => setTimeout(() => (ask(since, answers, []), done()), 1));
+      call = ask.bind(null, since, answers, []);
+      for (let i = 0; i < 40; i++) {
+        const emitter = new EventEmitter().on("x", call);
+        // Bound, so no frame of the cell's is added.
+        call = emitter.emit.bind(emitter, "x");
+      }
+      call();
+      JSON.stringify(answers)`);
+    assert.equal(answers, '["left","held"]');
+  });
+
+  /**
+   * Interrupts a waiting cell, with `answers` in place of what the runtime
+   * would say; the last comes after the host's deadline. Returns how often it
+   * was asked.
+   */
+  const answered = async (t: TestContext, answers: string[]) => {
+    const k = await launch(t, runtime);
+    await k.value(`globalThis.asked = 0;
+      __cdpk.interrupting = () => {
+        const answers = ${JSON.stringify(answers)};
+        const answer = answers[asked++];
+        if (asked === answers.length) for (const end = Date.now() + 2_100; Date.now() < end;);
+        return answer ?? "other";
+      };
+      0`);
+    const { reply } = await k.start(`console.log("in"); await new Promise((r) => (globalThis.keep = r));`, "in");
+    await interrupt(k.target, reply, "the cell");
+    return await k.value("asked");
+  };
+  const terminations = (send: { mock: { calls: { arguments: unknown[] }[] } }) =>
+    send.mock.calls.filter((call) => call.arguments[0] === "Runtime.terminateExecution").length;
+
+  test(`${runtime}: nothing is terminated at the deadline while a finished cell's code runs`, { skip }, async (t) => {
+    const send = t.mock.method(CdpSession.prototype, "send");
+    // Also not on "nothing runs", which is then a gap between its callbacks.
+    await Promise.all([["left"], ["left", "idle"], ["other"], ["other", "idle"]].map((answers) => answered(t, answers)));
+    assert.equal(terminations(send), 0);
+  });
+
+  test(`${runtime}: a finished cell's code neither counts towards "nothing runs" nor resets the count`, { skip }, async (t) => {
+    // The 20th "idle" or "left" is the last answer asked for.
+    const answers = [...Array<string>(10).fill("idle"), ...Array<string>(9).fill("left"), "other", "left"];
+    assert.equal(await answered(t, [...answers, "other"]), answers.length);
+  });
+
+  test(`${runtime}: a loop that read ganymede.signal and ignores it stops, by repeated interrupts`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    await stop(k, `ganymede.signal; ${loop(`${busy()} await new Promise((r) => setTimeout(r, 100));`)}`, "the loop");
+    await stopsInTime(k, "the loop");
+    // In a timer callback, once an interrupt has stopped the cell.
+    await stop(
+      k,
+      `ganymede.signal; globalThis.n = 0;
+       setInterval(() => { n++; ${busy()} }, 100);
+       console.log("in");
+       await new Promise((r) => (globalThis.keep = r));`,
+      "the cell",
+    );
+    await stopsInTime(k, "the interval");
+  });
+
+  test(`${runtime}: a loop on node:timers/promises stops, by repeated interrupts`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    await stop(
+      k,
+      loop(`${busy()} await nap(100);`, `const { setTimeout: nap } = await import("node:timers/promises");`),
+      "the loop",
+    );
+    await stopsInTime(k, "the loop");
+  });
+
+  test(`${runtime}: a loop in a listener on an earlier cell's object stops`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    // On Node a server's listeners run as the work that made it.
+    await k.value(`const http = await import("node:http");
+      globalThis.server = http.createServer();
+      await new Promise((r) => server.listen(0, "127.0.0.1", r));
+      0`);
+    await stops(
+      k,
+      `globalThis.n = 0;
+       server.on("request", async () => {
+         for (;;) { ${busy()} ${TURN} if (++n === 3) console.log("in"); }
+       });
+       await fetch("http://127.0.0.1:" + server.address().port + "/");`,
+      "the listener",
+    );
+  });
+
+  test(`${runtime}: an interact function that blocks in runtime calls and yields stops`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    await stops(
+      k,
+      `const { execSync } = await import("node:child_process");
+       globalThis.n = 0;
+       await ganymede.controls.interact(async () => {
+         for (;;) {
+           execSync("sleep 0.05");
+           await new Promise((r) => setImmediate(r));
+           if (++n === 3) console.log("in");
+         }
+       }, { x: ganymede.controls.slider() });`,
+      "interact",
+    );
+  });
+
+  test(`${runtime}: a cell looping in a function bound to an earlier cell's async context stops`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    await k.value(`const { AsyncResource } = await import("node:async_hooks");
+      globalThis.bound = AsyncResource.bind(() => { console.log("in"); for (;;); });
+      0`);
+    const { reply } = await k.start("bound()", "in");
+    await interrupt(k.target, reply, "the loop");
+    assert.equal(await k.value("1 + 1"), 2);
   });
 
   test(`${runtime}: loops that sleep, call an earlier cell's function or run side by side stop`, { skip }, async (t) => {
@@ -404,10 +738,14 @@ for (const runtime of ["node", "deno"] as const) {
        console.log("in"); await new Promise((r) => (globalThis.keep = r));`,
       "the cell",
     );
-    await sleep(150);
-    await k.target.debug.send("HeapProfiler.collectGarbage", {});
-    assert.equal(await k.value("interval.deref() === undefined"), true, "the interval is still set");
-    assert.equal(await k.value("timeout.deref() === undefined"), true, "the timeout is still held");
+    // Not after a fixed time: on a busy machine the timers fire late.
+    for (const end = Date.now() + 10_000;;) {
+      await sleep(150);
+      await k.target.debug.send("HeapProfiler.collectGarbage", {});
+      const held = await k.value("['interval', 'timeout'].filter((name) => globalThis[name].deref() !== undefined).join()");
+      if (held === "") break;
+      assert.ok(Date.now() < end, `still held: ${held}`);
+    }
   });
 
   test(`${runtime}: a comm handler that loops stops, and the next handler and cell run`, { skip }, async (t) => {
@@ -465,6 +803,29 @@ for (const runtime of ["node", "deno"] as const) {
     assert.deepEqual(JSON.parse(String(out)), ["promisified", "extra args", true, "late", "setTimeout", "clearTimeout"]);
   });
 }
+
+// Too few such callbacks fit in the host's 2 s for 20 "nothing runs" (#667).
+// Where its last answer lands is chance, so four kernels at once. After
+// spawnSync() a question is answered at a call of the wrapper's own, past the
+// callback.
+test("intervals of callbacks that block for a while go on", async (t) => {
+  const calls = ['execSync("sleep 0.3")', 'spawnSync("sleep", ["0.3"])'];
+  const runtimes = hasDeno ? ["node", "deno"] as const : ["node"] as const;
+  await Promise.all(runtimes.flatMap((runtime) => calls.map(async (call) => {
+    const k = await launch(t, runtime);
+    const name = call.slice(0, call.indexOf("("));
+    await k.value(`const { ${name} } = await import("node:child_process");
+      globalThis.t = 0;
+      setInterval(() => { ${call}; t++; }, 1);
+      0`);
+    const { reply } = await k.start(`console.log("in"); await new Promise((r) => (globalThis.keep = r));`, "in");
+    // Into a sleep: "in" arrives as one run ends, and a question asked then is
+    // answered before the next blocks, and again after: "other", at once.
+    await sleep(150);
+    await interrupt(k.target, reply, "the cell");
+    await eventually(k, `t > ${await k.value("t") as number}`, `${runtime}: the ${name}() interval was ended`);
+  })));
+});
 
 test("launchCommand gives only the host's own node below 24 the AsyncContextFrame flag", () => {
   const flag = "--experimental-async-context-frame";
