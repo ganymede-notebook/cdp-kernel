@@ -27,13 +27,18 @@ const LIBRARY = module(
     // Nor does a frame of new Function.
     'export const generated = (fn, ms) => void new Function("f", "ms", "setTimeout(f, ms)")(fn, ms);\n',
 );
-/** A new module each time, whose top level sleeps, over and over, until `globalThis.finish` is its number. */
+/**
+ * A new module each time, whose top level sleeps, over and over, until
+ * `globalThis.finish` is its number. It says "in" after its first sleep: a
+ * termination before the first await ends Deno itself.
+ */
 let modules = 0;
 const slow = () => {
   const number = ++modules;
   const url = module(
     `slow-${number}.mjs`,
-    `while (globalThis.finish !== ${number}) await new Promise((r) => setTimeout(r, 20));\nexport const x = 1;\n`,
+    `const nap = () => new Promise((r) => setTimeout(r, 20));\nawait nap();\nconsole.log("in");\n` +
+      `while (globalThis.finish !== ${number}) await nap();\nexport const x = 1;\n`,
   );
   return { url, finish: `globalThis.finish = ${number};` };
 };
@@ -132,7 +137,9 @@ for (const runtime of ["node", "deno"] as const) {
       `globalThis.n = 0;
        eval("(async () => { for (;;) { await new Promise((r) => setTimeout(r, 1)); ++n; } })()");
        console.log("in");
-       await new Promise(() => {});`,
+       // Held: a promise nothing holds is collected, which ends the cell, and
+       // the loop then goes on, rightly.
+       await new Promise((r) => (globalThis.keep = r));`,
       "a detached eval'd loop",
     );
     await stops(
@@ -235,7 +242,7 @@ for (const runtime of ["node", "deno"] as const) {
     // (about 1 in 30), so another module does.
     for (let attempt = 1;; attempt++) {
       const { url, finish } = slow();
-      await stop(k, `console.log("in"); await import(${url});`, "the import");
+      await stop(k, `await import(${url});`, "the import");
       const x = await k.value(`${finish} await Promise.race([
         import(${url}).then((m) => m.x),
         new Promise((r) => setTimeout(r, 3_000, "stuck")),
