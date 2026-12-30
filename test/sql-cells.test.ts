@@ -129,6 +129,16 @@ test("a %%sql cell's statements: values apart, empty ones and trailing comments 
   assert.equal(parseMagicCell("select 1\n%%sql"), null);
 });
 
+test("a quoted ${ that never closes is read at once (#660)", () => {
+  const open = "${".repeat(40_000);
+  const start = performance.now();
+  assert.equal(sql(`%%sql\nselect '${open}'`).error, undefined);
+  const ms = performance.now() - start;
+  assert.ok(ms < 500, `took ${ms.toFixed(0)} ms`);
+  // The first ${...} of the quoted text, up to its first "}".
+  assert.match(sql("%%sql\nselect '} ${a ${b} c}'").error ?? "", /^%%sql: \$\{a \$\{b\} is inside quotes/);
+});
+
 test("a %%sql cell that can't run says why", () => {
   for (const body of ["${f()}", "${a + 1}", "${a?.b}", "${a[i]}", "${}", "${a", "${1}", "${this.x}", "${await x}", "${__cdpk.x}", "${ {a:1} }"]) {
     assert.equal(sql(`%%sql\nselect ${body}`).error, VALUES, body);

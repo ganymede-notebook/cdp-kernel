@@ -17,6 +17,7 @@
 
 import type TS from "typescript";
 import type { DenoResolver } from "./deno-types.ts";
+import { runStart } from "./text.ts";
 
 export interface NotebookTypesOptions {
   notebookDir: string;
@@ -171,7 +172,7 @@ const RESERVED = new Set([
 
 /** The identifier the cursor (a UTF-16 index) is in or at the end of. */
 function wordAt(code: string, cursor: number): string {
-  return (/[\w$]*$/.exec(code.slice(0, cursor))?.[0] ?? "") + (/^[\w$]*/.exec(code.slice(cursor))?.[0] ?? "");
+  return code.slice(runStart(code, cursor, /[\w$]/), cursor) + (/^[\w$]*/.exec(code.slice(cursor))?.[0] ?? "");
 }
 
 /**
@@ -338,7 +339,7 @@ export class NotebookTypesCore {
   /** Completions at `cursor` (a UTF-16 index) in `code`, the cell being edited. */
   complete(code: string, cursor: number): CompletionResult {
     const offset = this.#setDocument(code);
-    const prefix = /[\w$]*$/.exec(code.slice(0, cursor))?.[0] ?? "";
+    const prefix = code.slice(runStart(code, cursor, /[\w$]/), cursor);
     const info = this.#service.getCompletionsAtPosition(this.#file, offset + cursor, {
       includeCompletionsForModuleExports: false,
       includeCompletionsWithInsertText: true,

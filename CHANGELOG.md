@@ -7,6 +7,11 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- A long unbroken run of word characters, such as a pasted hex string, no
+  longer holds up the kernel for seconds at Shift-Tab, Tab or the check for
+  whether a cell is complete. A cell with tens of thousands of blank lines,
+  or of `${` inside quotes in a `%%sql` cell, no longer takes seconds either
+  ([#660](https://github.com/ganymede-notebook/cdp-kernel/issues/660)).
 - An interrupt on Node or Deno now stops a cell or comm handler that loops
   on a timer, such as one that sleeps between steps: the timers an
   interrupted cell had set don't call back, so its `setInterval` stops too.
