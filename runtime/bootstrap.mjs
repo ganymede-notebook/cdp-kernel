@@ -490,9 +490,10 @@ function running(loads) {
 let turn = { since: 0, at: 0, turned: true, answers: 0 };
 /**
  * While a library loads: how many answers have to find microtasks, with the
- * loop not turning, before they are taken to be a cell's. Time alone won't do,
- * as a load can block the thread for seconds, which is one answer. The answers
- * have to span `patience` too: 100 of them take well under a second.
+ * loop not turning, before a cell's are terminated, or any where the runtime
+ * doesn't say whose they are. Time alone won't do, as a load can block the
+ * thread for seconds, which is one answer. The answers have to span `patience`
+ * too: 100 of them take well under a second.
  */
 const LOAD_ANSWERS = 100;
 
@@ -521,6 +522,9 @@ function inMicrotasks(since) {
  * taken to be the load, and "nothing runs" is answered "loading", which the
  * host never terminates. Microtasks then may be the load's too: the answer is
  * "wait", to be asked again, until LOAD_ANSWERS of them over `patience` ms.
+ * Where the runtime says whose a microtask is, it stays "wait" for one of no
+ * cell or comm handler: the loop may not turn in a load for seconds, as when
+ * Deno runs file operations that are already done one after another (#671).
  * For `patience` ms after a load that ended during this interrupt, "wait" is
  * answered in place of "loading": the load is over, but what runs then mustn't
  * be terminated yet, nor counted as nothing running.
@@ -543,7 +547,11 @@ function interrupting(n, work, since, patience, unsettled) {
   if (what === "loading") return loading > 0 ? what : "wait";
   if (what === "idle") {
     if (!inMicrotasks(since)) return loading > 0 ? "loading" : what;
-    if (loading > 0 && (++turn.answers < LOAD_ANSWERS || now() - turn.at < patience)) return "wait";
+    if (loading > 0) {
+      const few = ++turn.answers < LOAD_ANSWERS || now() - turn.at < patience;
+      // A load runs as no work's; see load().
+      if (few || (owners && ownerNow() === undefined)) return "wait";
+    }
   } else if (what === "runtime" && now() - since < patience) {
     return what;
   }

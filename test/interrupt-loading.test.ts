@@ -199,6 +199,8 @@ for (const runtime of ["node", "deno"] as const) {
       split: splitLibrary(1_200),
       // The first answer after the block is past the interrupt's deadline.
       "split past the deadline": splitLibrary(2_500),
+      // Past the 100 answers over 1 s that end a cell's loop of microtasks.
+      "long microtask": blockingCode(microtasks(2_500)),
     };
     for (const [what, start] of Object.entries(starts)) {
       await stop(k, `await __cdpk.unlessStopped(__cdpk.load(${start}));`, `the ${what} load`);

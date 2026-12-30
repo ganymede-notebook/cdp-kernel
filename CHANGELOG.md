@@ -12,6 +12,10 @@ Issue and pull request numbers refer to
   "Promise was collected", and a cell that throws no longer loses its error
   that way
   ([#670](https://github.com/ganymede-notebook/cdp-kernel/issues/670)).
+- On Deno, an interrupt during the first use of `ganymede.chart` or
+  `ganymede.sql` no longer ends the library's load, after which every later
+  use waited forever
+  ([#671](https://github.com/ganymede-notebook/cdp-kernel/issues/671)).
 - On Node and Deno, an interrupt while `ganymede.chart` or `ganymede.sql`
   loads its library for the first time no longer stops the load. Before,
   later cells with a chart or a query could hang until a restart, or Deno
