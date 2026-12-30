@@ -464,11 +464,12 @@ async function loadVega(importModule, specifiers) {
  * @param {{
  *   importModule: (specifier: string) => Promise<any>,
  *   load?: <T>(start: () => Promise<T>) => Promise<T>,
+ *   unlessStopped?: <T>(promise: Promise<T>) => Promise<T>,
  *   summarizeSpec?: (spec: object) => string | undefined,
  *   warn?: (message: string) => void,
  * }} options
  */
-export function createChart({ importModule, load = (start) => start(), summarizeSpec, warn = (m) => console.warn(m) }) {
+export function createChart({ importModule, load = (start) => start(), unlessStopped = (promise) => promise, summarizeSpec, warn = (m) => console.warn(m) }) {
   let dom;
   async function document() {
     if (globalThis.document && typeof globalThis.document.createElementNS === "function") return globalThis.document;
@@ -550,24 +551,22 @@ export function createChart({ importModule, load = (start) => start(), summarize
       const bundle = { "image/svg+xml": withNamespace(first.outerHTML) };
       return { [$display]: () => bundle };
     }
-    let pending;
-    const render = () =>
-      (pending ??= (async () => {
-        const bundle = spec ? await renderVega(spec, second) : await renderPlot(first, second);
-        const size = bundle["image/svg+xml"].length;
-        if (size > WARN_BYTES) {
-          warn(
-            `ganymede.chart: the SVG is ${(size / 1e6).toFixed(1)} MB, which makes the notebook large; ` +
-              "aggregate or sample the data first",
-          );
-        }
-        return bundle;
-      })().catch((err) => {
-        // Not kept, so displaying the chart again retries.
-        pending = undefined;
-        throw err;
-      }));
-    return { [$display]: render };
+    // Kept once drawn. A render under way isn't shared: an interrupt can
+    // terminate one, which then never settles (#661).
+    let drawn;
+    const render = async () => {
+      if (drawn) return drawn;
+      const bundle = spec ? await renderVega(spec, second) : await renderPlot(first, second);
+      const size = bundle["image/svg+xml"].length;
+      if (size > WARN_BYTES) {
+        warn(
+          `ganymede.chart: the SVG is ${(size / 1e6).toFixed(1)} MB, which makes the notebook large; ` +
+            "aggregate or sample the data first",
+        );
+      }
+      return (drawn = bundle);
+    };
+    return { [$display]: () => unlessStopped(render()) };
   }
 
   return chart;

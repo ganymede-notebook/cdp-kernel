@@ -250,9 +250,12 @@ The host stops asking after 2 s. Unless it has stopped before, after those
 terminates, unless the last answer was that a library is loading: an
 install on first use can block the runtime for longer than that.
 
-The cell that was waiting for a library isn't terminated, so its code
-after the wait runs once the load ends. A `ganymede.sql` query doesn't
-run: it checks `ganymede.signal` first.
+The cell that was waiting for a library isn't terminated. Its wait, for a
+chart to render or for `ganymede.sql.connection()` or `close()`, never
+ends once the cell is stopped, so the code after it doesn't run. As with
+its timers, a cell that has read `ganymede.signal` goes on, and so does
+any cell on a target that can't tell whose work is whose. A
+`ganymede.sql` query reads the signal, so it fails with its reason.
 
 A loop that yields, such as one that sleeps between steps, is mostly
 between two of them when asked, with nothing to terminate. So an
@@ -330,7 +333,8 @@ Some limits remain:
 - Work that had read `ganymede.signal` when the interrupt ended runs on
   unless it heeds it.
 - A Node target below 24 launched without the flag, as under a Deno host,
-  can't tell whose a timer is, so a loop that waits on one can run on.
+  can't tell whose a timer is, so a loop that waits on one can run on. So
+  can the code after a wait for a chart or for DuckDB to load.
 - Deno can still exit for a timer imported from `node:timers`, or an
   `AbortSignal.timeout` listener. The runtime calls these itself, so they
   don't run in a microtask as the global timers' callbacks do, and Deno

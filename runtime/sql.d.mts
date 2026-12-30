@@ -162,6 +162,8 @@ export function createSql(options: {
   importModule: (specifier: string) => Promise<any>;
   /** Runs a library's load apart from the cell that needs it (bootstrap.mjs). */
   load?: <T>(start: () => Promise<T>) => Promise<T>;
+  /** A caller's own wait on shared work: a stopped cell's never settles. */
+  unlessStopped?: <T>(promise: Promise<T>) => Promise<T>;
   mapped?: (specifier: string) => string | null | undefined;
   signal?: () => AbortSignal | undefined;
   openEngine?: () => Promise<SqlEngine>;

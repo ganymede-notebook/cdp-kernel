@@ -41,10 +41,14 @@ async function stop(k: Kernel, code: string, what: string) {
   await interrupt(k.target, reply, what);
 }
 
-const CHART = `(await ganymede.format(ganymede.chart({
+const SPEC = `ganymede.chart({
   data: { values: [{ a: "x", b: 2 }] }, mark: "bar",
   encoding: { x: { field: "a", type: "nominal" }, y: { field: "b", type: "quantitative" } },
-})))["image/svg+xml"].startsWith("<svg")`;
+})`;
+const drawn = (chart: string) => `(await ganymede.format(${chart}))["image/svg+xml"].startsWith("<svg")`;
+const CHART = drawn(SPEC);
+/** The chart an earlier cell declared. */
+const CHART_DRAWN = drawn("chart");
 const SQL = "(await ganymede.sql`select 1 as x`).rows[0].x === 1";
 /** The first uses of the kernel's libraries, each true when it worked. */
 const FIRST_USES = { "ganymede.chart": CHART, "ganymede.sql": SQL };
@@ -102,6 +106,66 @@ for (const runtime of ["node", "deno"] as const) {
     assert.ok(took < 1_000, `the interrupt took ${took} ms`);
     assert.equal(await k.value("globalThis.loaded"), undefined, "the interrupt waited for the load");
     assert.equal(await k.value(`globalThis.release = true; (await __cdpk.load(${start})).x`), 1);
+  });
+
+  // What the code after the wait would do mustn't happen: the cell is reported
+  // Interrupted. A later cell's same wait settles after it would have.
+  const WAITS = {
+    "a chart": { wait: "await ganymede.format(chart)", later: CHART_DRAWN },
+    "ganymede.sql.connection()": { wait: "await ganymede.sql.connection()", later: "!!(await ganymede.sql.connection())" },
+    // The later query opens a new database, after the first one has opened.
+    "ganymede.sql.close()": { wait: "ganymede.sql.connection(); await ganymede.sql.close()", later: SQL },
+  };
+  for (const [name, { wait, later }] of Object.entries(WAITS)) {
+    test(`${runtime}: the code after an interrupted wait for ${name} doesn't run`, { skip }, async (t) => {
+      const k = await launch(t, runtime);
+      await k.value(`globalThis.chart = ${SPEC}; 0`);
+      await stop(k, `console.log("in"); ${wait}; globalThis.after = true;`, name);
+      assert.equal(await k.value(later), true);
+      assert.equal(await k.value("globalThis.after"), undefined);
+    });
+  }
+
+  test(`${runtime}: a cell that read ganymede.signal goes on after its wait`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    await stop(k, `ganymede.signal; console.log("in"); await ganymede.sql.connection(); globalThis.after = true;`, "the cell");
+    assert.equal(await k.value("!!(await ganymede.sql.connection())"), true);
+    assert.equal(await k.value("globalThis.after"), true);
+  });
+
+  test(`${runtime}: a wait that comes due during an interrupt waits for its end`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    await k.value("await ganymede.sql.connection(); 0");
+    let work = 700;
+    // As an interrupt of `work` goes, which ends with it stopped or ended by itself.
+    const run = async (stopped: boolean) =>
+      String(
+        await k.value(`const work = ${++work}; let came = false;
+          __cdpk.begin(work);
+          ganymede.sql.connection().then(() => (came = true));
+          __cdpk.interrupting(1e9, 0, Date.now(), 1e6, [work]);
+          __cdpk.begin(699);
+          await ganymede.sql.connection();
+          const meanwhile = came;
+          __cdpk.abortSignal(false, ${stopped} ? [work] : []);
+          await new Promise((r) => setTimeout(r, 20));
+          JSON.stringify([meanwhile, came])`),
+      );
+    assert.equal(await run(false), "[false,true]", "ended by itself");
+    assert.equal(await run(true), "[false,false]", "stopped");
+  });
+
+  test(`${runtime}: a chart whose render an interrupt terminated can be drawn again`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    // Plot is the cell's own: its first plot() never returns.
+    await k.value(`let plotted = false;
+      const Plot = { barY() {}, plot() {
+        if (!plotted) { plotted = true; console.log("in"); for (;;); }
+        return { outerHTML: '<svg width="1" height="1"></svg>' };
+      } };
+      globalThis.chart = ganymede.chart(Plot, {}); 0`);
+    await stop(k, "await ganymede.format(chart);", "the render");
+    assert.equal(await k.value(CHART_DRAWN), true);
   });
 
   const LOOPS = {

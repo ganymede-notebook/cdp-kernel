@@ -241,6 +241,7 @@ function unlessAborted(promise, signal) {
  * @param {{
  *   importModule: (specifier: string) => Promise<any>,
  *   load?: <T>(start: () => Promise<T>) => Promise<T>,
+ *   unlessStopped?: <T>(promise: Promise<T>) => Promise<T>,
  *   mapped?: (specifier: string) => string | null | undefined,
  *   signal?: () => AbortSignal | undefined,
  *   openEngine?: () => Promise<Engine>,
@@ -253,7 +254,7 @@ function unlessAborted(promise, signal) {
  *   connection: unknown,
  * }} Engine
  */
-export function createSql({ importModule, load = (start) => start(), mapped, signal, openEngine }) {
+export function createSql({ importModule, load = (start) => start(), unlessStopped = (promise) => promise, mapped, signal, openEngine }) {
   let engine = null;
   const open = () => (engine ??= load(openEngine ?? (() => defaultEngine(importModule, mapped))).catch((err) => {
     engine = null;
@@ -336,10 +337,11 @@ export function createSql({ importModule, load = (start) => start(), mapped, sig
   sql.close = async () => {
     const e = engine;
     engine = null;
-    if (e) await (await e).close();
+    if (e) await unlessStopped(e.then((opened) => opened.close()));
   };
 
-  sql.connection = async () => (await open()).connection;
+  // A query stops at the signal it reads; these two read none.
+  sql.connection = async () => (await unlessStopped(open())).connection;
 
   return sql;
 }

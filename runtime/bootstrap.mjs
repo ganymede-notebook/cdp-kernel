@@ -382,6 +382,34 @@ function load(start) {
   return loaded;
 }
 
+/** Waits that came due while their work was being stopped; see unlessStopped(). */
+let due = [];
+
+/**
+ * `promise`, as the running cell or comm handler waits for it: once that is
+ * stopped, the wait never settles, so the code after it doesn't run. What the
+ * kernel shares between cells, such as a load, goes on. Work that has read
+ * ganymede.signal goes on too, as with its timers.
+ *
+ * @template T
+ * @param {Promise<T>} promise
+ * @returns {Promise<T>}
+ */
+function unlessStopped(promise) {
+  const n = ownerNow();
+  if (n === undefined) return promise;
+  const at = epoch;
+  return new NativePromise((resolve) => {
+    const decide = () => {
+      if (at <= stopped.get(n)) return;
+      // Not known until the interrupt ends whether it stops this work.
+      if (stopping.has(n) && !readers.has(n)) due.push(decide);
+      else resolve(promise);
+    };
+    promise.then(decide, decide);
+  });
+}
+
 /** The first interrupt to find a library loading since the event loop last turned. */
 let stuck = { since: 0, at: 0, turned: true };
 
@@ -565,8 +593,10 @@ globalThis.__cdpk = {
   },
   barrier,
   hold,
-  // What ganymede.chart and ganymede.sql load on first use (#661).
+  // What ganymede.chart and ganymede.sql load on first use, and a cell's wait
+  // for it (#661).
   load,
+  unlessStopped,
   // inspect_request (#10). CDP targets find the value with
   // throwOnSideEffect and describe it here; Bun resolves the path here
   // too, by descriptor, so nothing runs.
@@ -583,11 +613,14 @@ globalThis.__cdpk = {
     jupyter.startCell();
   },
   // `abandoned` numbers the work the interrupt stopped (#656): the timers it
-  // has set stay quiet. Work that ended by itself gets the timeouts kept back.
+  // has set stay quiet, and its waits never end. Work that ended by itself gets
+  // the timeouts and waits kept back.
   abortSignal(cellRunning, abandoned = []) {
     for (const n of abandoned) if (!readers.has(n)) stopped.set(n, epoch);
     epoch++;
     stopping = new Set();
+    for (const decide of due) nativeSetImmediate(decide);
+    due = [];
     // Each in a later task: a later interrupt couldn't reach it from inside
     // this call, and a clear in between, say by an abort listener, counts.
     for (const [id, run] of kept) {
