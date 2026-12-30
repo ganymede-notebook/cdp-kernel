@@ -192,3 +192,22 @@ for (const runtime of ["node", "deno"] as const) {
     }
   });
 }
+
+test("node: a promise hook that finds no result promise is taken off", async (t) => {
+  const k = await cells(t, "node");
+  // startCell() with nothing chained onto a promise made before it, as when a termination cuts in.
+  const left = await k.value(`const { promiseHooks } = await import("node:v8");
+    const onInit = promiseHooks.onInit;
+    let on = 0;
+    promiseHooks.onInit = (hook) => {
+      const stop = onInit(hook);
+      on++;
+      return () => (on--, stop());
+    };
+    __cdpk.startCell(1e9);
+    promiseHooks.onInit = onInit;
+    const during = on;
+    await new Promise((r) => setImmediate(() => setImmediate(r)));
+    JSON.stringify([during, on])`);
+  assert.equal(left, holdsResults ? "[1,0]" : "[0,0]");
+});

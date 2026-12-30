@@ -135,7 +135,7 @@ for (const runtime of ["node", "deno"] as const) {
       ((await k.target.debug.send("Runtime.evaluate", { expression: ask, returnByValue: true })).result as { value: unknown }).value;
     // The last cell's reply can arrive before the runtime is done with it (#670).
     let first = await answer();
-    while (first === "runtime") first = await answer();
+    for (let tries = 0; first === "runtime" && tries < 1_000; tries++) first = await answer();
     assert.equal(first, "idle");
     await sleep(30);
     assert.equal(await answer(), "idle");

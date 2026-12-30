@@ -270,10 +270,11 @@ function hold(value) {
 }
 
 // Before Node 24 (V8 13.6) the inspector holds a cell's result promise only
-// weakly until it settles, so a garbage collection fails a cell that waits on
-// a promise nothing else refers to, and one that loses its error if the
-// collection runs just after the throw (#670). hold() can't help: a cell goes
+// weakly until it settles. So a garbage collection ends a cell that waits on
+// a promise nothing else refers to, and one just after a throw replaces the
+// cell's error (#670). hold() can't help: a cell goes
 // to the inspector as source, so its promise is found with a V8 promise hook.
+// Once a hook has been on, V8 runs awaits more slowly for good: about 15 ns each.
 const weakResults = !isDeno && !isBun && Number(process.versions.node.split(".")[0]) < 24;
 const promiseHooks = weakResults ? (await import("node:v8")).promiseHooks : undefined;
 const NativeSet = Set;
@@ -282,7 +283,6 @@ const { get: mapGet, set: mapSet, delete: mapDelete } = Map.prototype;
 const whenSettled = Promise.prototype.then;
 /** Result promises of cells that haven't ended, by work number. */
 const resultPromises = new Map();
-let stopResultHook;
 
 /**
  * Keeps cell `n`'s result promise. Called inside the inspector's evaluate,
@@ -290,7 +290,6 @@ let stopResultHook;
  * onto a promise made before this call. begin() lets it go again.
  */
 function keepResult(n) {
-  stopResultHook?.();
   const made = new NativeSet();
   const stop = promiseHooks.onInit((promise, parent) => {
     if (parent === undefined || apply(setHas, made, [parent])) {
@@ -300,16 +299,15 @@ function keepResult(n) {
     stop();
     apply(mapSet, resultPromises, [n, parent]);
   });
-  stopResultHook = stop;
   // In case a termination keeps the inspector from getting that far.
   nativeSetImmediate(stop);
 }
 
-/** Lets cell `n`'s result promise go once it has settled and the inspector has seen that. */
+/** Lets cell `n`'s result promise go once it has settled. The inspector chained onto it first, so it has seen that by then. */
 function releaseResult(n) {
   const result = apply(mapGet, resultPromises, [n]);
   if (result === undefined) return;
-  const drop = () => nativeSetImmediate(() => apply(mapDelete, resultPromises, [n]));
+  const drop = () => void apply(mapDelete, resultPromises, [n]);
   // eslint-disable-next-line @typescript-eslint/no-floating-promises -- drop handles both ways; then as captured, since a cell can replace it.
   apply(whenSettled, result, [drop, drop]);
 }
@@ -388,10 +386,7 @@ let stoppedWork = 0;
  * from one finds no frames, so nothing would be terminated.
  */
 function begin(n) {
-  if (n <= stoppedWork) {
-    apply(mapDelete, resultPromises, [n]);
-    return false;
-  }
+  if (n <= stoppedWork) return false;
   releaseResult(n);
   owners?.enterWith(n);
   return true;
