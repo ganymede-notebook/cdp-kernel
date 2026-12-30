@@ -988,7 +988,8 @@ export class Target implements KernelTarget {
    * "nothing runs" takes IDLE_ANSWERS such answers in a row. "loading" says
    * that only a library of the kernel's own may be running: nothing to
    * terminate however long the answer took, as when an install blocks the
-   * thread (#661).
+   * thread (#661). Nor does "microtasks", which may be the load's: the
+   * target says when they have gone on long enough to be a cell's.
    *
    * Resolves to the last shell call sent when the termination was, or to
    * undefined without one.
@@ -1043,7 +1044,7 @@ export class Target implements KernelTarget {
       }
       idle = answer === "idle" || answer === "loading" ? idle + 1 : 0;
       if (idle >= IDLE_ANSWERS) return;
-      if (answer !== "loading" && Date.now() - since >= 2 * STOP_MS) {
+      if (answer !== "loading" && answer !== "microtasks" && Date.now() - since >= 2 * STOP_MS) {
         await terminate();
         return cut;
       }

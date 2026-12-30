@@ -27,13 +27,21 @@ const busyLibrary = () => library(`${BUSY} console.log("in"); busy(200); ${TIMER
 /** Waits on timers until a later cell lets it go. */
 const waitingLibrary = () =>
   library(`console.log("in"); while (!globalThis.release) ${TIMER} globalThis.loaded = true;`);
-/** Blocks the thread in native code, as an install does, for longer than an interrupt asks. */
-const blockingLibrary = () =>
-  library(
-    `import { spawnSync } from "node:child_process";
-     ${BUSY} console.log("in"); spawnSync(${JSON.stringify(process.execPath)}, ["-e", "setTimeout(() => {}, 2500)"]);
-     for (let i = 0; i < 5; i++) { busy(20); ${TIMER} }`,
-  );
+/** Blocks the thread in native code for `ms`, as an install does. */
+const block = (ms: number) => `spawnSync(${JSON.stringify(process.execPath)}, ["-e", "setTimeout(() => {}, ${ms})"]);`;
+const blockingCode = (code: string) => library(`import { spawnSync } from "node:child_process";\n${BUSY} console.log("in"); ${code}`);
+/** Blocks past an interrupt's deadline, then only waits: nothing runs when most questions are answered. */
+const blockingLibrary = () => blockingCode(`${block(2_500)} for (let i = 0; i < 50; i++) ${TIMER}`);
+const microtasks = (ms: number) => `for (const end = Date.now() + ${ms}; Date.now() < end;) await null;`;
+/** Blocks past a second, then stays in microtasks. */
+const microtaskLibrary = () => blockingCode(`${block(2_200)} ${microtasks(300)}`);
+/** Blocks in the middle of its microtasks: a second passes there with few answers. */
+const splitLibrary = () => blockingCode(`${microtasks(60)} ${block(2_200)} ${microtasks(60)}`);
+/** Two installs, one after the other: the event loop doesn't turn between them. */
+const installingLibrary = () => blockingCode(`busy(200); ${block(1_200)} ${block(1_200)} busy(20); ${TIMER}`);
+/** Code made at run time, as Vega's expressions are, running as the library loads. */
+const generatingLibrary = () =>
+  library(`new Function("log", "log('in'); for (const end = Date.now() + 200; Date.now() < end;);")(console.log); ${TIMER}`);
 
 /** Starts `code`, which prints "in", and interrupts it. */
 async function stop(k: Kernel, code: string, what: string) {
@@ -49,16 +57,36 @@ const drawn = (chart: string) => `(await ganymede.format(${chart}))["image/svg+x
 const CHART = drawn(SPEC);
 /** The chart an earlier cell declared. */
 const CHART_DRAWN = drawn("chart");
+/** A server for a chart's data: it counts the requests, says "in" and answers once \`release\` is set. */
+const DATA_SERVER = `const http = await import("node:http");
+  globalThis.requests = 0;
+  const server = http.createServer((q, r) => {
+    requests++;
+    console.log("in");
+    (function answer() { if (release) r.end('[{"a":"x","b":2}]'); else setTimeout(answer, 5); })();
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));`;
+const URL_CHART = `ganymede.chart({
+  data: { url: "http://127.0.0.1:" + server.address().port + "/data.json" }, mark: "bar",
+  encoding: { x: { field: "a", type: "nominal" }, y: { field: "b", type: "quantitative" } },
+})`;
 const SQL = "(await ganymede.sql`select 1 as x`).rows[0].x === 1";
-/** The first uses of the kernel's libraries, each true when it worked. */
-const FIRST_USES = { "ganymede.chart": CHART, "ganymede.sql": SQL };
+/**
+ * The first uses of the kernel's libraries, each with a later use, true when it
+ * worked. DuckDB is loaded without a query: an interrupt in its own code can
+ * still end Deno.
+ */
+const FIRST_USES = {
+  "ganymede.chart": { first: CHART, later: CHART },
+  "ganymede.sql": { first: "!!(await ganymede.sql.connection())", later: SQL },
+};
 /** When in the load to interrupt, as parts of the time it takes on this machine. */
 const MOMENTS = [0.05, 0.2, 0.35, 0.5, 0.65, 0.8];
 
 for (const runtime of ["node", "deno"] as const) {
   const skip = runtime === "deno" && !hasDeno;
 
-  for (const [name, code] of Object.entries(FIRST_USES)) {
+  for (const [name, { first: code, later }] of Object.entries(FIRST_USES)) {
     test(`${runtime}: an interrupt at any moment of the first ${name} load leaves it usable`, { skip }, async (t) => {
       // The first kernel may also install the packages.
       const first = async () => {
@@ -78,7 +106,7 @@ for (const runtime of ["node", "deno"] as const) {
         await sleep(moment * takes);
         await bounded(k.target.interrupt(), what);
         await bounded(reply, what);
-        const next = await bounded(k.evaluate(code), `after ${what}`, 30_000);
+        const next = await bounded(k.evaluate(later), `after ${what}`, 30_000);
         assert.equal(next.result.value, true, `after ${what}: ${JSON.stringify(next.exceptionDetails)}`);
         assert.equal(await k.value("earlier"), 7, what);
         assert.equal(k.exits.length, 0, what);
@@ -89,8 +117,9 @@ for (const runtime of ["node", "deno"] as const) {
 
   test(`${runtime}: an interrupt while a library evaluates leaves it to later cells`, { skip }, async (t) => {
     const k = await launch(t, runtime);
-    for (const [what, start] of [["busy", busyLibrary()], ["blocking", blockingLibrary()]]) {
-      await stop(k, `await __cdpk.load(${start});`, `the ${what} load`);
+    const starts = { busy: busyLibrary(), generating: generatingLibrary(), blocking: blockingLibrary(), microtask: microtaskLibrary(), split: splitLibrary() };
+    for (const [what, start] of Object.entries(starts)) {
+      await stop(k, `await __cdpk.unlessStopped(__cdpk.load(${start}));`, `the ${what} load`);
       assert.equal(await k.value(`(await __cdpk.load(${start})).x`), 1, what);
     }
     assert.equal(k.exits.length, 0);
@@ -125,6 +154,49 @@ for (const runtime of ["node", "deno"] as const) {
       assert.equal(await k.value("globalThis.after"), undefined);
     });
   }
+
+  test(`${runtime}: a stopped cell's wait for Plot's document ends before plot() runs`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    await k.value(`globalThis.plots = 0;
+      globalThis.Plot = { barY() {}, plot: () => (plots++, { outerHTML: '<svg width="1" height="1"></svg>' }) }; 0`);
+    await stop(k, `console.log("in"); await ganymede.format(ganymede.chart(Plot, {}));`, "the cell");
+    assert.equal(await k.value(drawn("ganymede.chart(Plot, {})")), true);
+    assert.equal(await k.value("plots"), 1);
+  });
+
+  test(`${runtime}: a stopped cell's wait for Vega ends before the chart is rendered`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    // Rendering it fetches its data.
+    await k.value(`${DATA_SERVER} globalThis.release = true; globalThis.chart = ${URL_CHART}; 0`);
+    await stop(k, `console.log("in"); await ganymede.format(chart);`, "the cell");
+    assert.equal(await k.value(CHART), true);
+    // A request would take some turns of the loop to arrive.
+    await sleep(200);
+    assert.equal(await k.value("requests"), 0);
+  });
+
+  test(`${runtime}: the code after an interrupted wait for a render's data doesn't run`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    assert.equal(await k.value(CHART), true);
+    await k.value(`${DATA_SERVER} globalThis.release = false; globalThis.chart = ${URL_CHART}; 0`);
+    // It says "in" when the data is asked for, so the render is under way.
+    await stop(k, "await ganymede.format(chart); globalThis.after = true;", "the render");
+    assert.equal(await k.value(`release = true; ${CHART_DRAWN}`), true);
+    assert.equal(await k.value("globalThis.after"), undefined);
+  });
+
+  // The stopped cell's context lives on in what it made.
+  test(`${runtime}: a callback a stopped cell left gets its waits`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    await stop(
+      k,
+      `const { AsyncLocalStorage } = await import("node:async_hooks");
+       globalThis.later = AsyncLocalStorage.bind(() => ganymede.sql.connection());
+       console.log("in"); await new Promise(() => {});`,
+      "the cell",
+    );
+    assert.equal(await k.value("!!(await later())"), true);
+  });
 
   test(`${runtime}: a cell that read ganymede.signal goes on after its wait`, { skip }, async (t) => {
     const k = await launch(t, runtime);
@@ -183,17 +255,43 @@ for (const runtime of ["node", "deno"] as const) {
     });
   }
 
-  test(`${runtime}: a second interrupt ends a library's endless loop during a load`, { skip }, async (t) => {
+  for (const apart of [0, 1_100]) {
+    test(`${runtime}: two interrupts ${apart} ms apart leave a library that installs`, { skip }, async (t) => {
+      const k = await launch(t, runtime);
+      const start = installingLibrary();
+      const { reply } = await k.start(`await __cdpk.load(${start});`, "in");
+      const first = interrupt(k.target, reply, "the cell");
+      await sleep(apart);
+      await Promise.all([first, bounded(k.target.interrupt(), "the second interrupt")]);
+      assert.equal(await k.value(`(await __cdpk.load(${start})).x`), 1);
+      assert.equal(k.exits.length, 0);
+    });
+  }
+
+  test(`${runtime}: a cell's loop far above its own frame is terminated while a library loads`, { skip }, async (t) => {
     const k = await launch(t, runtime);
-    await stop(k, `await __cdpk.load(${library('console.log("in"); for (;;);')});`, "the cell");
-    // Longer than an interrupt's patience with a cell in the runtime's code.
-    await sleep(1_100);
-    await bounded(k.target.interrupt(), "the second interrupt");
-    // Deno exits when a module's evaluation is terminated: the kernel then
-    // starts a new runtime, which ends the loop too.
-    if (runtime === "deno") return await k.until(() => k.exits.length > 0, "the runtime ending");
-    assert.equal(await k.value("1 + 1"), 2);
-    assert.equal(k.exits.length, 0);
+    const deep = library('export const deep = (n) => { if (n > 0) return deep(n - 1); console.log("in"); for (;;); };');
+    await stop(k, `const { deep } = await (${deep})(); __cdpk.load(${waitingLibrary()}); deep(100);`, "the loop");
+    assert.equal(await bounded(k.value("1 + 1"), "the next cell"), 2);
+  });
+
+  // A load can block the thread for longer than an interrupt's patience, and
+  // end before the next question.
+  test(`${runtime}: a load that ended during an interrupt doesn't count against code outside the cell`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    // As the host asks: the frame that calls interrupting() is taken to be its own.
+    const asking = library(
+      `const question = (since) => __cdpk.interrupting(1e9, 0, since, 1_000, []);
+       const code = (since) => question(since);
+       export const ask = (since) => new Promise((r) => setTimeout(() => r(code(since)), 0));`,
+    );
+    const answers = await k.value(`const { ask } = await (${asking})();
+      const before = Date.now();
+      await __cdpk.load(() => Promise.resolve());
+      const during = await ask(before);
+      await new Promise((r) => setTimeout(r, 5));
+      JSON.stringify([during, await ask(Date.now())])`);
+    assert.equal(answers, '["loading","held"]');
   });
 
   test(`${runtime}: a load that has ended, or failed, no longer shields library code`, { skip }, async (t) => {

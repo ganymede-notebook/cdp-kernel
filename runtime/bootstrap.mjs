@@ -363,6 +363,8 @@ const isCellFrame = (frame) => !frame.isEval() && !frame.getFileName();
 
 /** How many loads of the kernel's own libraries, such as Vega, are under way (#661). */
 let loading = 0;
+/** When the last of them ended. */
+let loadEnded = 0;
 /**
  * Runs `start`, which loads a library, apart from the cell that needs it
  * first: later cells share the library, so an interrupt leaves the load alone.
@@ -375,7 +377,10 @@ let loading = 0;
  */
 function load(start) {
   loading++;
-  const done = () => void loading--;
+  const done = () => {
+    loading--;
+    loadEnded = now();
+  };
   // In a task of its own, so that no cell is below it on the stack.
   const loaded = runAs(undefined, () => yieldTask().then(start));
   loaded.then(done, done);
@@ -410,33 +415,17 @@ function unlessStopped(promise) {
   });
 }
 
-/** The first interrupt to find a library loading since the event loop last turned. */
-let stuck = { since: 0, at: 0, turned: true };
-
-/**
- * Whether an earlier interrupt, `patience` ms or more ago, found a library
- * loading, and the event loop hasn't turned since: a library's endless loop,
- * say, which only a termination ends.
- */
-function loadIsStuck(since, patience) {
-  if (stuck.turned) {
-    const probe = (stuck = { since, at: now(), turned: false });
-    nativeSetImmediate(() => (probe.turned = true));
-  }
-  return stuck.since !== since && now() - stuck.at >= patience;
-}
-
 /**
  * What runs right now. The inspector evaluates this in the middle of it, so
  * the stack below this call is that code's. "idle", "runtime" when the
- * innermost code is the runtime's own, "cell", or "loading" when a library
- * loads and no cell's code is on the stack.
+ * innermost code is the runtime's own, "cell", or "loading" when `loads` and
+ * no cell's code is on the stack.
  */
-function running() {
+function running(loads) {
   const { prepareStackTrace, stackTraceLimit } = NativeError;
   try {
     // While a library loads, all of it: a cell's frame may be far down.
-    NativeError.stackTraceLimit = loading > 0 ? Infinity : 30;
+    NativeError.stackTraceLimit = loads ? Infinity : 30;
     NativeError.prepareStackTrace = (_, frames) => frames;
     const frames = new NativeError().stack;
     if (!isArray(frames)) return "runtime";
@@ -444,7 +433,7 @@ function running() {
     // functions, such as Array.prototype.map, have no line.
     const below = frames.slice(3).filter((frame) => frame.getLineNumber() !== null);
     if (below.length === 0) return "idle";
-    if (loading > 0 && !below.some(isCellFrame)) return "loading";
+    if (loads && !below.some(isCellFrame)) return "loading";
     return isRuntimeFrame(below[0].getFileName() ?? "") ? "runtime" : "cell";
   } finally {
     NativeError.prepareStackTrace = prepareStackTrace;
@@ -453,14 +442,21 @@ function running() {
 }
 
 /** Whether the event loop has turned since an "idle" answer of an interrupt armed this. */
-let turn = { since: 0, at: 0, turned: true };
+let turn = { since: 0, at: 0, turned: true, answers: 0 };
+/**
+ * While a library loads: how many answers have to find microtasks, with the
+ * loop not turning, before they are taken to be a cell's. Time alone won't do,
+ * as a load can block the thread for seconds, which is one answer. The answers
+ * have to span `patience` too: 100 of them take well under a second.
+ */
+const LOAD_ANSWERS = 100;
 
 /** Whether the event loop hasn't turned for some time after an "idle" answer. */
 function inMicrotasks(since) {
   // A new one once the last has fired: the cell may turn the loop, then stay
   // in microtasks. And one for each interrupt, should a termination lose it.
   if (turn.since !== since || turn.turned) {
-    const probe = (turn = { since, at: now(), turned: false });
+    const probe = (turn = { since, at: now(), turned: false, answers: 0 });
     nativeSetImmediate(() => (probe.turned = true));
     return false;
   }
@@ -478,7 +474,8 @@ function inMicrotasks(since) {
  *
  * While a library of the kernel's own loads, what isn't a cell's code is
  * taken to be the load, and "nothing runs" is answered "loading", which the
- * host never terminates.
+ * host never terminates. Microtasks then may be the load's too: the answer is
+ * "microtasks" until LOAD_ANSWERS of them over `patience` ms.
  *
  * In the middle of send() the answer is "sending", and send() writes the held
  * marker at its end.
@@ -491,13 +488,14 @@ function interrupting(n, work, since, patience, unsettled) {
     heldAfterSend = n;
     return "sending";
   }
-  const what = running();
-  if (what === "loading") {
-    if (!loadIsStuck(since, patience)) return what;
-  } else if (what === "idle") {
-    if (!inMicrotasks(since)) return loading > 0 ? "loading" : what;
-    // The microtasks may be the load's.
-    if (loading > 0 && now() - since < patience) return "runtime";
+  // Also just after a load that ended during this interrupt: the time it took,
+  // with the thread blocked say, mustn't count against what runs now.
+  const loads = loading > 0 || (loadEnded >= since && now() - loadEnded < patience);
+  const what = running(loads);
+  if (what === "loading") return what;
+  if (what === "idle") {
+    if (!inMicrotasks(since)) return loads ? "loading" : what;
+    if (loading > 0 && (++turn.answers < LOAD_ANSWERS || now() - turn.at < patience)) return "microtasks";
   } else if (what === "runtime" && now() - since < patience) {
     return what;
   }

@@ -486,7 +486,7 @@ export function createChart({ importModule, load = (start) => start(), unlessSto
 
   async function renderVega(spec, options) {
     const keepSpec = isObject(options) && options.spec === true;
-    const [vega, vl] = await load(() => loadVega(importModule, isVegaSpec(spec) ? [VEGA] : [VEGA, VEGA_LITE]));
+    const [vega, vl] = await unlessStopped(load(() => loadVega(importModule, isVegaSpec(spec) ? [VEGA] : [VEGA, VEGA_LITE])));
     const config = mergeConfig(VEGA_CONFIG, spec.config);
     const vgSpec = vl ? vl.compile({ ...spec, config }).spec : { ...spec, config };
     const view = new vega.View(vega.parse(vgSpec), { renderer: "none" });
@@ -511,7 +511,7 @@ export function createChart({ importModule, load = (start) => start(), unlessSto
     const { title, subtitle, caption, ...rest } = options;
     const color = isObject(rest.color) ? rest.color : undefined;
     const wantLegend = Boolean(color?.legend);
-    const plotOptions = { ...rest, document: await document(), figure: false };
+    const plotOptions = { ...rest, document: await unlessStopped(document()), figure: false };
     if (color) plotOptions.color = { ...color, legend: false };
     // Only the color legend is drawn; Plot would put the others in an
     // HTML figure, which a reader that shows only images drops.
@@ -566,6 +566,7 @@ export function createChart({ importModule, load = (start) => start(), unlessSto
       }
       return (drawn = bundle);
     };
+    // Again around the whole: the render may wait too, say for a spec's data URL.
     return { [$display]: () => unlessStopped(render()) };
   }
 
