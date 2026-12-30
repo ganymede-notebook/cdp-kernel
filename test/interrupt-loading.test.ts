@@ -505,12 +505,12 @@ for (const runtime of ["node", "deno"] as const) {
     // microtasks() asks twice, more than 10 ms apart, with nothing on the stack
     // and the loop not turning between.
     const asking = library(
-      `const question = (since) => __cdpk.interrupting(1e9, 0, since, 1_000, []);
+      `const question = (since) => __cdpk.interrupting(1e9, 0, since, 1_000, [777]);
        const code = (since) => question(since);
        export const ask = (since) => new Promise((r) => setTimeout(() => r(code(since)), 0));
        export const microtasks = (since) => new Promise((done) => {
          const answers = [];
-         const asked = () => answers.push(__cdpk.interrupting(1e9, 0, since, 1_000, []));
+         const asked = () => answers.push(__cdpk.interrupting(1e9, 0, since, 1_000, [777]));
          // Reactions, not queueMicrotask, which Node calls through a frame of its own.
          Promise.resolve().then(asked)
            .then(() => { for (const end = Date.now() + 15; Date.now() < end;); })
@@ -518,7 +518,11 @@ for (const runtime of ["node", "deno"] as const) {
            .then(() => done(answers));
        });`,
     );
+    // As work 777, which the questions say is interrupted: other work's timer
+    // callback would be left alone (#667). The signal keeps its own timers.
     const answers = await k.value(`const { ask, microtasks } = await (${asking})();
+      __cdpk.begin(777);
+      ganymede.signal;
       const before = Date.now();
       await __cdpk.load(() => Promise.resolve());
       const during = await ask(before);
