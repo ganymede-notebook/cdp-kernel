@@ -7,6 +7,11 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- On Node 22 and 23, a cell that waits on something that never comes, such
+  as `await new Promise(() => {})`, no longer fails at a random moment with
+  "Promise was collected", and a cell that throws no longer loses its error
+  that way
+  ([#670](https://github.com/ganymede-notebook/cdp-kernel/issues/670)).
 - On Node and Deno, an interrupt while `ganymede.chart` or `ganymede.sql`
   loads its library for the first time no longer stops the load. Before,
   later cells with a chart or a query could hang until a restart, or Deno

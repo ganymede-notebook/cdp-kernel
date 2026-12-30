@@ -131,6 +131,12 @@ The two added lines solve problems with that call:
   ([#55](https://github.com/ganymede-notebook/cdp-kernel/issues/55)). A declaration has no
   completion value, so the cell's value is unchanged.
 
+Neither tick helps a cell that waits on something that never comes, such as
+`await new Promise(() => {})`. So on Node below 24, where the inspector holds
+the result promise only weakly until it settles, the target also holds it,
+until it settles or an interrupt stops the cell
+([#670](https://github.com/ganymede-notebook/cdp-kernel/issues/670)).
+
 The reply is a `RemoteObject` or `exceptionDetails`. The host then:
 
 - On an exception, calls `__cdpk.describeError(e)` with

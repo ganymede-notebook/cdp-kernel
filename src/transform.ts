@@ -35,6 +35,9 @@ export const SHIM = "__cdpk";
 export const YIELD = `await ${SHIM}.tick();\n`;
 // startCell gives the cell its own ganymede.signal (#421) before any of its
 // code runs.
+//
+// Yielding only helps a promise that settles. Before Node 24 the target also
+// holds a numbered cell's result promise until then (#670).
 const PRELUDE = `'use strict'; ${SHIM}.startCell(); ${YIELD}`;
 
 /**
@@ -45,7 +48,7 @@ const PRELUDE = `'use strict'; ${SHIM}.startCell(); ${YIELD}`;
 export function numberCell(script: string, n: number): string {
   if (!script.startsWith(PRELUDE)) return script;
   const check = `if (!${SHIM}.begin(${n})) await ${SHIM}.never();`;
-  return `'use strict'; ${SHIM}.startCell(); ${YIELD.trimEnd()} ${check}\n${script.slice(PRELUDE.length)}`;
+  return `'use strict'; ${SHIM}.startCell(${n}); ${YIELD.trimEnd()} ${check}\n${script.slice(PRELUDE.length)}`;
 }
 
 /**
