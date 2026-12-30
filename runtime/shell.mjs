@@ -15,6 +15,7 @@ import { accessSync, appendFileSync, constants, mkdtempSync, readdirSync, readFi
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve as absolute } from "node:path";
 import process from "node:process";
+import { inspect } from "node:util";
 import { quietRejections, ShellCellError } from "./shell-error.mjs";
 
 // The descriptors a step's state goes out on and comes in on, above those
@@ -437,7 +438,7 @@ export class ShellResult {
       // eslint-disable-next-line no-restricted-properties -- json() gives the cell what its script printed, of any shape.
       return JSON.parse(this.stdout);
     } catch (err) {
-      throw new SyntaxError(`The output isn't JSON: ${err.message}`);
+      throw new SyntaxError(`The output isn't JSON. For plain text, use lines() or stdout. (${err.message})`);
     }
   }
 
@@ -447,6 +448,11 @@ export class ShellResult {
 
   toString() {
     return this.stdout;
+  }
+
+  // Shown by a cell, the methods too, which inspect leaves out (#665).
+  [Symbol.for("Jupyter.display")]() {
+    return { "text/plain": `${inspect(this, { colors: true, depth: 4 })}\n\x1b[2mAlso json(), which parses stdout, and lines(), which splits it.\x1b[22m` };
   }
 }
 

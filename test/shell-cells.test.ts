@@ -9,6 +9,7 @@ import fs, { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmS
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { startBrowserKernel } from "../src/browser/mod.ts";
 import { BunTarget } from "../src/bun-target.ts";
 import { Debugger } from "../src/debugger.ts";
@@ -725,7 +726,20 @@ function onTarget(runtime: Runtime, installed: boolean) {
     await k.ok(`process.env.PATH = ${JSON.stringify(join(k.dir, "shadow"))} + ":" + process.env.PATH`);
     assert.equal((await k.ok("%%bash\necho found")).stdout, "found\n");
     const bad = await k.run("(await ganymede.sh('echo nope')).json()");
-    assert.deepEqual([bad.ename, bad.evalue!.startsWith("The output isn't JSON: ")], ["SyntaxError", true]);
+    assert.equal(bad.ename, "SyntaxError");
+    assert.match(bad.evalue!, /^The output isn't JSON\. For plain text, use lines\(\) or stdout\. \([^]+\)$/);
+  });
+
+  test(name("a result a cell shows names json() and lines(), and one printed or inside a value doesn't"), { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    await k.ok("%%bash --out r\necho hi");
+    const shown = stripVTControlCharacters((await k.ok("r")).result!);
+    assert.match(shown, /^ShellResult \{[^]*stdout: ['"]hi\\n['"][^]*\}\n[^]*json\(\)[^]*lines\(\)/);
+    assert.doesNotMatch((await k.ok("console.log(r)")).stdout, /json\(\)/);
+    assert.doesNotMatch((await k.ok("[r]")).result!, /json\(\)/);
+    await k.ok("ganymede.display(r)");
+    const displayed = k.channels.published.filter((m) => m.header.msg_type === "display_data").map((m) => m.content.data as Record<string, unknown>);
+    assert.match(String(displayed.at(-1)?.["text/plain"]), /json\(\)[^]*lines\(\)/);
   });
 
   test(name("a plain cell keeps none of its output"), { skip }, async (t) => {
