@@ -365,6 +365,9 @@ Some limits remain:
   itself. The kernel reports that in the same way.
 - So can, rarely, an interrupt that lands in DuckDB's own JavaScript while
   a `ganymede.sql` query runs on Deno.
+- Deno also exits when an interrupt ends a module's top-level code before
+  its first `await`, as when a module you import loops there. The kernel
+  reports that in the same way.
 
 Then it calls `__cdpk.abortSignal()`, which aborts
 [`ganymede.signal`](ganymede-api.md#stopping-on-interrupt-ganymede-signal), so

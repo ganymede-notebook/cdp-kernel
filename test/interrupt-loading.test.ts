@@ -274,7 +274,7 @@ for (const runtime of ["node", "deno"] as const) {
       k,
       `const { AsyncLocalStorage } = await import("node:async_hooks");
        globalThis.later = AsyncLocalStorage.bind(() => ganymede.sql.connection());
-       console.log("in"); await new Promise(() => {});`,
+       console.log("in"); await new Promise((r) => (globalThis.keep = r));`,
       "the cell",
     );
     assert.equal(await k.value("!!(await later())"), true);
@@ -494,7 +494,7 @@ for (const runtime of ["node", "deno"] as const) {
       0`);
     // A loop with no frame of a cell's, which during a load would be left to run.
     const spinner = library('setTimeout(() => { console.log("in"); for (;;); }, 50);');
-    await stop(k, `await (${spinner})(); await new Promise(() => {});`, "the cell");
+    await stop(k, `await (${spinner})(); await new Promise((r) => (globalThis.keep = r));`, "the cell");
     assert.equal(await bounded(k.value("1 + 1"), "the next cell"), 2);
   });
 }
