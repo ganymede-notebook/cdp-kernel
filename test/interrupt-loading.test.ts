@@ -47,6 +47,23 @@ const generatingLibrary = () =>
   library(`new Function("log", "log('in'); for (const end = Date.now() + 200; Date.now() < end;);")(console.log); ${TIMER}`);
 
 /**
+ * Holds what ganymede.chart and ganymede.sql import until a cell runs LET_GO,
+ * and says when it is asked for: the real load can end before an interrupt
+ * does. In a module, as a cell's own code would be terminated. A cell's own
+ * imports are held too.
+ */
+const HOLD = `await (${
+  library(`globalThis.held = true;
+    const load = __cdpk.import;
+    __cdpk.import = async (...args) => {
+      if (held) console.log("in");
+      while (held) await new Promise((r) => setTimeout(r, 5));
+      return load(...args);
+    };`)
+})();`;
+const LET_GO = "globalThis.held = false;";
+
+/**
  * A result that shows once a new library has loaded, which `release` lets
  * happen. The library is a module: a cell's own code would be terminated.
  */
@@ -213,28 +230,28 @@ for (const runtime of ["node", "deno"] as const) {
   for (const [name, { wait, later }] of Object.entries(WAITS)) {
     test(`${runtime}: the code after an interrupted wait for ${name} doesn't run`, { skip }, async (t) => {
       const k = await launch(t, runtime);
-      await k.value(`globalThis.chart = ${SPEC}; 0`);
-      await stop(k, `console.log("in"); ${wait}; globalThis.after = true;`, name);
-      assert.equal(await k.value(later), true);
+      await k.value(`${HOLD} globalThis.chart = ${SPEC}; 0`);
+      await stop(k, `${wait}; globalThis.after = true;`, name);
+      assert.equal(await k.value(`${LET_GO} ${later}`), true);
       assert.equal(await k.value("globalThis.after"), undefined);
     });
   }
 
   test(`${runtime}: a stopped cell's wait for Plot's document ends before plot() runs`, { skip }, async (t) => {
     const k = await launch(t, runtime);
-    await k.value(`globalThis.plots = 0;
+    await k.value(`${HOLD} globalThis.plots = 0;
       globalThis.Plot = { barY() {}, plot: () => (plots++, { outerHTML: '<svg width="1" height="1"></svg>' }) }; 0`);
-    await stop(k, `console.log("in"); await ganymede.format(ganymede.chart(Plot, {}));`, "the cell");
-    assert.equal(await k.value(drawn("ganymede.chart(Plot, {})")), true);
+    await stop(k, "await ganymede.format(ganymede.chart(Plot, {}));", "the cell");
+    assert.equal(await k.value(`${LET_GO} ${drawn("ganymede.chart(Plot, {})")}`), true);
     assert.equal(await k.value("plots"), 1);
   });
 
   test(`${runtime}: a stopped cell's wait for Vega ends before the chart is rendered`, { skip }, async (t) => {
     const k = await launch(t, runtime);
     // Rendering it fetches its data.
-    await k.value(`${DATA_SERVER} globalThis.release = true; globalThis.chart = ${URL_CHART}; 0`);
-    await stop(k, `console.log("in"); await ganymede.format(chart);`, "the cell");
-    assert.equal(await k.value(CHART), true);
+    await k.value(`${DATA_SERVER} ${HOLD} globalThis.release = true; globalThis.chart = ${URL_CHART}; 0`);
+    await stop(k, "await ganymede.format(chart);", "the cell");
+    assert.equal(await k.value(`${LET_GO} ${CHART}`), true);
     // A request would take some turns of the loop to arrive.
     await sleep(200);
     assert.equal(await k.value("requests"), 0);
@@ -265,8 +282,9 @@ for (const runtime of ["node", "deno"] as const) {
 
   test(`${runtime}: a cell that read ganymede.signal goes on after its wait`, { skip }, async (t) => {
     const k = await launch(t, runtime);
-    await stop(k, `ganymede.signal; console.log("in"); await ganymede.sql.connection(); globalThis.after = true;`, "the cell");
-    assert.equal(await k.value("!!(await ganymede.sql.connection())"), true);
+    await k.value(`${HOLD} 0`);
+    await stop(k, "ganymede.signal; await ganymede.sql.connection(); globalThis.after = true;", "the cell");
+    assert.equal(await k.value(`${LET_GO} !!(await ganymede.sql.connection())`), true);
     assert.equal(await k.value("globalThis.after"), true);
   });
 
@@ -377,11 +395,21 @@ for (const runtime of ["node", "deno"] as const) {
     );
     await stop(
       k,
-      `globalThis.loaded = __cdpk.load(() => { console.log("in"); return new Promise((r) => setTimeout(r, 300, 1)); });
+      // Said once the function has returned: until then its frame is a cell's.
+      `globalThis.loaded = __cdpk.load(() => {
+         setTimeout(() => console.log("in"), 20);
+         return new Promise((r) => setTimeout(r, 300, 1));
+       });
        await __cdpk.unlessStopped(loaded);`,
       "the cell",
     );
     assert.equal(await k.value("await loaded"), 1);
+  });
+
+  test(`${runtime}: a load the cell's own loop kept from starting starts once that is terminated`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    await stop(k, `globalThis.loaded = __cdpk.load(${library("")}); console.log("in"); for (;;);`, "the loop");
+    assert.equal(await k.value("(await loaded).x"), 1);
   });
 
   // A formatting call is the host's, not the cell's.

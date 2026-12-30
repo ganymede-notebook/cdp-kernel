@@ -381,7 +381,8 @@ function load(start) {
     loading--;
     loadEnded = now();
   };
-  // In a task of its own, so that no cell is below it on the stack.
+  // In a task of its own, so that no cell is below it on the stack. A microtask
+  // would be dropped if the cell's code is terminated before it runs.
   const loaded = runAs(undefined, () => yieldTask().then(start));
   loaded.then(done, done);
   return loaded;
