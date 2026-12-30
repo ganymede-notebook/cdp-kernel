@@ -504,6 +504,46 @@ test("an interrupt ends the wait of inspections, not of other requests (#654)", 
   assert.equal(await state(completion), "waiting");
 });
 
+test("an interrupt right after an answered inspection does nothing to it (#660)", async (t) => {
+  const { client, state, answer } = fakeClient(t);
+  const first = client.quickInfo("a", 1);
+  answer("const a: 1");
+  assert.equal(await state(first), "const a: 1");
+  assert.doesNotThrow(() => client.interrupt());
+  // In the same tick as the answer, before anything waiting on it runs.
+  const second = client.quickInfo("a", 1);
+  answer("const a: 2");
+  assert.doesNotThrow(() => client.interrupt());
+  assert.equal(await state(second), "const a: 2");
+});
+
+test("an inspection below a long run of word characters is sent at once (#660)", async (t) => {
+  const { client, state, tick } = fakeClient(t);
+  const above = `const h = "${"a1".repeat(40_000)}";\n`;
+  const requests = [`${above}Math.max`, `${above}Math.max( `].map((code) => {
+    const start = performance.now();
+    const request = client.quickInfo(code, code.length);
+    const ms = performance.now() - start;
+    assert.ok(ms < 100, `took ${ms.toFixed(0)} ms`);
+    return request;
+  });
+  // It found the name, so it waits for a worker that is still loading.
+  tick(500);
+  for (const request of requests) assert.equal(await state(request), "waiting");
+});
+
+test("what counts as a name at the cursor (#660)", async (t) => {
+  const { client, state, tick } = fakeClient(t);
+  const named = [["ab", 1], ["f(", 2], ["f( \n ", 5], ["𝒳", 2], ["𝒳( ", 4], ["x.é", 3], ["( a", 2]] as const;
+  // The last two are inside 𝒳's pair, and before any "(".
+  const none = [["", 0], ["12", 1], ["12( ", 4], ["( ", 2], ["a.", 2], ["𝒳", 1], ["𝒳(", 1]] as const;
+  const long = named.map(([code, cursor]) => client.quickInfo(code, cursor));
+  const short = none.map(([code, cursor]) => client.quickInfo(code, cursor));
+  tick(500);
+  for (const [i, request] of long.entries()) assert.equal(await state(request), "waiting", JSON.stringify(named[i]));
+  for (const [i, request] of short.entries()) assert.equal(await state(request), null, JSON.stringify(none[i]));
+});
+
 test("an interrupt request ends a waiting inspection (#654)", async () => {
   let asked: () => void;
   const waiting = new Promise<void>((resolve) => (asked = resolve));

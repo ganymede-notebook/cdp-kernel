@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkIsComplete, codePointToUtf16Index, exprAtCursor, utf16ToCodePointIndex } from "../src/text.ts";
+import { checkIsComplete, codePointToUtf16Index, exprAtCursor, inspectTarget, runStart, utf16ToCodePointIndex } from "../src/text.ts";
 
 test("checkIsComplete: complete code", () => {
   for (const code of ["", "1 + 1", "foo(1, [2], { a: 3 })", "const s = 'a'; // c", "`a${1}b`"]) {
@@ -82,4 +82,66 @@ test("conversions are the identity for BMP text and clamp past the end", () => {
   assert.equal(codePointToUtf16Index("abc", 99), 3);
   assert.equal(utf16ToCodePointIndex("abc", 99), 3);
   assert.equal(codePointToUtf16Index("", 5), 0);
+});
+
+/** What `run` returns, which it must within 100 ms (#660). */
+function quickly<T>(run: () => T): T {
+  const start = performance.now();
+  const result = run();
+  const ms = performance.now() - start;
+  assert.ok(ms < 100, `took ${ms.toFixed(0)} ms`);
+  return result;
+}
+
+test("a long run of word characters before the cursor is not searched from each of them (#660)", () => {
+  const run = "a1".repeat(40_000);
+  const code = `const h = "${run}";\nMath.max`;
+  assert.equal(quickly(() => inspectTarget(code, code.length)), "Math.max");
+  assert.equal(quickly(() => inspectTarget(`${code}( `, code.length + 2)), "Math.max");
+  assert.equal(quickly(() => exprAtCursor(code, code.length)), "Math.max");
+  // At the end of the run itself.
+  assert.equal(quickly(() => inspectTarget(run, run.length)), run);
+  assert.equal(quickly(() => exprAtCursor(run, run.length)), run);
+  // The "/" divides: is_complete reads the word before it.
+  assert.deepEqual(quickly(() => checkIsComplete(`const h = "${run}";\nf(h.length / 2)`)), { status: "complete" });
+});
+
+// The patterns runStart replaced (#660), which the results must still match.
+function oldExprAtCursor(code: string, cursor: number): string {
+  const m = /[\w$.]+$/.exec(code.slice(0, cursor));
+  return m ? m[0] : "";
+}
+
+function oldInspectTarget(code: string, cursor: number): string | null {
+  let end = cursor;
+  const before = code.slice(0, cursor);
+  const call = /([\w$.]+)\(\s*$/.exec(before);
+  if (call) end = cursor - (before.length - before.lastIndexOf("(", cursor));
+  const head = /[\w$.]*$/.exec(code.slice(0, end))?.[0] ?? "";
+  const tail = call ? "" : (/^[\w$]*/.exec(code.slice(end))?.[0] ?? "");
+  const path = (head + tail).replace(/\.$/, "");
+  return /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(path) ? path : null;
+}
+
+test("the names at the cursor are those the patterns over all the code before it found (#660)", () => {
+  // \ud835 and \udcb3 are the halves of 𝒳, here each on its own too.
+  const alphabet = ["a", "Z", "9", "$", "_", ".", "(", "(", ")", " ", "\n", "/", "é", "𝒳", "\u200d", "\ud835", "\udcb3"];
+  let seed = 660;
+  const random = (n: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor((seed / 2 ** 32) * n);
+  };
+  const classes = [[/[\w$]/, /[\w$]*$/], [/[$\p{ID_Continue}]/u, /[$\p{ID_Continue}]*$/u]];
+  for (let i = 0; i < 4_000; i++) {
+    const code = Array.from({ length: random(14) }, () => alphabet[random(alphabet.length)]).join("");
+    // Past the end too.
+    for (let cursor = 0; cursor <= code.length + 2; cursor++) {
+      const at = `${JSON.stringify(code)} at ${cursor}`;
+      assert.equal(inspectTarget(code, cursor), oldInspectTarget(code, cursor), at);
+      assert.equal(exprAtCursor(code, cursor), oldExprAtCursor(code, cursor), at);
+      for (const [char, pattern] of classes) {
+        assert.equal(code.slice(runStart(code, cursor, char), cursor), pattern.exec(code.slice(0, cursor))![0], at);
+      }
+    }
+  }
 });

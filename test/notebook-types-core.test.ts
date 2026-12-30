@@ -50,3 +50,28 @@ test("completes and checks types from files the host supplies, reading nothing e
   // The ES libs were read from /lib, not from where typescript.js is.
   assert.ok(asked.includes("/lib/lib.esnext.d.ts"));
 });
+
+test("completion and rename below a long run of word characters don't search it from each of them (#660)", () => {
+  const { fs } = memory();
+  const types = new NotebookTypesCore(ts, {
+    notebookDir: "/notebook",
+    npmCache: null,
+    types: [],
+    typeFiles: [],
+    globals: kernelGlobals(null),
+  }, { fs, join: posixJoin, libDir: "/lib" });
+  const above = `const h = "${"a1".repeat(40_000)}";\n`;
+  const code = `${above}Math.ma`;
+  // The first request loads the libs.
+  types.complete(code, code.length);
+  types.rename([`${above}if`], 0, above.length + 2, "x", 30_000);
+  // Each took over 5 seconds; TypeScript's own part is far less.
+  let start = performance.now();
+  const result = types.complete(code, code.length);
+  assert.ok(performance.now() - start < 2_000);
+  assert.deepEqual([result.start, result.entries.map((e) => e.name)], [code.length - 2, ["max"]]);
+  start = performance.now();
+  const renamed = types.rename([`${above}if`], 0, above.length + 2, "x", 30_000);
+  assert.ok(performance.now() - start < 2_000);
+  assert.ok(renamed !== null && "error" in renamed);
+});

@@ -108,6 +108,15 @@ test("import x = require() is rejected with a clear error (#143)", () => {
   assert.doesNotThrow(() => transformCell('import type fs = require("node:fs");\nlet a: fs.Stats;'));
 });
 
+test("the import x = require() check takes a cell of many blank lines at once (#660)", () => {
+  const blank = "\n".repeat(80_000);
+  const start = performance.now();
+  transformCell(`${blank}1`);
+  const ms = performance.now() - start;
+  assert.ok(ms < 1_000, `took ${ms.toFixed(0)} ms`);
+  assert.throws(() => transformCell(`${blank}\t import fs =\n require("node:fs");`), /import x = require/);
+});
+
 test("export default keeps just the expression", () => {
   assert.equal(rewriteModuleSyntax("export default 1 + 2;"), "1 + 2;");
 });
