@@ -96,13 +96,15 @@ acorn rewrites `import`/`export`; see
 adds two lines:
 
 ```js
-'use strict'; __cdpk.startCell(); await __cdpk.tick(); if (!__cdpk.begin(7)) await __cdpk.never();
+'use strict'; __cdpk.startCell(7); await __cdpk.tick(); if (!__cdpk.begin(7)) await __cdpk.never();
 // ...the cell...
 ;let __cdpk_settled = await __cdpk.tick();
 ```
 
-`startCell()` gives the cell its own
-[`ganymede.signal`](ganymede-api.md#stopping-on-interrupt-ganymede-signal).
+`startCell(n)` gives the cell its own
+[`ganymede.signal`](ganymede-api.md#stopping-on-interrupt-ganymede-signal),
+and on Node below 24 keeps the cell's result promise under its number, as
+below.
 It then sends:
 
 ```json
@@ -130,6 +132,12 @@ The two added lines solve problems with that call:
   fails the call with "Promise was collected"
   ([#55](https://github.com/ganymede-notebook/cdp-kernel/issues/55)). A declaration has no
   completion value, so the cell's value is unchanged.
+
+Neither tick helps a cell that waits on something that never comes, such as
+`await new Promise(() => {})`. So on Node below 24, where the inspector holds
+the result promise only weakly until it settles, the target also holds it,
+until it settles or an interrupt stops the cell
+([#670](https://github.com/ganymede-notebook/cdp-kernel/issues/670)).
 
 The reply is a `RemoteObject` or `exceptionDetails`. The host then:
 
@@ -367,7 +375,7 @@ Then it calls `__cdpk.abortSignal()`, which aborts
 [`ganymede.signal`](ganymede-api.md#stopping-on-interrupt-ganymede-signal), so
 code waiting on a promise only it can settle can stop. If the termination
 is still pending and ends that call, the host calls it once more. Each
-cell's prelude calls `__cdpk.startCell()`, which gives it a new signal.
+cell's prelude calls `__cdpk.startCell(n)`, which gives it a new signal.
 
 ## Errors outside a cell
 

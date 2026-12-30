@@ -253,7 +253,7 @@ test("only top-level const becomes let", () => {
 
 test("numberCell has a cell begin with its number, and leaves other scripts alone", () => {
   const script = transformCell("x = 1;");
-  assert.equal(numberCell(script, 3), "'use strict'; __cdpk.startCell(); await __cdpk.tick(); if (!__cdpk.begin(3)) await __cdpk.never();\n" + script.slice(PRELUDE.length));
+  assert.equal(numberCell(script, 3), "'use strict'; __cdpk.startCell(3); await __cdpk.tick(); if (!__cdpk.begin(3)) await __cdpk.never();\n" + script.slice(PRELUDE.length));
   // The same number of lines, so that stack traces still map to the cell's.
   assert.equal(numberCell(script, 3).split("\n").length, script.split("\n").length);
   assert.equal(numberCell("x = 1;", 3), "x = 1;");

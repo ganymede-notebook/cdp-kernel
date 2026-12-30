@@ -133,7 +133,10 @@ for (const runtime of ["node", "deno"] as const) {
     const ask = `__cdpk.interrupting(0, 0, ${LATER()}, 0)`;
     const answer = async () =>
       ((await k.target.debug.send("Runtime.evaluate", { expression: ask, returnByValue: true })).result as { value: unknown }).value;
-    assert.equal(await answer(), "idle");
+    // The last cell's reply can arrive before the runtime is done with it (#670).
+    let first = await answer();
+    for (let tries = 0; first === "runtime" && tries < 1_000; tries++) first = await answer();
+    assert.equal(first, "idle");
     await sleep(30);
     assert.equal(await answer(), "idle");
     for (const code of [`for (;;);`, `await new Promise((resolve) => (globalThis.release = resolve));`]) {

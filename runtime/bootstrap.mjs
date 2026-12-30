@@ -269,6 +269,49 @@ function hold(value) {
   return promise;
 }
 
+// Before Node 24 (V8 13.6) the inspector holds a cell's result promise only
+// weakly until it settles. So a garbage collection ends a cell that waits on
+// a promise nothing else refers to, and one just after a throw replaces the
+// cell's error (#670). hold() can't help: a cell goes
+// to the inspector as source, so its promise is found with a V8 promise hook.
+// Once a hook has been on, V8 runs awaits more slowly for good: about 15 ns each.
+const weakResults = !isDeno && !isBun && Number(process.versions.node.split(".")[0]) < 24;
+const promiseHooks = weakResults ? (await import("node:v8")).promiseHooks : undefined;
+const NativeSet = Set;
+const { add: setAdd, has: setHas } = Set.prototype;
+const { get: mapGet, set: mapSet, delete: mapDelete } = Map.prototype;
+const whenSettled = Promise.prototype.then;
+/** Result promises of cells that haven't ended, by work number. */
+const resultPromises = new Map();
+
+/**
+ * Keeps cell `n`'s result promise. Called inside the inspector's evaluate,
+ * which chains onto that promise once the cell first awaits: the first chain
+ * onto a promise made before this call. begin() lets it go again.
+ */
+function keepResult(n) {
+  const made = new NativeSet();
+  const stop = promiseHooks.onInit((promise, parent) => {
+    if (parent === undefined || apply(setHas, made, [parent])) {
+      apply(setAdd, made, [promise]);
+      return;
+    }
+    stop();
+    apply(mapSet, resultPromises, [n, parent]);
+  });
+  // In case a termination keeps the inspector from getting that far.
+  nativeSetImmediate(stop);
+}
+
+/** Lets cell `n`'s result promise go once it has settled. The inspector chained onto it first, so it has seen that by then. */
+function releaseResult(n) {
+  const result = apply(mapGet, resultPromises, [n]);
+  if (result === undefined) return;
+  const drop = () => void apply(mapDelete, resultPromises, [n]);
+  // eslint-disable-next-line @typescript-eslint/no-floating-promises -- drop handles both ways; then as captured, since a cell can replace it.
+  apply(whenSettled, result, [drop, drop]);
+}
+
 // Yields one macrotask. Code the inspector dispatches calls this, and Node
 // and Deno dispatch a message that arrives while JavaScript runs from a V8
 // interrupt, which can land inside their timer code. A setTimeout there can
@@ -344,6 +387,7 @@ let stoppedWork = 0;
  */
 function begin(n) {
   if (n <= stoppedWork) return false;
+  releaseResult(n);
   owners?.enterWith(n);
   return true;
 }
@@ -612,15 +656,20 @@ globalThis.__cdpk = {
   formatJson: async (value, work) => JSON.stringify(await runAs(work, () => jupyter.namespace.format(value))),
   // ganymede.signal (#418, #421): a new one as each cell starts; the host
   // aborts the running ones on interrupt.
-  startCell() {
+  startCell(n) {
     sendingIsOver();
     jupyter.startCell();
+    if (promiseHooks && n !== undefined) keepResult(n);
   },
   // `abandoned` numbers the work the interrupt stopped (#656): the timers it
   // has set stay quiet, and its waits never end. Work that ended by itself gets
   // the timeouts and waits kept back.
   abortSignal(cellRunning, abandoned = []) {
-    for (const n of abandoned) if (!readers.has(n)) stopped.set(n, epoch);
+    for (const n of abandoned) {
+      if (!readers.has(n)) stopped.set(n, epoch);
+      // It may never settle, so it would be kept for good (#670).
+      apply(mapDelete, resultPromises, [n]);
+    }
     epoch++;
     stopping = new Set();
     for (const decide of due) nativeSetImmediate(decide);
