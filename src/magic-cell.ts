@@ -116,8 +116,12 @@ function sqlStatements(body: string): { statements: SqlStatement[]; error?: stri
       }
       runs = true;
     } else {
-      const inside = region.kind === "quoted" ? /\$\{[^}]*\}/.exec(body.slice(region.from, region.to))?.[0] : undefined;
-      if (inside !== undefined) {
+      // The first ${...}: a pattern would look for its "}" from each "${" (#660).
+      const quoted = region.kind === "quoted" ? body.slice(region.from, region.to) : "";
+      const open = quoted.indexOf("${");
+      const close = open === -1 ? -1 : quoted.indexOf("}", open + 2);
+      if (close !== -1) {
+        const inside = quoted.slice(open, close + 1);
         error ??= `%%sql: ${inside} is inside quotes, so it would be text and not a value. Take the quotes away.`;
       }
       add(text);

@@ -127,8 +127,10 @@ function typeStripper(choice: TypeStripperName | TypeStripper = "esbuild"): Type
 }
 
 // esbuild compiles `import x = require("m")` to a `require` call, which a
-// cell doesn't have (#143); `import type x = require("m")` is erased.
-const IMPORT_REQUIRE = /^\s*(?:export\s+)?import\s+(?!type\s)[\w$]+\s*=\s*require\s*\(/m;
+// cell doesn't have (#143); `import type x = require("m")` is erased. The
+// indent stays on its line: `^\s*` would cross blank lines from each of them,
+// which takes seconds on a cell of many (#660).
+const IMPORT_REQUIRE = /^[^\S\n\r\u2028\u2029]*(?:export\s+)?import\s+(?!type\s)[\w$]+\s*=\s*require\s*\(/m;
 
 /** The stripper's output, with its source map's `mappings` when asked for. */
 function stripTypesMapped(code: string, options: CellTransformOptions, sourcemap: boolean): { code: string; mappings: string } {

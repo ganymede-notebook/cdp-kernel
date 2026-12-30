@@ -15,6 +15,33 @@ const REGEX_AFTER_WORD = new Set([
 ]);
 
 /**
+ * Where the run of characters matching `char`, a one-character class without
+ * the g or y flag, that ends at `end` starts; `end` (at most the code's
+ * length) when there is none. It goes by code point, for classes such as
+ * \p{ID_Continue}; half of a pair that `end` splits counts alone.
+ *
+ * It costs the length of the run. A pattern such as /[\w$]*$/ run on the code
+ * before the cursor tries again from each character of every run, which takes
+ * seconds on a long pasted string (#660).
+ */
+export function runStart(code: string, end: number, char: RegExp): number {
+  let start = Math.min(end, code.length);
+  while (start > 0) {
+    let from = start - 1;
+    if (from > 0 && /^[\ud800-\udbff][\udc00-\udfff]$/.test(code.slice(from - 1, start))) from--;
+    if (!char.test(code.slice(from, start))) break;
+    start = from;
+  }
+  return start;
+}
+
+/** Where the "(" is when "(" and any whitespace come right before `cursor`, as in "add(|"; else -1. */
+export function openParenBefore(code: string, cursor: number): number {
+  const paren = runStart(code, cursor, /\s/) - 1;
+  return code[paren] === "(" ? paren : -1;
+}
+
+/**
  * Whether a `/` at `i` (not starting a comment) begins a regex literal: the
  * usual heuristic, true unless the previous token can end an operand (a
  * name, number, closing bracket or string). It can't tell `a++ / b` or a
@@ -26,7 +53,7 @@ function startsRegex(code: string, i: number): boolean {
   if (j < 0) return true;
   const prev = code[j];
   if (/[\w$]/.test(prev)) {
-    const word = /[\w$]+$/.exec(code.slice(0, j + 1))?.[0] ?? "";
+    const word = code.slice(runStart(code, j + 1, /[\w$]/), j + 1);
     return REGEX_AFTER_WORD.has(word);
   }
   return !/[)\]}'"`]/.test(prev);
@@ -99,8 +126,7 @@ export function checkIsComplete(code: string): IsCompleteReply {
 
 /** The dotted expression ending at the cursor, e.g. "Math.fl". */
 export function exprAtCursor(code: string, cursor: number): string {
-  const m = /[\w$.]+$/.exec(code.slice(0, cursor));
-  return m ? m[0] : "";
+  return code.slice(runStart(code, cursor, /[\w$.]/), cursor);
 }
 
 /**
@@ -111,10 +137,11 @@ export function exprAtCursor(code: string, cursor: number): string {
 export function inspectTarget(code: string, cursor: number): string | null {
   let end = cursor;
   // Inside a call's parentheses with nothing typed yet: "add(|".
-  const before = code.slice(0, cursor);
-  const call = /([\w$.]+)\(\s*$/.exec(before);
-  if (call) end = cursor - (before.length - before.lastIndexOf("(", cursor));
-  const head = /[\w$.]*$/.exec(code.slice(0, end))?.[0] ?? "";
+  const paren = openParenBefore(code, cursor);
+  const call = paren !== -1 && runStart(code, paren, /[\w$.]/) < paren;
+  // A cursor past the end of the code stays as far past the "(".
+  if (call) end = cursor - (Math.min(cursor, code.length) - paren);
+  const head = code.slice(runStart(code, end, /[\w$.]/), end);
   const tail = call ? "" : (/^[\w$]*/.exec(code.slice(end))?.[0] ?? "");
   const path = (head + tail).replace(/\.$/, "");
   return /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(path) ? path : null;

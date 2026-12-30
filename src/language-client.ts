@@ -8,6 +8,7 @@
 // run it. No Node imports.
 
 import type { CellDiagnostic, CellSpan, CompletionResult, RenameResult, SignatureHelp } from "./notebook-types-core.ts";
+import { openParenBefore, runStart } from "./text.ts";
 
 export type WorkerRequest =
   | { type: "cell"; code: string }
@@ -48,15 +49,18 @@ export const BUDGET_MS = 500;
 export const LOADING_MS = 5000;
 const IDLE_MS = 10 * 60 * 1000;
 
+const NAME_CHAR = /[$\p{ID_Continue}]/u;
+
 /**
  * Whether there is a name where NotebookTypesCore.quickInfo looks: the callee
  * right after "name(", else the word the cursor is in, just after or before.
  * A number isn't one.
  */
 function atName(code: string, cursor: number): boolean {
-  const before = code.slice(0, cursor);
-  const word = /([$\p{ID_Continue}]+)\(\s*$/u.exec(before)?.[1] ??
-    /[$\p{ID_Continue}]*$/u.exec(before)![0] + /^[$\p{ID_Continue}]*/u.exec(code.slice(cursor))![0];
+  const paren = openParenBefore(code, cursor);
+  const callee = paren === -1 ? "" : code.slice(runStart(code, paren, NAME_CHAR), paren);
+  const word = callee ||
+    code.slice(runStart(code, cursor, NAME_CHAR), cursor) + /^[$\p{ID_Continue}]*/u.exec(code.slice(cursor))![0];
   return word !== "" && !/^\d/.test(word);
 }
 
