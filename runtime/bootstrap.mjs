@@ -358,15 +358,75 @@ function isRuntimeFrame(file) {
   return /^(?:node|ext):/.test(file) || file.startsWith(kernelDir) || file.startsWith(kernelPath);
 }
 
+/** Whether a stack frame is a cell's own code: it names no file. eval's name none either, so they don't count. */
+const isCellFrame = (frame) => !frame.isEval() && !frame.getFileName();
+
+/** How many loads of the kernel's own libraries, such as Vega, are under way (#661). */
+let loading = 0;
+/** When the last of them ended. */
+let loadEnded = 0;
+/**
+ * Runs `start`, which loads a library, apart from the cell that needs it
+ * first: later cells share the library, so an interrupt leaves the load alone.
+ * A module whose evaluation is terminated never finishes, and every later
+ * import of it waits forever.
+ *
+ * @template T
+ * @param {() => Promise<T>} start
+ * @returns {Promise<T>}
+ */
+function load(start) {
+  loading++;
+  const done = () => {
+    loading--;
+    loadEnded = now();
+  };
+  // In a task of its own, so that no cell is below it on the stack. A microtask
+  // would be dropped if the cell's code is terminated before it runs.
+  const loaded = runAs(undefined, () => yieldTask().then(start));
+  loaded.then(done, done);
+  return loaded;
+}
+
+/** Waits that came due while their work was being stopped; see unlessStopped(). */
+let due = [];
+
+/**
+ * `promise`, as the running cell or comm handler waits for it: once that is
+ * stopped, the wait never settles, so the code after it doesn't run. What the
+ * kernel shares between cells, such as a load, goes on. Work that has read
+ * ganymede.signal goes on too, as with its timers.
+ *
+ * @template T
+ * @param {Promise<T>} promise
+ * @returns {Promise<T>}
+ */
+function unlessStopped(promise) {
+  const n = ownerNow();
+  if (n === undefined) return promise;
+  const at = epoch;
+  return new NativePromise((resolve) => {
+    const decide = () => {
+      if (at <= stopped.get(n)) return;
+      // Not known until the interrupt ends whether it stops this work.
+      if (stopping.has(n) && !readers.has(n)) due.push(decide);
+      else resolve(promise);
+    };
+    promise.then(decide, decide);
+  });
+}
+
 /**
  * What runs right now. The inspector evaluates this in the middle of it, so
  * the stack below this call is that code's. "idle", "runtime" when the
- * innermost code is the runtime's own, or "cell".
+ * innermost code is the runtime's own, "cell", or "loading" when `loads` and
+ * no cell's code is on the stack.
  */
-function running() {
+function running(loads) {
   const { prepareStackTrace, stackTraceLimit } = NativeError;
   try {
-    NativeError.stackTraceLimit = 30;
+    // While a library loads, all of it: a cell's frame may be far down.
+    NativeError.stackTraceLimit = loads ? Infinity : 30;
     NativeError.prepareStackTrace = (_, frames) => frames;
     const frames = new NativeError().stack;
     if (!isArray(frames)) return "runtime";
@@ -374,6 +434,7 @@ function running() {
     // functions, such as Array.prototype.map, have no line.
     const below = frames.slice(3).filter((frame) => frame.getLineNumber() !== null);
     if (below.length === 0) return "idle";
+    if (loads && !below.some(isCellFrame)) return "loading";
     return isRuntimeFrame(below[0].getFileName() ?? "") ? "runtime" : "cell";
   } finally {
     NativeError.prepareStackTrace = prepareStackTrace;
@@ -382,14 +443,21 @@ function running() {
 }
 
 /** Whether the event loop has turned since an "idle" answer of an interrupt armed this. */
-let turn = { since: 0, at: 0, turned: true };
+let turn = { since: 0, at: 0, turned: true, answers: 0 };
+/**
+ * While a library loads: how many answers have to find microtasks, with the
+ * loop not turning, before they are taken to be a cell's. Time alone won't do,
+ * as a load can block the thread for seconds, which is one answer. The answers
+ * have to span `patience` too: 100 of them take well under a second.
+ */
+const LOAD_ANSWERS = 100;
 
 /** Whether the event loop hasn't turned for some time after an "idle" answer. */
 function inMicrotasks(since) {
   // A new one once the last has fired: the cell may turn the loop, then stay
   // in microtasks. And one for each interrupt, should a termination lose it.
   if (turn.since !== since || turn.turned) {
-    const probe = (turn = { since, at: now(), turned: false });
+    const probe = (turn = { since, at: now(), turned: false, answers: 0 });
     nativeSetImmediate(() => (probe.turned = true));
     return false;
   }
@@ -405,6 +473,14 @@ function inMicrotasks(since) {
  * two microtasks of a loop of them there are no frames either, but then the
  * event loop doesn't turn.
  *
+ * While a library of the kernel's own loads, what isn't a cell's code is
+ * taken to be the load, and "nothing runs" is answered "loading", which the
+ * host never terminates. Microtasks then may be the load's too: the answer is
+ * "wait", to be asked again, until LOAD_ANSWERS of them over `patience` ms.
+ * For `patience` ms after a load that ended during this interrupt, "wait" is
+ * answered in place of "loading": the load is over, but what runs then mustn't
+ * be terminated yet, nor counted as nothing running.
+ *
  * In the middle of send() the answer is "sending", and send() writes the held
  * marker at its end.
  */
@@ -416,9 +492,17 @@ function interrupting(n, work, since, patience, unsettled) {
     heldAfterSend = n;
     return "sending";
   }
-  const what = running();
-  if (what === "idle" && !inMicrotasks(since)) return what;
-  if (what === "runtime" && now() - since < patience) return what;
+  // Also just after a load that ended during this interrupt: the time it took,
+  // with the thread blocked say, mustn't count against what runs now.
+  const loads = loading > 0 || (loadEnded >= since && now() - loadEnded < patience);
+  const what = running(loads);
+  if (what === "loading") return loading > 0 ? what : "wait";
+  if (what === "idle") {
+    if (!inMicrotasks(since)) return loading > 0 ? "loading" : what;
+    if (loading > 0 && (++turn.answers < LOAD_ANSWERS || now() - turn.at < patience)) return "wait";
+  } else if (what === "runtime" && now() - since < patience) {
+    return what;
+  }
   holdFor(n);
   return "held";
 }
@@ -511,15 +595,21 @@ globalThis.__cdpk = {
   },
   barrier,
   hold,
+  // What ganymede.chart and ganymede.sql load on first use, and a cell's wait
+  // for it (#661).
+  load,
+  unlessStopped,
   // inspect_request (#10). CDP targets find the value with
   // throwOnSideEffect and describe it here; Bun resolves the path here
   // too, by descriptor, so nothing runs.
   describeForInspect: (value, detail) => describeValue(value, { inspect: inspectPlain, detail }),
   inspectPath: (path, detail) => inspectPath(path, { inspect: inspectPlain, detail }),
   resolvePath,
-  broadcastResult: jupyter.broadcastResult,
+  // Both under the host's work number, so that an interrupt ends their waits
+  // too (#661).
+  broadcastResult: (n, result, work) => runAs(work, () => jupyter.broadcastResult(n, result)),
   // execute_request's user_expressions (#340).
-  formatJson: async (value) => JSON.stringify(await jupyter.namespace.format(value)),
+  formatJson: async (value, work) => JSON.stringify(await runAs(work, () => jupyter.namespace.format(value))),
   // ganymede.signal (#418, #421): a new one as each cell starts; the host
   // aborts the running ones on interrupt.
   startCell() {
@@ -527,11 +617,14 @@ globalThis.__cdpk = {
     jupyter.startCell();
   },
   // `abandoned` numbers the work the interrupt stopped (#656): the timers it
-  // has set stay quiet. Work that ended by itself gets the timeouts kept back.
+  // has set stay quiet, and its waits never end. Work that ended by itself gets
+  // the timeouts and waits kept back.
   abortSignal(cellRunning, abandoned = []) {
     for (const n of abandoned) if (!readers.has(n)) stopped.set(n, epoch);
     epoch++;
     stopping = new Set();
+    for (const decide of due) nativeSetImmediate(decide);
+    due = [];
     // Each in a later task: a later interrupt couldn't reach it from inside
     // this call, and a clear in between, say by an abort listener, counts.
     for (const [id, run] of kept) {

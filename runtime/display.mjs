@@ -518,16 +518,24 @@ export function createJupyter(host) {
     return load(specifier);
   };
 
+  // Where the runtime has it, loads run apart from the cell, so that an
+  // interrupt leaves them alone (#661).
+  const loadApart = (start) => (globalThis.__cdpk?.load ?? ((run) => run()))(start);
+  // And there a stopped cell's wait for such a load never ends.
+  const unlessStopped = (promise) => (globalThis.__cdpk?.unlessStopped ?? ((same) => same))(promise);
+
   // ganymede.sql (#477): DuckDB, loaded on the first query; an interrupt
   // (ganymede.signal) interrupts the query.
   const sql = createSql({
     importModule: cellImport("ganymede.sql"),
+    load: loadApart,
+    unlessStopped,
     mapped: (specifier) => globalThis.__cdpk?.mapped?.(specifier) ?? null,
     signal: () => signalNow(),
   });
 
   // ganymede.chart (#479): vega, vega-lite or linkedom, loaded on first use.
-  const chart = createChart({ importModule: cellImport("ganymede.chart"), summarizeSpec: summarizeChart });
+  const chart = createChart({ importModule: cellImport("ganymede.chart"), load: loadApart, unlessStopped, summarizeSpec: summarizeChart });
 
   const comms = createComms((msgType, content, metadata, buffers) => host.send(msgType, content, metadata, buffers));
   // Tables cut by the cap page through the kernel over a comm (ganymede#747).

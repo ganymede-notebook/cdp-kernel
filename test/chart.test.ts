@@ -428,3 +428,29 @@ test("Plotly summary: axis titles, layout ranges, categories and several traces"
   assert.match(many, /^Plotly scatter chart: 12 traces, y \(1 to 1\)\n/);
   assert.match(many, /\n {2}trace 10: scatter, 1 point\n {2}\.\.\. 2 more traces$/);
 });
+
+test("linkedom and Vega load through the load option (#661)", async () => {
+  const { vega, vl } = fakeVega();
+  let inside = false;
+  const seen: [string, boolean][] = [];
+  const chart = createChart({
+    load: (start) => {
+      inside = true;
+      try {
+        return start();
+      } finally {
+        inside = false;
+      }
+    },
+    importModule: async (s) => {
+      seen.push([s, inside]);
+      if (s === LINKEDOM) return { parseHTML: () => ({ document: {} }) };
+      return s === VEGA ? vega : vl;
+    },
+  });
+  await show(chart({ mark: "bar" }));
+  // Plot itself is the cell's; the document it needs is the kernel's. It fails
+  // on the fake document, after the load.
+  await assert.rejects(show(chart({ plot: () => ({}), barY() {} }, {})));
+  assert.deepEqual(seen, [[VEGA, true], [VEGA_LITE, true], [LINKEDOM, true]]);
+});

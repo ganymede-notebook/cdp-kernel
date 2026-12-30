@@ -7,6 +7,12 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- On Node and Deno, an interrupt while `ganymede.chart` or `ganymede.sql`
+  loads its library for the first time no longer stops the load. Before,
+  later cells with a chart or a query could hang until a restart, or Deno
+  could exit. The interrupted cell's wait for the library never ends,
+  unless the cell read `ganymede.signal`
+  ([#661](https://github.com/ganymede-notebook/cdp-kernel/issues/661)).
 - A long unbroken run of word characters, such as a pasted hex string, no
   longer holds up the kernel for seconds at Shift-Tab, Tab or the check for
   whether a cell is complete. A cell with tens of thousands of blank lines,

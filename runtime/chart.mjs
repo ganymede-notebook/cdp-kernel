@@ -463,27 +463,30 @@ async function loadVega(importModule, specifiers) {
 /**
  * @param {{
  *   importModule: (specifier: string) => Promise<any>,
+ *   load?: <T>(start: () => Promise<T>) => Promise<T>,
+ *   unlessStopped?: <T>(promise: Promise<T>) => Promise<T>,
  *   summarizeSpec?: (spec: object) => string | undefined,
  *   warn?: (message: string) => void,
  * }} options
  */
-export function createChart({ importModule, summarizeSpec, warn = (m) => console.warn(m) }) {
+export function createChart({ importModule, load = (start) => start(), unlessStopped = (promise) => promise, summarizeSpec, warn = (m) => console.warn(m) }) {
   let dom;
   async function document() {
     if (globalThis.document && typeof globalThis.document.createElementNS === "function") return globalThis.document;
     // A failed load isn't kept, so the next chart tries again.
-    dom ??= importModule(LINKEDOM)
-      .then(({ parseHTML }) => parseHTML("<!doctype html><html><body></body></html>").document)
-      .catch((err) => {
-        dom = undefined;
-        throw err;
-      });
+    dom ??= load(async () => {
+      const { parseHTML } = await importModule(LINKEDOM);
+      return parseHTML("<!doctype html><html><body></body></html>").document;
+    }).catch((err) => {
+      dom = undefined;
+      throw err;
+    });
     return dom;
   }
 
   async function renderVega(spec, options) {
     const keepSpec = isObject(options) && options.spec === true;
-    const [vega, vl] = await loadVega(importModule, isVegaSpec(spec) ? [VEGA] : [VEGA, VEGA_LITE]);
+    const [vega, vl] = await unlessStopped(load(() => loadVega(importModule, isVegaSpec(spec) ? [VEGA] : [VEGA, VEGA_LITE])));
     const config = mergeConfig(VEGA_CONFIG, spec.config);
     const vgSpec = vl ? vl.compile({ ...spec, config }).spec : { ...spec, config };
     const view = new vega.View(vega.parse(vgSpec), { renderer: "none" });
@@ -508,7 +511,7 @@ export function createChart({ importModule, summarizeSpec, warn = (m) => console
     const { title, subtitle, caption, ...rest } = options;
     const color = isObject(rest.color) ? rest.color : undefined;
     const wantLegend = Boolean(color?.legend);
-    const plotOptions = { ...rest, document: await document(), figure: false };
+    const plotOptions = { ...rest, document: await unlessStopped(document()), figure: false };
     if (color) plotOptions.color = { ...color, legend: false };
     // Only the color legend is drawn; Plot would put the others in an
     // HTML figure, which a reader that shows only images drops.
@@ -548,24 +551,23 @@ export function createChart({ importModule, summarizeSpec, warn = (m) => console
       const bundle = { "image/svg+xml": withNamespace(first.outerHTML) };
       return { [$display]: () => bundle };
     }
-    let pending;
-    const render = () =>
-      (pending ??= (async () => {
-        const bundle = spec ? await renderVega(spec, second) : await renderPlot(first, second);
-        const size = bundle["image/svg+xml"].length;
-        if (size > WARN_BYTES) {
-          warn(
-            `ganymede.chart: the SVG is ${(size / 1e6).toFixed(1)} MB, which makes the notebook large; ` +
-              "aggregate or sample the data first",
-          );
-        }
-        return bundle;
-      })().catch((err) => {
-        // Not kept, so displaying the chart again retries.
-        pending = undefined;
-        throw err;
-      }));
-    return { [$display]: render };
+    // Kept once drawn. A render under way isn't shared: an interrupt can
+    // terminate one, which then never settles (#661).
+    let drawn;
+    const render = async () => {
+      if (drawn) return drawn;
+      const bundle = spec ? await renderVega(spec, second) : await renderPlot(first, second);
+      const size = bundle["image/svg+xml"].length;
+      if (size > WARN_BYTES) {
+        warn(
+          `ganymede.chart: the SVG is ${(size / 1e6).toFixed(1)} MB, which makes the notebook large; ` +
+            "aggregate or sample the data first",
+        );
+      }
+      return (drawn = bundle);
+    };
+    // Again around the whole: the render may wait too, say for a spec's data URL.
+    return { [$display]: () => unlessStopped(render()) };
   }
 
   return chart;

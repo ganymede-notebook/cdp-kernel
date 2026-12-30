@@ -234,10 +234,35 @@ JavaScript is running, so the stack shows what that is:
   the host asks until 20 answers in a row say that nothing runs, and the
   target says so only while the event loop keeps turning. A cell or comm
   handler that hasn't begun is told not to.
+- **A library of the kernel's own, loading.** On first use,
+  `ganymede.chart` loads linkedom or Vega, and `ganymede.sql` loads
+  DuckDB. Later cells share them, and a module whose evaluation is
+  terminated never finishes, so they load in a task of their own, apart
+  from the cell that needs them first (`__cdpk.load`). While one loads,
+  code with no frame of a cell's on the stack is taken to be the load, and
+  isn't terminated, however many interrupts come. The host abandons the
+  cell's call and the load goes on. A cell's own code is still terminated.
+  Microtasks with no frames may be the load's as well, so they are
+  terminated only once 100 answers over at least 1 s have found them, with
+  the event loop not turning. For 1 s after a load that ended during the
+  interrupt, code with no frame of a cell's isn't terminated either, so that
+  the time the load blocked the runtime isn't held against it.
 
-The host stops asking after 2 s. Unless it has stopped before, after those
-20 answers or because all that was to be stopped has ended, it then
-terminates, whatever the answer.
+The host stops asking after 2 s, or once the runtime answers again if it
+was blocked then. Unless it has stopped before, after those 20 answers or
+because all that was to be stopped has ended, it then terminates, unless
+the last answer was that a library is loading, that its microtasks may be
+running, or that it has just ended.
+
+The cell that was waiting for a library isn't terminated. Its wait, for a
+chart to render or for `ganymede.sql.connection()` or `close()`, never
+ends once the cell is stopped, so the code after it doesn't run, and a
+chart it was waiting for isn't rendered for it. As with its timers, a cell
+that has read `ganymede.signal` goes on, and so does any cell on a target
+that can't tell whose work is whose. A `ganymede.sql` query reads the
+signal, so it fails with its reason. A chart that is a cell's last
+expression is formatted by the host in a call of its own, whose wait an
+interrupt ends the same way, so the chart doesn't appear.
 
 A loop that yields, such as one that sleeps between steps, is mostly
 between two of them when asked, with nothing to terminate. So an
@@ -305,16 +330,26 @@ Some limits remain:
 - So can a loop that sleeps through a module's function, such as
   `await delay(5)` with `delay` imported from your own `./util.ts` or from
   npm: the module set the timer, not the cell.
-- An interrupt during an `import()` can end the module's own top-level code
-  where it stands. Every later import of that module then waits forever.
-  Restart the kernel.
-- A promise that waits on a timer of the interrupted cell never settles. A
-  later cell that shares it, say one that a function from an earlier cell
-  cached, waits too.
+- An interrupt during a cell's own `import()` can end the module's
+  top-level code where it stands. Every later import of that module then
+  waits forever. Restart the kernel. The libraries the kernel loads itself
+  aren't affected.
+- A promise that waits on a timer of the interrupted cell never settles,
+  nor does one that waits for its chart or its
+  `ganymede.sql.connection()`. A later cell that shares it, say one that a
+  function from an earlier cell or a module cached, waits too.
 - Work that had read `ganymede.signal` when the interrupt ended runs on
   unless it heeds it.
 - A Node target below 24 launched without the flag, as under a Deno host,
-  can't tell whose a timer is, so a loop that waits on one can run on.
+  can't tell whose a timer is, so a loop that waits on one can run on. So
+  can the code after a wait for a chart or for DuckDB to load.
+- While `ganymede.chart` or `ganymede.sql` loads its library, no interrupt
+  terminates code with no frame of a cell's on the stack. An endless loop
+  there, in the library or in a module's callback, needs a restart of the
+  kernel. A load that stays in microtasks for more than a second can be
+  taken for a cell's and terminated; restart the kernel then too. So can a
+  cell's loop that runs in the same batch of microtasks as a step of the
+  load: ending it can end the load for good.
 - Deno can still exit for a timer imported from `node:timers`, or an
   `AbortSignal.timeout` listener. The runtime calls these itself, so they
   don't run in a microtask as the global timers' callbacks do, and Deno
@@ -322,6 +357,8 @@ Some limits remain:
   state is gone, and starts a new runtime on the next cell.
 - Interrupting a loop that waits on a file can also, now and then, end Deno
   itself. The kernel reports that in the same way.
+- So can, rarely, an interrupt that lands in DuckDB's own JavaScript while
+  a `ganymede.sql` query runs on Deno.
 
 Then it calls `__cdpk.abortSignal()`, which aborts
 [`ganymede.signal`](ganymede-api.md#stopping-on-interrupt-ganymede-signal), so

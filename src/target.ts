@@ -431,6 +431,11 @@ export class Target implements KernelTarget {
   #questions = 0;
   /** The numbers of the cells and comm handlers whose call hasn't settled. */
   readonly #unsettled = new Set<number>();
+  /**
+   * The calls in flight that format a result, by work number: the shell call
+   * each was sent as. Not in #unsettled: an interrupt doesn't wait for them.
+   */
+  readonly #formatting = new Map<number, number>();
   #terminations = 0;
   /**
    * The termination the runtime hasn't yet shown to have outlived, or 0: an
@@ -954,10 +959,11 @@ export class Target implements KernelTarget {
       // Those a termination may have ended, or, without one, those sent
       // before the interrupt: not the calls since, such as to format the
       // result of a cell that ended by itself.
-      const cut = await this.#stopRunning(had);
+      const cut = await this.#stopRunning(had, lastSent);
       // Read first: abandoning their calls ends them. What ended by itself
       // isn't stopped, and what it left behind runs on (#656).
-      const abandoned = [...this.#unsettled];
+      // A formatting call that is dropped is stopped too (#661).
+      const abandoned = [...this.#unsettled, ...this.#formattingUpTo(cut ?? lastSent)];
       this.#shell.abandonPending(cut ?? lastSent);
       await this.#abortSignal(cellRunning, abandoned);
     } catch (err) {
@@ -970,6 +976,11 @@ export class Target implements KernelTarget {
         });
       }
     }
+  }
+
+  /** The numbers of the formatting calls that were sent up to shell call `sent`. */
+  #formattingUpTo(sent: number): number[] {
+    return [...this.#formatting].flatMap(([work, call]) => call <= sent ? [work] : []);
   }
 
   /**
@@ -985,12 +996,15 @@ export class Target implements KernelTarget {
    * STOP_MS by the target's clock and twice that by this one. When nothing
    * runs, there is nothing to terminate, and a cell that hasn't begun is told
    * not to. A cell of awaits also has no frames between two of them, so
-   * "nothing runs" takes IDLE_ANSWERS such answers in a row.
+   * "nothing runs" takes IDLE_ANSWERS such answers in a row. "loading" says
+   * that only a library of the kernel's own may be running, and "wait" that
+   * what runs may yet be its, or be charged for the time it took: neither is
+   * terminated at the deadline (#661).
    *
    * Resolves to the last shell call sent when the termination was, or to
    * undefined without one.
    */
-  async #stopRunning(had: boolean): Promise<number | undefined> {
+  async #stopRunning(had: boolean, lastSent: number): Promise<number | undefined> {
     const since = Date.now();
     // All that was to be stopped has ended by itself: what runs now is the
     // kernel's, or a callback left behind.
@@ -1021,7 +1035,7 @@ export class Target implements KernelTarget {
       };
       const answer = await this.#control
         .send("Runtime.evaluate", {
-          expression: `${SHIM}.interrupting(${n}, ${this.#work}, ${since}, ${STOP_MS}, [${[...this.#unsettled]}])`,
+          expression: `${SHIM}.interrupting(${n}, ${this.#work}, ${since}, ${STOP_MS}, [${[...this.#unsettled, ...this.#formattingUpTo(lastSent)]}])`,
           contextId: this.#contextId,
           returnByValue: true,
         })
@@ -1038,9 +1052,11 @@ export class Target implements KernelTarget {
         await Promise.all(sent);
         return cut;
       }
-      idle = answer === "idle" ? idle + 1 : 0;
+      idle = answer === "idle" || answer === "loading" ? idle + 1 : 0;
       if (idle >= IDLE_ANSWERS) return;
       if (Date.now() - since >= 2 * STOP_MS) {
+        // A load is left to go on, and the interrupt ends without it.
+        if (answer === "loading" || answer === "wait") return;
         await terminate();
         return cut;
       }
@@ -1128,6 +1144,19 @@ export class Target implements KernelTarget {
     });
   }
 
+  /** A call that formats a result, with a work number for its waits, as a cell has. */
+  async #callFormatting(functionDeclaration: string, args: CdpParams[]): Promise<CdpParams> {
+    const work = ++this.#work;
+    const call = this.#callAsyncFunctionOn(functionDeclaration, [...args, { value: work }]);
+    // Sent above, so it is the latest.
+    this.#formatting.set(work, this.#shell.lastSent);
+    try {
+      return await call;
+    } finally {
+      this.#formatting.delete(work);
+    }
+  }
+
   /** The broadcastResult step of Deno's execute flow (jupyter/mod.rs). */
   async broadcastResult(executionCount: number, result: RemoteObject): Promise<void> {
     const arg = result.objectId
@@ -1137,7 +1166,7 @@ export class Target implements KernelTarget {
       : { value: result.value };
     // An async $display method can still be running when interrupt()
     // abandons the call (#135).
-    await this.#callAsyncFunctionOn(`function (n, r) { return globalThis.${SHIM}.broadcastResult(n, r); }`, [
+    await this.#callFormatting(`function (n, r, work) { return globalThis.${SHIM}.broadcastResult(n, r, work); }`, [
       { value: executionCount },
       arg,
     ]).catch(interrupted("Execution"));
@@ -1149,7 +1178,7 @@ export class Target implements KernelTarget {
       : value.unserializableValue !== undefined
       ? { unserializableValue: value.unserializableValue }
       : { value: value.value };
-    const res = await this.#callAsyncFunctionOn(`function (v) { return globalThis.${SHIM}.formatJson(v); }`, [arg])
+    const res = await this.#callFormatting(`function (v, work) { return globalThis.${SHIM}.formatJson(v, work); }`, [arg])
       .catch(interrupted("Execution"));
     const thrown = res.exceptionDetails as { exception?: RemoteObject; text?: string } | undefined;
     if (thrown) throw new Error(thrown.exception?.description ?? thrown.text ?? "the value could not be formatted");
