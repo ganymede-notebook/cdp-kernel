@@ -495,10 +495,9 @@ function interrupting(n, work, since, patience, unsettled) {
   // with the thread blocked say, mustn't count against what runs now.
   const loads = loading > 0 || (loadEnded >= since && now() - loadEnded < patience);
   const what = running(loads);
-  const loadAnswer = loading > 0 ? "loading" : "wait";
-  if (what === "loading") return loadAnswer;
+  if (what === "loading") return loading > 0 ? what : "wait";
   if (what === "idle") {
-    if (!inMicrotasks(since)) return loads ? loadAnswer : what;
+    if (!inMicrotasks(since)) return loading > 0 ? "loading" : what;
     if (loading > 0 && (++turn.answers < LOAD_ANSWERS || now() - turn.at < patience)) return "wait";
   } else if (what === "runtime" && now() - since < patience) {
     return what;

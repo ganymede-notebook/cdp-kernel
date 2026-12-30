@@ -456,7 +456,7 @@ for (const runtime of ["node", "deno"] as const) {
       const after = await microtasks(before);
       await new Promise((r) => setTimeout(r, 5));
       JSON.stringify([during, after, await ask(Date.now())])`);
-    assert.equal(answers, '["wait",["wait","held"],"held"]');
+    assert.equal(answers, '["wait",["idle","held"],"held"]');
   });
 
   test(`${runtime}: a load that has ended, or failed, no longer shields library code`, { skip }, async (t) => {
