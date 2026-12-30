@@ -475,7 +475,10 @@ function inMicrotasks(since) {
  * While a library of the kernel's own loads, what isn't a cell's code is
  * taken to be the load, and "nothing runs" is answered "loading", which the
  * host never terminates. Microtasks then may be the load's too: the answer is
- * "microtasks" until LOAD_ANSWERS of them over `patience` ms.
+ * "wait", to be asked again, until LOAD_ANSWERS of them over `patience` ms.
+ * For `patience` ms after a load that ended during this interrupt, "wait" is
+ * answered in place of "loading": the load is over, but what runs then mustn't
+ * be terminated yet, nor counted as nothing running.
  *
  * In the middle of send() the answer is "sending", and send() writes the held
  * marker at its end.
@@ -492,10 +495,11 @@ function interrupting(n, work, since, patience, unsettled) {
   // with the thread blocked say, mustn't count against what runs now.
   const loads = loading > 0 || (loadEnded >= since && now() - loadEnded < patience);
   const what = running(loads);
-  if (what === "loading") return what;
+  const loadAnswer = loading > 0 ? "loading" : "wait";
+  if (what === "loading") return loadAnswer;
   if (what === "idle") {
-    if (!inMicrotasks(since)) return loads ? "loading" : what;
-    if (loading > 0 && (++turn.answers < LOAD_ANSWERS || now() - turn.at < patience)) return "microtasks";
+    if (!inMicrotasks(since)) return loads ? loadAnswer : what;
+    if (loading > 0 && (++turn.answers < LOAD_ANSWERS || now() - turn.at < patience)) return "wait";
   } else if (what === "runtime" && now() - since < patience) {
     return what;
   }
@@ -601,9 +605,11 @@ globalThis.__cdpk = {
   describeForInspect: (value, detail) => describeValue(value, { inspect: inspectPlain, detail }),
   inspectPath: (path, detail) => inspectPath(path, { inspect: inspectPlain, detail }),
   resolvePath,
-  broadcastResult: jupyter.broadcastResult,
+  // Both under the host's work number, so that an interrupt ends their waits
+  // too (#661).
+  broadcastResult: (n, result, work) => runAs(work, () => jupyter.broadcastResult(n, result)),
   // execute_request's user_expressions (#340).
-  formatJson: async (value) => JSON.stringify(await jupyter.namespace.format(value)),
+  formatJson: async (value, work) => JSON.stringify(await runAs(work, () => jupyter.namespace.format(value))),
   // ganymede.signal (#418, #421): a new one as each cell starts; the host
   // aborts the running ones on interrupt.
   startCell() {

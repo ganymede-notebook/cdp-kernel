@@ -1,12 +1,15 @@
 // An interrupt leaves alone the libraries the kernel loads on first use (#661):
 // a module whose evaluation is terminated never finishes, and every later
 // import of it waits forever. A cell's own code is still terminated.
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { KernelCore } from "../src/kernel-core.ts";
+import { Interrupted, Target } from "../src/target.ts";
+import { FakeChannels } from "./fake-channels.ts";
 import { bounded, hasDeno, interrupt, launch, sleep } from "./interrupt-harness.ts";
 
 type Kernel = Awaited<ReturnType<typeof launch>>;
@@ -34,14 +37,68 @@ const blockingCode = (code: string) => library(`import { spawnSync } from "node:
 const blockingLibrary = () => blockingCode(`${block(2_500)} for (let i = 0; i < 50; i++) ${TIMER}`);
 const microtasks = (ms: number) => `for (const end = Date.now() + ${ms}; Date.now() < end;) await null;`;
 /** Blocks past a second, then stays in microtasks. */
-const microtaskLibrary = () => blockingCode(`${block(2_200)} ${microtasks(300)}`);
+const microtaskLibrary = () => blockingCode(`${block(1_200)} ${microtasks(300)}`);
 /** Blocks in the middle of its microtasks: a second passes there with few answers. */
-const splitLibrary = () => blockingCode(`${microtasks(60)} ${block(2_200)} ${microtasks(60)}`);
+const splitLibrary = (ms: number) => blockingCode(`${microtasks(60)} ${block(ms)} ${microtasks(60)}`);
 /** Two installs, one after the other: the event loop doesn't turn between them. */
 const installingLibrary = () => blockingCode(`busy(200); ${block(1_200)} ${block(1_200)} busy(20); ${TIMER}`);
 /** Code made at run time, as Vega's expressions are, running as the library loads. */
 const generatingLibrary = () =>
   library(`new Function("log", "log('in'); for (const end = Date.now() + 200; Date.now() < end;);")(console.log); ${TIMER}`);
+
+/**
+ * A result that shows once a new library has loaded, which `release` lets
+ * happen. The library is a module: a cell's own code would be terminated.
+ */
+const slowResult = (start = waitingLibrary()) => `({ [Symbol.for("Jupyter.display")]: () => {
+  globalThis.pending = __cdpk.load(${start});
+  return __cdpk.unlessStopped(pending).then(() => (globalThis.shown = true, { "text/plain": "loaded" }));
+} })`;
+
+/** A kernel over a real target, to run cells as a frontend does. */
+function kernel(t: TestContext, runtime: "node" | "deno") {
+  const channels = new FakeChannels();
+  let target: Target | undefined;
+  let launching: Promise<unknown> = Promise.resolve();
+  const core = new KernelCore({
+    runtime,
+    version: "0",
+    channels,
+    launchTarget: (events) => {
+      const launched = Target.launch(runtime, events).then((l) => (target = l));
+      launching = launched;
+      return launched;
+    },
+    log: () => {},
+    exit: () => {},
+  });
+  core.run().catch(assert.ifError);
+  t.after(async () => {
+    core.stopping();
+    await launching.catch(() => {
+      // A launch that failed left nothing to stop.
+    });
+    target?.kill();
+  });
+  const send = (code: string) => channels.push("shell", "execute_request", { code });
+  const reply = async (id: string) => (await bounded(channels.replyOf("execute_reply", id), "a reply", 30_000)).content;
+  const printed = async (id: string, line: string) => {
+    for (const end = Date.now() + 30_000; Date.now() < end; await sleep(5)) {
+      const found = channels.published.some((m) =>
+        m.parentHeader.msg_id === id && m.header.msg_type === "stream" && String(m.content.text).includes(line)
+      );
+      if (found) return;
+    }
+    assert.fail(`no ${line}`);
+  };
+  const interrupt = () =>
+    bounded(channels.replyOf("interrupt_reply", channels.push("control", "interrupt_request")), "the interrupt");
+  /** The text of every execute_result so far, whichever cell's. */
+  const results = () =>
+    channels.published.filter((m) => m.header.msg_type === "execute_result")
+      .map((m) => (m.content.data as Record<string, unknown>)["text/plain"]);
+  return { send, reply, printed, interrupt, results };
+}
 
 /** Starts `code`, which prints "in", and interrupts it. */
 async function stop(k: Kernel, code: string, what: string) {
@@ -117,7 +174,15 @@ for (const runtime of ["node", "deno"] as const) {
 
   test(`${runtime}: an interrupt while a library evaluates leaves it to later cells`, { skip }, async (t) => {
     const k = await launch(t, runtime);
-    const starts = { busy: busyLibrary(), generating: generatingLibrary(), blocking: blockingLibrary(), microtask: microtaskLibrary(), split: splitLibrary() };
+    const starts = {
+      busy: busyLibrary(),
+      generating: generatingLibrary(),
+      blocking: blockingLibrary(),
+      microtask: microtaskLibrary(),
+      split: splitLibrary(1_200),
+      // The first answer after the block is past the interrupt's deadline.
+      "split past the deadline": splitLibrary(2_500),
+    };
     for (const [what, start] of Object.entries(starts)) {
       await stop(k, `await __cdpk.unlessStopped(__cdpk.load(${start}));`, `the ${what} load`);
       assert.equal(await k.value(`(await __cdpk.load(${start})).x`), 1, what);
@@ -210,10 +275,11 @@ for (const runtime of ["node", "deno"] as const) {
     await k.value("await ganymede.sql.connection(); 0");
     let work = 700;
     // As an interrupt of `work` goes, which ends with it stopped or ended by itself.
-    const run = async (stopped: boolean) =>
+    const run = async (stopped: boolean, setup = "") =>
       String(
         await k.value(`const work = ${++work}; let came = false;
           __cdpk.begin(work);
+          ${setup};
           ganymede.sql.connection().then(() => (came = true));
           __cdpk.interrupting(1e9, 0, Date.now(), 1e6, [work]);
           __cdpk.begin(699);
@@ -225,6 +291,8 @@ for (const runtime of ["node", "deno"] as const) {
       );
     assert.equal(await run(false), "[false,true]", "ended by itself");
     assert.equal(await run(true), "[false,false]", "stopped");
+    // It goes on by itself, so it isn't held.
+    assert.equal(await run(true, "ganymede.signal"), "[true,true]", "read the signal");
   });
 
   test(`${runtime}: a chart whose render an interrupt terminated can be drawn again`, { skip }, async (t) => {
@@ -275,23 +343,120 @@ for (const runtime of ["node", "deno"] as const) {
     assert.equal(await bounded(k.value("1 + 1"), "the next cell"), 2);
   });
 
+  // Its loop turns often enough that no answer ends the asking.
+  test(`${runtime}: an interrupt ends soon after its deadline, while a library goes on loading`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    const start = library(`import { stat } from "node:fs/promises";
+      console.log("in");
+      for (const end = Date.now() + 6_000; Date.now() < end;) {
+        await stat("/");
+        for (const pause = Date.now() + 15; Date.now() < pause;) await null;
+      }`);
+    const { reply } = await k.start(`await __cdpk.unlessStopped(__cdpk.load(${start}));`, "in");
+    const at = Date.now();
+    await interrupt(k.target, reply, "the cell");
+    const took = Date.now() - at;
+    assert.ok(took < 4_000, `the interrupt took ${took} ms`);
+    assert.equal(await k.value(`(await __cdpk.load(${start})).x`), 1);
+  });
+
+  test(`${runtime}: a module's loop that begins as a load ends is stopped by the same interrupt`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    const start = blockingCode(`${block(600)} setTimeout(() => { for (;;); }, 0);`);
+    await stop(k, `await __cdpk.unlessStopped(__cdpk.load(${start}));`, "the cell");
+    assert.equal(await bounded(k.value("1 + 1"), "the next cell"), 2);
+    assert.equal(k.exits.length, 0);
+  });
+
+  test(`${runtime}: a load runs apart from the cell whose function starts it`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    // Only the function's own frame: the cell's aren't below it.
+    assert.equal(
+      await k.value(`await __cdpk.load(async () => new Error().stack.split("\\n").filter((line) => /^ +at /.test(line)).length)`),
+      1,
+    );
+    await stop(
+      k,
+      `globalThis.loaded = __cdpk.load(() => { console.log("in"); return new Promise((r) => setTimeout(r, 300, 1)); });
+       await __cdpk.unlessStopped(loaded);`,
+      "the cell",
+    );
+    assert.equal(await k.value("await loaded"), 1);
+  });
+
+  // A formatting call is the host's, not the cell's.
+  test(`${runtime}: an interrupted formatting call's wait never ends`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    const calls = [
+      { format: "broadcastResult", start: waitingLibrary() },
+      { format: "format", start: waitingLibrary() },
+      // Loads while the interrupt is still asking, before the call is dropped.
+      { format: "broadcastResult", start: blockingCode(block(600)) },
+    ];
+    for (const { format, start } of calls) {
+      await k.value(`globalThis.release = false; 0`);
+      const res = await k.evaluate(slowResult(start));
+      k.output.stdout = "";
+      const formatted = format === "format" ? k.target.format(res.result) : k.target.broadcastResult(1, res.result);
+      const rejected = assert.rejects(formatted, Interrupted, format);
+      await k.until(() => k.output.stdout.includes("in"), "the formatting");
+      await bounded(k.target.interrupt(), "the interrupt");
+      await bounded(rejected, format);
+      await k.value(`globalThis.release = true; await pending; await new Promise((r) => setTimeout(r, 20)); 0`);
+      assert.equal(await k.value("globalThis.shown"), undefined, `${format} went on`);
+    }
+    await k.target.flush();
+    assert.deepEqual(k.messages.filter((m) => m.kind === "iopub" && m.msg_type === "execute_result"), []);
+    const again = await k.evaluate(slowResult());
+    await bounded(k.target.broadcastResult(2, again.result), "showing it again");
+    await k.target.flush();
+    assert.equal(k.messages.filter((m) => m.kind === "iopub" && m.msg_type === "execute_result").length, 1);
+  });
+
+  test(`${runtime}: a cell's result that was still loading when interrupted doesn't appear later`, { skip }, async (t) => {
+    const k = kernel(t, runtime);
+    const first = k.send(slowResult());
+    await k.printed(first, "in");
+    await k.interrupt();
+    assert.equal((await k.reply(first)).status, "error");
+    const second = k.send("globalThis.release = true; await pending; await new Promise((r) => setTimeout(r, 20));");
+    assert.equal((await k.reply(second)).status, "ok");
+    assert.deepEqual(k.results(), []);
+    const third = k.send(slowResult());
+    assert.equal((await k.reply(third)).status, "ok");
+    assert.deepEqual(k.results(), ["loaded"]);
+  });
+
   // A load can block the thread for longer than an interrupt's patience, and
   // end before the next question.
   test(`${runtime}: a load that ended during an interrupt doesn't count against code outside the cell`, { skip }, async (t) => {
     const k = await launch(t, runtime);
     // As the host asks: the frame that calls interrupting() is taken to be its own.
+    // microtasks() asks twice, more than 10 ms apart, with nothing on the stack
+    // and the loop not turning between.
     const asking = library(
       `const question = (since) => __cdpk.interrupting(1e9, 0, since, 1_000, []);
        const code = (since) => question(since);
-       export const ask = (since) => new Promise((r) => setTimeout(() => r(code(since)), 0));`,
+       export const ask = (since) => new Promise((r) => setTimeout(() => r(code(since)), 0));
+       export const microtasks = (since) => new Promise((done) => {
+         const answers = [];
+         const asked = () => answers.push(__cdpk.interrupting(1e9, 0, since, 1_000, []));
+         // Reactions, not queueMicrotask, which Node calls through a frame of its own.
+         Promise.resolve().then(asked)
+           .then(() => { for (const end = Date.now() + 15; Date.now() < end;); })
+           .then(asked)
+           .then(() => done(answers));
+       });`,
     );
-    const answers = await k.value(`const { ask } = await (${asking})();
+    const answers = await k.value(`const { ask, microtasks } = await (${asking})();
       const before = Date.now();
       await __cdpk.load(() => Promise.resolve());
       const during = await ask(before);
+      // Microtasks after the load has ended are no longer its own.
+      const after = await microtasks(before);
       await new Promise((r) => setTimeout(r, 5));
-      JSON.stringify([during, await ask(Date.now())])`);
-    assert.equal(answers, '["loading","held"]');
+      JSON.stringify([during, after, await ask(Date.now())])`);
+    assert.equal(answers, '["wait",["wait","held"],"held"]');
   });
 
   test(`${runtime}: a load that has ended, or failed, no longer shields library code`, { skip }, async (t) => {
