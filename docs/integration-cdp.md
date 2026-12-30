@@ -360,9 +360,9 @@ Some limits remain:
   kernel, and so does an endless loop of microtasks outside any cell. On a
   Node target below 24 launched without the flag, a load that stays in
   microtasks for more than a second can be taken for a cell's and
-  terminated; restart the kernel then too. So can a cell's loop that runs in
-  the same batch of microtasks as a step of the load: ending it can end the
-  load for good.
+  terminated; restart the kernel then too. Ending a cell's loop that runs in
+  the same batch of microtasks as a step of the load can also end the load
+  for good.
 - Deno can still exit for a timer imported from `node:timers`, or an
   `AbortSignal.timeout` listener. The runtime calls these itself, so they
   don't run in a microtask as the global timers' callbacks do, and Deno
