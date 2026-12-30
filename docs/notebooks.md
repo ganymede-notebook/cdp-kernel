@@ -174,7 +174,9 @@ disks.lines().map((line) => line.split(/\s+/)[0]);
 ```
 
 The result has `code`, `signal`, `stdout`, `stderr`, `ms`, `json()` and
-`lines()`. From TypeScript,
+`lines()`. `json()` parses what the script printed, so it needs a command
+that prints JSON, such as `kubectl get pods -o json`; for plain text, use
+`lines()` or `stdout`. From TypeScript,
 [`ganymede.sh`](ganymede-api.md#shell-commands-ganymede-sh) runs a script
 in the same session.
 

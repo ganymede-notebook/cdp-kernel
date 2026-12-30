@@ -13,6 +13,9 @@ Issue and pull request numbers refer to
   could exit. The interrupted cell's wait for the library never ends,
   unless the cell read `ganymede.signal`
   ([#661](https://github.com/ganymede-notebook/cdp-kernel/issues/661)).
+- A shell result that a cell shows names its `json()` and `lines()`, and
+  the error of `json()` on plain text points to `lines()` and `stdout`
+  ([#665](https://github.com/ganymede-notebook/cdp-kernel/issues/665)).
 - A long unbroken run of word characters, such as a pasted hex string, no
   longer holds up the kernel for seconds at Shift-Tab, Tab or the check for
   whether a cell is complete. A cell with tens of thousands of blank lines,
