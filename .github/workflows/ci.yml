@@ -193,14 +193,22 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-1.64.1-chromium-webkit-firefox
-      # The browsers, then their system libraries with apt. When an Ubuntu
-      # mirror is down, apt waits out each one and then goes on slowly (over
-      # 5 minutes on 2026-11-19): give it 12, then stop it and use the
-      # runner image's libraries, as ganymede-ui's CI does. WebKit needs
-      # libraries the image lacks (libevent), so it fails then.
+      # The browsers, then their system libraries with apt, usually in under
+      # a minute. apt leaves a mirror that is down, but not one that is slow
+      # (#668): after 4 minutes, take the runner's first mirror off its list
+      # and start over. If that fails too, go on with the runner image's
+      # libraries; WebKit needs some it lacks (libevent), so it fails then.
       - run: |
           npx playwright install chromium webkit firefox
-          timeout 12m npx playwright install-deps chromium webkit firefox || { sudo pkill -x apt-get || true; echo "::warning::apt failed; using the runner image's libraries"; }
+          deps() { timeout "$1" npx playwright install-deps chromium webkit firefox; }
+          deps 4m || {
+            echo "::warning::apt was slow or failed; trying without azure.archive.ubuntu.com"
+            sudo pkill -x apt-get || true
+            sleep 5 # for apt to let go of its locks
+            sudo sed -i '/azure\.archive/d' /etc/apt/apt-mirrors.txt
+            sudo dpkg --configure -a || true
+            deps 8m
+          } || { sudo pkill -x apt-get || true; echo "::warning::apt failed; using the runner image's libraries"; }
         timeout-minutes: 15
       - run: CDPK_BROWSER=chromium node --test test/browser.test.ts test/browser-typescript.test.ts
         timeout-minutes: 5
