@@ -360,6 +360,7 @@ for (const runtime of ["node", "deno"] as const) {
   }
 
   // The load is past LOAD_ANSWERS and `patience` when the other microtasks run.
+  // Theirs take more than LOAD_ANSWERS answers, and less than `patience`.
   test(`${runtime}: a module's brief loop beside a long load of microtasks leaves the load`, { skip }, async (t) => {
     const k = await launch(t, runtime);
     // The awaits are in a function that nothing awaits: V8's async stack would put
@@ -367,7 +368,7 @@ for (const runtime of ["node", "deno"] as const) {
     const spinner = library(`export const spin = () => new Promise((done) => {
       (async () => {
         await new Promise((r) => (globalThis.go = r));
-        ${microtasks(50)}
+        ${microtasks(400)}
         done(globalThis.spun());
       })();
     });`);
