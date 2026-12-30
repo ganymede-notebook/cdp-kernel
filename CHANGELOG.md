@@ -17,7 +17,8 @@ Issue and pull request numbers refer to
   later cells with a chart or a query could hang until a restart, or Deno
   could exit. The interrupted cell's wait for the library never ends,
   unless the cell read `ganymede.signal`
-  ([#661](https://github.com/ganymede-notebook/cdp-kernel/issues/661)).
+  ([#661](https://github.com/ganymede-notebook/cdp-kernel/issues/661),
+  [#671](https://github.com/ganymede-notebook/cdp-kernel/issues/671)).
 - A shell result that a cell shows names its `json()` and `lines()`, and
   the error of `json()` on plain text points to `lines()` and `stdout`
   ([#665](https://github.com/ganymede-notebook/cdp-kernel/issues/665)).

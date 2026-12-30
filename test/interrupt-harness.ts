@@ -28,7 +28,7 @@ export async function bounded<T>(promise: Promise<T>, what: string, ms = 10_000)
   }
 }
 
-export async function launch(t: TestContext, runtime: "node" | "deno") {
+export async function launch(t: TestContext, runtime: "node" | "deno", options: { executable?: string } = {}) {
   // The end of the output only: the printing cells write a lot.
   const output = { stdout: "", stderr: "" };
   const waiters = new Set<() => void>();
@@ -44,7 +44,7 @@ export async function launch(t: TestContext, runtime: "node" | "deno") {
       exits.push(args);
       for (const waiter of waiters) waiter();
     },
-  });
+  }, options);
   t.after(() => target.kill());
 
   const until = async (done: () => boolean, what: string) => {

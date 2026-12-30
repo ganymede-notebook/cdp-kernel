@@ -199,6 +199,8 @@ for (const runtime of ["node", "deno"] as const) {
       split: splitLibrary(1_200),
       // The first answer after the block is past the interrupt's deadline.
       "split past the deadline": splitLibrary(2_500),
+      // Past the 100 answers over 1 s that end a cell's loop of microtasks.
+      "long microtask": blockingCode(microtasks(2_500)),
     };
     for (const [what, start] of Object.entries(starts)) {
       await stop(k, `await __cdpk.unlessStopped(__cdpk.load(${start}));`, `the ${what} load`);
@@ -340,6 +342,46 @@ for (const runtime of ["node", "deno"] as const) {
       assert.equal(k.exits.length, 0);
     });
   }
+
+  // Loops of microtasks with no cell's frame, as the load's own have none: only
+  // the load's are left alone.
+  const AWAITS = {
+    "a module's loop of awaits": "await spin();",
+    "a module's loop that interact runs": "await ganymede.controls.interact(() => spin(), {});",
+  };
+  for (const [name, run] of Object.entries(AWAITS)) {
+    test(`${runtime}: ${name} is terminated while a library loads`, { skip }, async (t) => {
+      const k = await launch(t, runtime);
+      const spinner = library('export const spin = async () => { console.log("in"); for (;;) await null; };');
+      await stop(k, `const { spin } = await (${spinner})(); __cdpk.load(${waitingLibrary()}); ${run}`, name);
+      assert.equal(await bounded(k.value("1 + 1"), "the next cell"), 2);
+      assert.equal(k.exits.length, 0);
+    });
+  }
+
+  // The load is past LOAD_ANSWERS and `patience` when the other microtasks run.
+  // Theirs take more than LOAD_ANSWERS answers, and less than `patience`.
+  test(`${runtime}: a module's brief loop beside a long load of microtasks leaves the load`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    // The awaits are in a function that nothing awaits: V8's async stack would put
+    // the cell's frame below one the cell awaits, which is terminated at once.
+    const spinner = library(`export const spin = () => new Promise((done) => {
+      (async () => {
+        await new Promise((r) => (globalThis.go = r));
+        ${microtasks(400)}
+        done(globalThis.spun());
+      })();
+    });`);
+    // It waits while the loop runs, so that every microtask then is the loop's.
+    const start = blockingCode(`${microtasks(1_300)}
+      await new Promise((r) => { globalThis.spun = r; go(); });
+      ${microtasks(200)}`);
+    // It waits for good after that, so that the interrupt is what ends it.
+    const cell = `await Promise.all([spin(), __cdpk.load(${start})]); await new Promise((r) => (globalThis.keep = r));`;
+    await stop(k, `const { spin } = await (${spinner})(); ${cell}`, "the cell");
+    assert.equal(await bounded(k.value(`(await __cdpk.load(${start})).x`), "the load"), 1);
+    assert.equal(k.exits.length, 0);
+  });
 
   for (const apart of [0, 1_100]) {
     test(`${runtime}: two interrupts ${apart} ms apart leave a library that installs`, { skip }, async (t) => {
@@ -498,3 +540,29 @@ for (const runtime of ["node", "deno"] as const) {
     assert.equal(await bounded(k.value("1 + 1"), "the next cell"), 2);
   });
 }
+
+// Node below 24 says whose a microtask is only with the flag, which the kernel
+// leaves out when the executable is given. Nothing is then taken for the load's.
+const says = Number(process.versions.node.split(".")[0]) >= 24 && "Node 24 and later say whose a microtask is";
+test("node without async context frames: a loop of microtasks is terminated while a library loads", { skip: says }, async (t) => {
+  const k = await launch(t, "node", { executable: process.execPath });
+  const spinner = library('export const spin = async () => { console.log("in"); for (;;) await null; };');
+  // Not awaited: the cell waits for something else.
+  await stop(k, `const { spin } = await (${spinner})(); __cdpk.load(${waitingLibrary()}); spin(); await new Promise((r) => (globalThis.keep = r));`, "the cell");
+  assert.equal(await bounded(k.value("1 + 1"), "the next cell"), 2);
+  assert.equal(k.exits.length, 0);
+});
+
+// The loads' microtasks aren't marked here: only the count over `patience`
+// leaves them alone.
+test("node without async context frames: an interrupt leaves a load that runs microtasks", { skip: says }, async (t) => {
+  const k = await launch(t, "node", { executable: process.execPath });
+  // A second passes in few answers in one, and many answers come within one in the other.
+  for (const [what, start] of Object.entries({ split: splitLibrary(1_200), microtask: microtaskLibrary() })) {
+    // The wait for good keeps the cell going until the interrupt ends: nothing
+    // here says whose it is, so unlessStopped wouldn't.
+    await stop(k, `await __cdpk.load(${start}); await new Promise((r) => (globalThis.keep = r));`, `the ${what} load`);
+    assert.equal(await bounded(k.value(`(await __cdpk.load(${start})).x`), `the ${what} load`), 1);
+  }
+  assert.equal(k.exits.length, 0);
+});

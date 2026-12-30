@@ -247,14 +247,18 @@ JavaScript is running, so the stack shows what that is:
   DuckDB. Later cells share them, and a module whose evaluation is
   terminated never finishes, so they load in a task of their own, apart
   from the cell that needs them first (`__cdpk.load`). While one loads,
-  code with no frame of a cell's on the stack is taken to be the load, and
-  isn't terminated, however many interrupts come. The host abandons the
-  cell's call and the load goes on. A cell's own code is still terminated.
-  Microtasks with no frames may be the load's as well, so they are
-  terminated only once 100 answers over at least 1 s have found them, with
-  the event loop not turning. For 1 s after a load that ended during the
-  interrupt, code with no frame of a cell's isn't terminated either, so that
-  the time the load blocked the runtime isn't held against it.
+  code with no frame of a cell's on the stack is taken to be the load,
+  and isn't terminated, however many interrupts come. The host abandons
+  the cell's call and the load goes on. A cell's own code is still
+  terminated. Microtasks with no frames may be the load's as well. Deno
+  and Node from 24 (or with `--experimental-async-context-frame`) say
+  whether a microtask is the load's own, and those are left alone. Other
+  microtasks, which is all of them where the runtime doesn't say, are
+  terminated once 100 answers over at least 1 s have found them, with
+  the event loop not turning; answers that find the load's own aren't
+  counted. For 1 s after a load that ended during the interrupt, code
+  with no frame of a cell's isn't terminated either, so that the time
+  the load blocked the runtime isn't held against it.
 
 The host stops asking after 2 s, or once the runtime answers again if it
 was blocked then. Unless it has stopped before, after those 20 answers or
@@ -351,13 +355,18 @@ Some limits remain:
 - A Node target below 24 launched without the flag, as under a Deno host,
   can't tell whose a timer is, so a loop that waits on one can run on. So
   can the code after a wait for a chart or for DuckDB to load.
-- While `ganymede.chart` or `ganymede.sql` loads its library, no interrupt
-  terminates code with no frame of a cell's on the stack. An endless loop
-  there, in the library or in a module's callback, needs a restart of the
-  kernel. A load that stays in microtasks for more than a second can be
-  taken for a cell's and terminated; restart the kernel then too. So can a
-  cell's loop that runs in the same batch of microtasks as a step of the
-  load: ending it can end the load for good.
+- While `ganymede.chart` or `ganymede.sql` loads its library, no
+  interrupt terminates code with no frame of a cell's on the stack. An
+  endless loop there, in the library or in a module's callback, needs a
+  restart of the kernel, and so does an endless loop of microtasks in
+  the load itself. One outside the load that does nothing but await, as
+  `for (;;) await null`, doesn't. On a Node target below 24 launched
+  without the flag, a load that stays in microtasks for more than a
+  second can be taken for a cell's and terminated; restart the kernel
+  then too. Ending any other endless loop of microtasks that runs in the
+  same batch as a step of the load, not only a cell's, can also end the
+  load for good. So can ending code there that the cell is awaiting,
+  such as a module's `async` function.
 - Deno can still exit for a timer imported from `node:timers`, or an
   `AbortSignal.timeout` listener. The runtime calls these itself, so they
   don't run in a microtask as the global timers' callbacks do, and Deno
