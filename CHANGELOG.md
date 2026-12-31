@@ -5,7 +5,7 @@ JSR), which was `@tlockney/cdp-kernel` through 0.20.1.
 Issue and pull request numbers refer to
 [ganymede-notebook/cdp-kernel](https://github.com/ganymede-notebook/cdp-kernel).
 
-## Unreleased
+## 0.23.1 (2026-12-31)
 
 - On Node, a cell's printed text, or a `Buffer` it made from a string, no
   longer comes out as other bytes now and then. In 0.23.0 this could happen
