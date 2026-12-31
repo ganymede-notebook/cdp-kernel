@@ -52,7 +52,7 @@ for (const runtime of ["node", "deno"] as const) {
     const k = await launch(t, runtime);
     await k.value(`const { default: fs } = await import("node:fs");
       const fail = () => { throw new Error("replaced"); };
-      fs.writeSync = fail; Buffer.from = fail; Atomics.wait = fail; process.nextTick = fail;
+      fs.writeSync = fail; Buffer.from = fail; Buffer.alloc = fail; Buffer.byteLength = fail; Buffer.prototype.write = fail; Buffer.prototype.subarray = fail; Atomics.wait = fail; process.nextTick = fail;
       if (globalThis.Deno) Deno.stdout.writeSync = fail;
       0`);
     k.output.stdout = "";
@@ -66,6 +66,54 @@ for (const runtime of ["node", "deno"] as const) {
     const { reply } = await k.start(`console.log("in"); for (;;) console.log("tick");`, "in");
     await interrupt(k.target, reply, "the loop");
     await bounded(k.target.flush(), "flush after the interrupt");
+  });
+
+  if (runtime === "node") {
+    test("node: process.stdout.write takes every encoding", async (t) => {
+      const k = await launch(t, runtime);
+      k.output.stdout = "";
+      await k.value(`for (const args of [["é\\ud800|"], ["é|", "utf8"], ["w6l8", "base64"], ["w6l8 \\n", "base64"], ["c3a97czz", "hex"], ["a|", "latin1"], ["", "hex"]])
+        process.stdout.write(...args);
+        0`);
+      await bounded(k.target.flush(), "flush");
+      assert.equal(k.output.stdout, "é\ufffd|é|é|é|é|a|");
+    });
+  }
+
+  // The host evaluates in the middle of the cell's code, and its marker's
+  // bytes must not land in the cell's (#679).
+  test(`${runtime}: a flush in the middle of a cell leaves its output and its bytes whole`, { skip }, async (t) => {
+    const lines = new Set<string>();
+    let rest = "";
+    const k = await launch(t, runtime, {
+      onOutput: (name, text) => {
+        if (name !== "stdout") return;
+        const whole = (rest + text).split("\n");
+        rest = whole.pop()!;
+        for (const line of whole) lines.add(line);
+      },
+    });
+    const steps = [
+      `console.log("12203")`,
+      `if (Buffer.from("12203").toString() !== "12203") wrong++`,
+      // Node 26's shares memory between calls, as Buffer.from does.
+      `if (decoder.decode(encoder.encode("12203")) !== "12203") wrong++`,
+    ];
+    for (const step of steps) {
+      let running = true;
+      const wrong = k
+        .value(
+          `const { Buffer } = await import("node:buffer"); let wrong = 0;
+          const encoder = new TextEncoder(), decoder = new TextDecoder();
+          for (const end = performance.now() + 3000; performance.now() < end;) ${step};
+          wrong`,
+        )
+        .finally(() => (running = false));
+      while (running) await bounded(k.target.flush(), "a flush");
+      assert.equal(await wrong, 0, step);
+    }
+    await bounded(k.target.flush(), "the last flush");
+    assert.deepEqual([...lines, rest], ["12203", ""]);
   });
 
   test(`${runtime}: a debugger statement in a loop doesn't hang an interrupt`, { skip }, async (t) => {

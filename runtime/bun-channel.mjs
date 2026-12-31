@@ -17,12 +17,29 @@ const CHANNEL_FD = 3;
 // runtime's output (#271).
 const { writeSync } = fs;
 const bytesFrom = Buffer.from.bind(Buffer);
+const { alloc, byteLength } = Buffer;
+const write = Function.prototype.call.bind(Buffer.prototype.write);
+const subarray = Function.prototype.call.bind(Buffer.prototype.subarray);
 const { wait } = Atomics;
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
+/**
+ * A string's bytes, in memory of their own. Buffer.from has Node write the
+ * string into a pool that all Buffers share, and then read again where in the
+ * pool that was; Node 26's TextEncoder has a buffer it shares likewise. The
+ * host evaluates in the middle of a cell's code, so a marker written between
+ * those two steps would leave the cell with other bytes than its string's
+ * (#679).
+ */
+function encode(text, encoding) {
+  const bytes = alloc(byteLength(text, encoding));
+  // byteLength is only a guess for base64 or hex text that isn't quite that.
+  return subarray(bytes, 0, write(bytes, text, encoding));
+}
+
 /** Synchronous, like a CDP binding call, so output order is kept. */
-export function writeAll(fd, text) {
-  const bytes = typeof text === "string" ? bytesFrom(text) : bytesFrom(text.buffer, text.byteOffset, text.byteLength);
+export function writeAll(fd, text, encoding) {
+  const bytes = typeof text === "string" ? encode(text, encoding) : bytesFrom(text.buffer, text.byteOffset, text.byteLength);
   for (let offset = 0; offset < bytes.length;) {
     try {
       offset += writeSync(fd, bytes, offset);

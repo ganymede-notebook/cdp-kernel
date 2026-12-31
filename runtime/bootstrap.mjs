@@ -1071,7 +1071,6 @@ async function platform() {
 // return, past the stream's own state.
 async function writeThrough() {
   const { writeAll } = await import(new URL("./bun-channel.mjs", import.meta.url).href);
-  const bytes = Buffer.from.bind(Buffer);
   const nextTick = process.nextTick.bind(process);
   for (const [stream, fd] of [[process.stdout, 1], [process.stderr, 2]]) {
     // Callbacks run on one tick, and one repeated, as console.log's is, is
@@ -1097,7 +1096,7 @@ async function writeThrough() {
     };
     stream.write = (chunk, encoding, callback) => {
       if (typeof encoding === "function") [callback, encoding] = [encoding, undefined];
-      writeAll(fd, typeof chunk === "string" ? bytes(chunk, encoding) : chunk);
+      writeAll(fd, chunk, typeof encoding === "string" ? encoding : undefined);
       if (callback) {
         // Before the push: an interrupt between them leaves a tick too many, not too few.
         if (waiting.length === 0) nextTick(callBack);

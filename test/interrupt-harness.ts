@@ -28,7 +28,12 @@ export async function bounded<T>(promise: Promise<T>, what: string, ms = 10_000)
   }
 }
 
-export async function launch(t: TestContext, runtime: "node" | "deno", options: { executable?: string } = {}) {
+export async function launch(
+  t: TestContext,
+  runtime: "node" | "deno",
+  // onOutput gets all of the output, which `output` below doesn't keep.
+  { onOutput, ...options }: { executable?: string; onOutput?: (name: "stdout" | "stderr", text: string) => void } = {},
+) {
   // The end of the output only: the printing cells write a lot.
   const output = { stdout: "", stderr: "" };
   const waiters = new Set<() => void>();
@@ -36,6 +41,7 @@ export async function launch(t: TestContext, runtime: "node" | "deno", options: 
   const messages: TargetMessage[] = [];
   const target = await Target.launch(runtime, {
     stream: (name, text) => {
+      onOutput?.(name, text);
       output[name] = (output[name] + text).slice(-4000);
       for (const waiter of waiters) waiter();
     },

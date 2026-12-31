@@ -5,6 +5,13 @@ JSR), which was `@tlockney/cdp-kernel` through 0.20.1.
 Issue and pull request numbers refer to
 [ganymede-notebook/cdp-kernel](https://github.com/ganymede-notebook/cdp-kernel).
 
+## Unreleased
+
+- On Node, a cell's printed text, or a `Buffer` it made from a string, no
+  longer comes out as other bytes now and then. In 0.23.0 this could happen
+  when the kernel wrote one of its own markers at the same moment
+  ([#679](https://github.com/ganymede-notebook/cdp-kernel/issues/679)).
+
 ## 0.23.0 (2026-12-31)
 
 - On Node and Deno, an interrupt no longer ends a timer callback that an
