@@ -17,12 +17,18 @@ const CHANNEL_FD = 3;
 // runtime's output (#271).
 const { writeSync } = fs;
 const bytesFrom = Buffer.from.bind(Buffer);
+// Not Buffer.from for a string: Node has it write into a pool all Buffers
+// share, and then read again where in the pool that was. The host evaluates in
+// the middle of a cell's code, so a marker written between the two would move
+// the place, and whoever it cut into gets other bytes than its string's (#679).
+const encoder = new TextEncoder();
+const utf8 = encoder.encode.bind(encoder);
 const { wait } = Atomics;
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
 /** Synchronous, like a CDP binding call, so output order is kept. */
 export function writeAll(fd, text) {
-  const bytes = typeof text === "string" ? bytesFrom(text) : bytesFrom(text.buffer, text.byteOffset, text.byteLength);
+  const bytes = typeof text === "string" ? utf8(text) : bytesFrom(text.buffer, text.byteOffset, text.byteLength);
   for (let offset = 0; offset < bytes.length;) {
     try {
       offset += writeSync(fd, bytes, offset);

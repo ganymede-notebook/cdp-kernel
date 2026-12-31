@@ -1097,7 +1097,9 @@ async function writeThrough() {
     };
     stream.write = (chunk, encoding, callback) => {
       if (typeof encoding === "function") [callback, encoding] = [encoding, undefined];
-      writeAll(fd, typeof chunk === "string" ? bytes(chunk, encoding) : chunk);
+      // writeAll encodes UTF-8 itself, without Buffer's pool (#679).
+      const utf8 = !encoding || encoding === "utf8" || encoding === "utf-8";
+      writeAll(fd, typeof chunk === "string" && !utf8 ? bytes(chunk, encoding) : chunk);
       if (callback) {
         // Before the push: an interrupt between them leaves a tick too many, not too few.
         if (waiting.length === 0) nextTick(callBack);

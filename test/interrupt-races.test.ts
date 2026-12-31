@@ -68,6 +68,36 @@ for (const runtime of ["node", "deno"] as const) {
     await bounded(k.target.flush(), "flush after the interrupt");
   });
 
+  // The host evaluates in the middle of the cell's code, and its marker's
+  // bytes must not land in the cell's (#679).
+  test(`${runtime}: a flush in the middle of a cell leaves its output and its Buffers whole`, { skip }, async (t) => {
+    const k = await launch(t, runtime);
+    const lines = new Map<string, number>();
+    let rest = "";
+    Object.defineProperty(k.output, "stdout", {
+      get: () => "",
+      set: (text: string) => {
+        const [last, ...whole] = (rest + text).split("\n").reverse();
+        rest = last;
+        for (const line of whole) lines.set(line, (lines.get(line) ?? 0) + 1);
+      },
+    });
+    for (const step of [`console.log("12203")`, `if (Buffer.from("12203").toString() !== "12203") wrong++`]) {
+      let running = true;
+      const wrong = k
+        .value(
+          `const { Buffer } = await import("node:buffer"); let wrong = 0;
+          for (const end = performance.now() + 3000; performance.now() < end;) ${step};
+          wrong`,
+        )
+        .finally(() => (running = false));
+      while (running) await bounded(k.target.flush(), "a flush");
+      assert.equal(await wrong, 0, step);
+    }
+    await bounded(k.target.flush(), "the last flush");
+    assert.deepEqual([...lines.keys()], ["12203"]);
+  });
+
   test(`${runtime}: a debugger statement in a loop doesn't hang an interrupt`, { skip }, async (t) => {
     const k = await launch(t, runtime);
     await k.target.debug.send("Debugger.enable");
