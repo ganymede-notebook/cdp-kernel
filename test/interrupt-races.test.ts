@@ -82,7 +82,7 @@ for (const runtime of ["node", "deno"] as const) {
 
   // The host evaluates in the middle of the cell's code, and its marker's
   // bytes must not land in the cell's (#679).
-  test(`${runtime}: a flush in the middle of a cell leaves its output and its Buffers whole`, { skip }, async (t) => {
+  test(`${runtime}: a flush in the middle of a cell leaves its output and its bytes whole`, { skip }, async (t) => {
     const k = await launch(t, runtime);
     const lines = new Map<string, number>();
     let rest = "";
@@ -94,11 +94,18 @@ for (const runtime of ["node", "deno"] as const) {
         for (const line of whole) lines.set(line, (lines.get(line) ?? 0) + 1);
       },
     });
-    for (const step of [`console.log("12203")`, `if (Buffer.from("12203").toString() !== "12203") wrong++`]) {
+    const steps = [
+      `console.log("12203")`,
+      `if (Buffer.from("12203").toString() !== "12203") wrong++`,
+      // Node 26's shares memory between calls, as Buffer.from does.
+      `if (decoder.decode(encoder.encode("12203")) !== "12203") wrong++`,
+    ];
+    for (const step of steps) {
       let running = true;
       const wrong = k
         .value(
           `const { Buffer } = await import("node:buffer"); let wrong = 0;
+          const encoder = new TextEncoder(), decoder = new TextDecoder();
           for (const end = performance.now() + 3000; performance.now() < end;) ${step};
           wrong`,
         )
