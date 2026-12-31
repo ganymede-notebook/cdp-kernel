@@ -68,6 +68,18 @@ for (const runtime of ["node", "deno"] as const) {
     await bounded(k.target.flush(), "flush after the interrupt");
   });
 
+  if (runtime === "node") {
+    test("node: process.stdout.write takes every encoding", async (t) => {
+      const k = await launch(t, runtime);
+      k.output.stdout = "";
+      await k.value(`for (const args of [["é\\ud800|"], ["é|", "utf8"], ["w6l8", "base64"], ["w6l8 \\n", "base64"], ["c3a97czz", "hex"], ["a|", "latin1"], ["", "hex"]])
+        process.stdout.write(...args);
+        0`);
+      await bounded(k.target.flush(), "flush");
+      assert.equal(k.output.stdout, "é\ufffd|é|é|é|é|a|");
+    });
+  }
+
   // The host evaluates in the middle of the cell's code, and its marker's
   // bytes must not land in the cell's (#679).
   test(`${runtime}: a flush in the middle of a cell leaves its output and its Buffers whole`, { skip }, async (t) => {
