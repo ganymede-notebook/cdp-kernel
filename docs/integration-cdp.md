@@ -369,6 +369,13 @@ Some limits remain:
   function from an earlier cell or a module cached, waits too.
 - Work that had read `ganymede.signal` when the interrupt ended runs on
   unless it heeds it.
+- When an earlier cell left timers with many short callbacks, those can make
+  up the 20 "nothing runs" answers. The interrupt then ends while a loop
+  that has read `ganymede.signal`, and doesn't heed it, goes on. Another
+  `interrupt()` can stop it, though it may take several. The kernel ignores
+  an interrupt while no cell or comm handler runs, so in a notebook, run a
+  cell that only waits, such as `await new Promise(() => {})`, and interrupt
+  that, again if the loop still runs, or restart the kernel.
 - A Node target below 24 launched without the flag, as under a Deno host,
   can't tell whose a timer is, so a loop that waits on one can run on. So
   can the code after a wait for a chart or for DuckDB to load.
