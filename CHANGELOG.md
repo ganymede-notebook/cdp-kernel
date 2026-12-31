@@ -5,7 +5,7 @@ JSR), which was `@tlockney/cdp-kernel` through 0.20.1.
 Issue and pull request numbers refer to
 [ganymede-notebook/cdp-kernel](https://github.com/ganymede-notebook/cdp-kernel).
 
-## Unreleased
+## 0.23.0 (2026-12-31)
 
 - On Node and Deno, an interrupt no longer ends a timer callback that an
   earlier, finished cell left, which stopped that cell's `setTimeout` chain
