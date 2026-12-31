@@ -52,7 +52,7 @@ for (const runtime of ["node", "deno"] as const) {
     const k = await launch(t, runtime);
     await k.value(`const { default: fs } = await import("node:fs");
       const fail = () => { throw new Error("replaced"); };
-      fs.writeSync = fail; Buffer.from = fail; Atomics.wait = fail; process.nextTick = fail;
+      fs.writeSync = fail; Buffer.from = fail; Buffer.alloc = fail; Buffer.byteLength = fail; Buffer.prototype.write = fail; Buffer.prototype.subarray = fail; Atomics.wait = fail; process.nextTick = fail;
       if (globalThis.Deno) Deno.stdout.writeSync = fail;
       0`);
     k.output.stdout = "";
@@ -83,15 +83,14 @@ for (const runtime of ["node", "deno"] as const) {
   // The host evaluates in the middle of the cell's code, and its marker's
   // bytes must not land in the cell's (#679).
   test(`${runtime}: a flush in the middle of a cell leaves its output and its bytes whole`, { skip }, async (t) => {
-    const k = await launch(t, runtime);
-    const lines = new Map<string, number>();
+    const lines = new Set<string>();
     let rest = "";
-    Object.defineProperty(k.output, "stdout", {
-      get: () => "",
-      set: (text: string) => {
-        const [last, ...whole] = (rest + text).split("\n").reverse();
-        rest = last;
-        for (const line of whole) lines.set(line, (lines.get(line) ?? 0) + 1);
+    const k = await launch(t, runtime, {
+      onOutput: (name, text) => {
+        if (name !== "stdout") return;
+        const whole = (rest + text).split("\n");
+        rest = whole.pop()!;
+        for (const line of whole) lines.add(line);
       },
     });
     const steps = [
@@ -114,7 +113,7 @@ for (const runtime of ["node", "deno"] as const) {
       assert.equal(await wrong, 0, step);
     }
     await bounded(k.target.flush(), "the last flush");
-    assert.deepEqual([...lines.keys()], ["12203"]);
+    assert.deepEqual([...lines, rest], ["12203", ""]);
   });
 
   test(`${runtime}: a debugger statement in a loop doesn't hang an interrupt`, { skip }, async (t) => {

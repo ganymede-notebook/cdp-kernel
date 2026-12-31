@@ -19,6 +19,7 @@ const { writeSync } = fs;
 const bytesFrom = Buffer.from.bind(Buffer);
 const { alloc, byteLength } = Buffer;
 const write = Function.prototype.call.bind(Buffer.prototype.write);
+const subarray = Function.prototype.call.bind(Buffer.prototype.subarray);
 const { wait } = Atomics;
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
@@ -33,7 +34,7 @@ const pause = new Int32Array(new SharedArrayBuffer(4));
 function encode(text, encoding) {
   const bytes = alloc(byteLength(text, encoding));
   // byteLength is only a guess for base64 or hex text that isn't quite that.
-  return bytes.subarray(0, write(bytes, text, encoding));
+  return subarray(bytes, 0, write(bytes, text, encoding));
 }
 
 /** Synchronous, like a CDP binding call, so output order is kept. */
