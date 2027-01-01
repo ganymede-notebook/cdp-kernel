@@ -649,12 +649,13 @@ export class Target implements KernelTarget {
       });
     }
 
-    // Wait for the bootstrap's top-level await to finish installing the
-    // shim. There is no cap here: launch's start timeout bounds the wait and
-    // kills the child, so a slow bootstrap never yields a target without
-    // the shim (#134).
+    // Wait for the bootstrap to run to its end. The shim being there isn't
+    // enough: the inspector can run a call between it and the declarations
+    // below it (#682). There is no cap here: launch's start timeout bounds the
+    // wait and kills the child, so a slow bootstrap never yields a target
+    // that isn't ready (#134).
     for (;;) {
-      const probe = await target.#evaluateSync(`typeof globalThis.${SHIM}?.tick === "function"`);
+      const probe = await target.#evaluateSync(`globalThis.${SHIM}?.ready === true`);
       if (probe.result.value === true) break;
       await new Promise((r) => setTimeout(r, 25));
     }
