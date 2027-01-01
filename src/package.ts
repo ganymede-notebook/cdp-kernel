@@ -204,9 +204,17 @@ export async function runtimeDir(
   try {
     renameSync(staging, dir);
   } catch (err) {
-    // Another launch finished first; its copy is complete.
-    rmSync(staging, { recursive: true, force: true });
-    if (!isComplete(dir)) throw err;
+    try {
+      // Either another launch finished first, and its copy is complete, or
+      // a file has gone from the copy that is there: replace that one.
+      if (!isComplete(dir)) {
+        if (!existsSync(dir)) throw err;
+        rmSync(dir, { recursive: true, force: true });
+        renameSync(staging, dir);
+      }
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
   }
   return done();
 }

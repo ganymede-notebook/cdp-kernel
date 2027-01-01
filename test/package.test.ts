@@ -286,6 +286,35 @@ test("runtimeDir leaves nothing behind when a local file can't be read", async (
   assert.deepEqual(existsSync(runtimeRoot) ? readdirSync(runtimeRoot) : [], []);
 });
 
+test("runtimeDir keeps a process on a copy an earlier process made (#684)", async (t) => {
+  const { installed, copy } = installedRuntime(t);
+  const first = await copy();
+  const copied = new Map<string, string>();
+  assert.equal(await copy(copied), first);
+  writeFileSync(join(installed, "table.mjs"), "// rebuilt\n");
+  assert.equal(await copy(copied), first);
+});
+
+test("runtimeDir makes a new copy when text moves from one file to the next (#684)", async (t) => {
+  const { installed, copy } = installedRuntime(t);
+  const [a, b] = RUNTIME_FILES;
+  writeFileSync(join(installed, a), "one;two;");
+  writeFileSync(join(installed, b), "three;");
+  const first = await copy();
+  writeFileSync(join(installed, a), "one;");
+  writeFileSync(join(installed, b), "two;three;");
+  assert.notEqual(await copy(), first);
+});
+
+test("runtimeDir replaces a copy that has lost a file", async (t) => {
+  const { cache, copy } = installedRuntime(t);
+  const first = await copy();
+  rmSync(join(first, "table.mjs"));
+  assert.equal(await copy(), first);
+  for (const name of RUNTIME_FILES) assert.equal(readFileSync(join(first, name), "utf8"), `// ${name}\n`);
+  assert.equal(readdirSync(join(cache, "runtime")).length, 1, "no staging directory is left");
+});
+
 test("runtimeDir copies remote files once into a versioned cache", async (t) => {
   const cache = mkdtempSync(join(tmpdir(), "cdpk-cache-"));
   t.after(() => rmSync(cache, { recursive: true, force: true }));

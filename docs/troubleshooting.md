@@ -143,7 +143,7 @@ and loaded modules are gone" (or `node`).
 
 `npm:` and `jsr:` imports install into a cache shared by every notebook
 ([Install › Files and environment](install.md#files-and-environment) lists where). Deleting a cache is
-always safe; it's refilled on next use.
+safe when no kernel is running; it's refilled on next use.
 
 | Symptom | Clear |
 | --- | --- |

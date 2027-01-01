@@ -55,7 +55,7 @@
 
   <rect class="inner" x="20" y="206" width="330" height="54" rx="4"/>
   <text class="s" x="36" y="228">Starting a target: a JSR install, any runtime,</text>
-  <text class="s" x="36" y="246">or a Deno target of an npm install</text>
+  <text class="s" x="36" y="246">or a Deno target run from node_modules</text>
   <rect class="inner" x="426" y="206" width="398" height="54" rx="4"/>
   <text class="m" x="440" y="228">runtime/&lt;version&gt;-&lt;hash&gt;/</text>
   <text class="l" x="440" y="246">the kernel's runtime/*.mjs, copied here once per version</text>
