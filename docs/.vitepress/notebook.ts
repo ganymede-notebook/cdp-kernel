@@ -153,6 +153,124 @@ const otherMimes = ["image/svg+xml", "image/png", "image/jpeg", "image/gif", "ap
   "application/vnd.vegalite.v4+json", "application/vnd.plotly.v1+json", "application/vnd.jupyter.widget-view+json", "text/markdown", "application/json",
   "text/plain", "text/latex"];
 
+/**
+ * The model behind widget output `output`, and the snapshot of it saved with
+ * that output. The docs runner saves each widget output with the state the
+ * model had once its own cell (and any scripted view messages) ran, so a
+ * later cell's change doesn't show in an earlier output.
+ */
+function widgetModel(output: Output, id: string | undefined, widgets: Record<string, WidgetModel>) {
+  const saved = id ? widgets[id] : undefined;
+  const snapshot = (output.metadata as { docs?: WidgetSnapshot } | undefined)?.docs;
+  // The snapshot leaves out keys a model never changes (its module, CSS
+  // and id), so only those come from the saved state: a key a later cell
+  // adds stays out of an earlier output. Its buffers replace the saved
+  // ones, even when it has none; it leaves them out only when they equal
+  // the saved ones.
+  const model = saved && snapshot
+    ? {
+      ...saved,
+      ...snapshot,
+      state: {
+        ...Object.fromEntries(Object.entries(saved.state).filter(([k]) => fixedKeys.has(k))),
+        ...snapshot.state,
+      },
+      buffers: "buffers" in snapshot ? snapshot.buffers : saved.buffers,
+    }
+    : saved;
+  return { model, snapshot };
+}
+
+// The note's start, for a model whose view the docs build clicked.
+const sentNote = (what: string) => `As the kernel left it after the docs build sent ${escapeHTML(what)} from the view. `;
+
+// A ready-made control (ganymede.controls, runtime/controls.mjs) doesn't run
+// on the page: with no kernel, moving it would change nothing below it. It is
+// drawn locked, showing its value, in a panel with the output after it (#686).
+
+/** Deep equality of JSON values, as a dropdown's view compares them. */
+function jsonEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every((k) => Object.hasOwn(b, k) && jsonEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+type Option = string | { label: string; value: unknown };
+
+const isOption = (o: unknown): o is Option =>
+  typeof o === "string" || (o !== null && typeof o === "object" && typeof (o as { label?: unknown }).label === "string" && "value" in o);
+
+interface LockedControl {
+  /** The disabled element, given its other attributes. */
+  input: (attributes: string) => string;
+  /** What is shown after it. */
+  after?: string;
+  /** Whether the label text follows it. */
+  before?: boolean;
+}
+
+/** The locked form of a control with this state, or undefined if it isn't one of ganymede.controls'. */
+function lockedControl(s: Record<string, unknown>): LockedControl | undefined {
+  const readout = (value: unknown) => `<span class="nb-readout">${escapeHTML(String(value))}</span>`;
+  const { options, value, placeholder } = s;
+  if (Array.isArray(options) && options.every(isOption)) {
+    const items = options.map((o) => (typeof o === "string" ? { label: o, value: o } : o));
+    const chosen = items.find((o) => jsonEqual(o.value, value))?.label ?? JSON.stringify(value) ?? "";
+    return { input: (a) => `<select disabled${a}><option>${escapeHTML(chosen)}</option></select>` };
+  }
+  const { min, max } = s;
+  if (typeof min === "number" && typeof max === "number" && typeof value === "number" &&
+    [min, max, value].every(Number.isFinite) && min < max && !(s.scale === "log" && min <= 0)) {
+    let [low, high, at] = [min, max, value];
+    if (s.scale === "log") {
+      // The position controls.mjs gives it, on a range of 0 to 1000.
+      const position = ((Math.log10(value) - Math.log10(min)) / (Math.log10(max) - Math.log10(min))) * 1000;
+      [low, high, at] = [0, 1000, value > 0 ? Math.round(Math.min(1000, Math.max(0, position))) : 0];
+    }
+    // step="any", or the browser would move the value to a step.
+    return {
+      input: (a) => `<input type="range" disabled${a} min="${low}" max="${high}" step="any" value="${at}">`,
+      after: readout(Number(value.toPrecision(12))),
+    };
+  }
+  if (typeof value === "boolean") {
+    return { input: (a) => `<input type="checkbox" disabled${a}${value ? " checked" : ""}>`, before: true };
+  }
+  if (typeof value === "string" && typeof placeholder === "string") {
+    return { input: (a) => `<input type="text" disabled${a} value="${escapeHTML(value)}" placeholder="${escapeHTML(placeholder)}">` };
+  }
+  if (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) && placeholder === undefined) {
+    return { input: (a) => `<input type="color" disabled${a} value="${value}">`, after: readout(value) };
+  }
+}
+
+const viewMime = "application/vnd.jupyter.widget-view+json";
+
+/** `output` as a locked control, when it is one of ganymede.controls (a `.cdpk-control` stylesheet and a known state). */
+function controlOf(output: Output, widgets: Record<string, WidgetModel>): { html: string; sent?: string } | undefined {
+  const view = output.data?.[viewMime] as { model_id?: string } | undefined;
+  if (!view) return undefined;
+  const { model, snapshot } = widgetModel(output, view.model_id, widgets);
+  if (!model || !String(model.state._css ?? "").includes(".cdpk-control")) return undefined;
+  const control = lockedControl(model.state);
+  if (!control) return undefined;
+  const label = typeof model.state.label === "string" ? model.state.label : "";
+  const name = label ? `<span class="nb-label">${escapeHTML(label)}</span>` : "";
+  const input = control.input(label ? "" : ' aria-label="Control"');
+  const parts = control.before ? [input, name] : [name, input, control.after];
+  return { html: `<label class="nb-control">${parts.filter(Boolean).join(" ")}</label>`, sent: snapshot?.view_sent };
+}
+
+/** A row of locked controls, why they are locked, and `result`, what they gave. */
+function panel(controls: { html: string; sent?: string }[], result: string): string {
+  const sent = [...new Set(controls.flatMap((c) => c.sent ?? []))].map(sentNote).join("");
+  return `<div class="nb-panel"><div class="nb-controls">${controls.map((c) => c.html).join("")}</div>
+<p class="nb-note">${sent}This page shows saved output, so its controls are locked. To move them, run this code in a notebook.</p>${result}</div>`;
+}
+
 /** One output as HTML, choosing the richest type a browser can show. */
 export function renderOutput(md: MarkdownIt, output: Output, env: unknown, widgets: Record<string, WidgetModel> = {}): string {
   if (output.output_type === "stream") {
@@ -207,37 +325,15 @@ export function renderOutput(md: MarkdownIt, output: Output, env: unknown, widge
     const text = typeof summary === "string" ? `<pre class="nb-stream nb-plotly-summary">${ansiToHTML(summary)}</pre>` : "";
     return `<div class="nb-plotly" data-figure="${escapeHTML(JSON.stringify(plotly))}"></div>${text}`;
   }
-  const view = get("application/vnd.jupyter.widget-view+json") as { model_id?: string } | undefined;
+  const view = get(viewMime) as { model_id?: string } | undefined;
   if (view !== undefined) {
-    const saved = view.model_id ? widgets[view.model_id] : undefined;
-    // The docs runner saves each widget output with the state the model had
-    // once its own cell (and any scripted view messages) ran, so a later
-    // cell's change doesn't show in an earlier output.
-    const snapshot = (output.metadata as { docs?: WidgetSnapshot } | undefined)?.docs;
-    // The snapshot leaves out keys a model never changes (its module, CSS
-    // and id), so only those come from the saved state: a key a later cell
-    // adds stays out of an earlier output. Its buffers replace the saved
-    // ones, even when it has none; it leaves them out only when they equal
-    // the saved ones.
-    const model = saved && snapshot
-      ? {
-        ...saved,
-        ...snapshot,
-        state: {
-          ...Object.fromEntries(Object.entries(saved.state).filter(([k]) => fixedKeys.has(k))),
-          ...snapshot.state,
-        },
-        buffers: "buffers" in snapshot ? snapshot.buffers : saved.buffers,
-      }
-      : saved;
+    const { model, snapshot } = widgetModel(output, view.model_id, widgets);
     // An anywidget saved with its state runs on the page (theme/widgets.ts),
     // with no kernel behind it.
     if (model?.model_module === "anywidget" && typeof model.state._esm === "string") {
-      const sent = snapshot?.view_sent
-        ? `As the kernel left it after the docs build sent ${escapeHTML(snapshot.view_sent)} from the view. `
-        : "";
+      const sent = snapshot?.view_sent ? sentNote(snapshot.view_sent) : "";
       return `<div class="nb-widget" data-model="${escapeHTML(JSON.stringify(model))}"></div>
-<p class="nb-note">${sent}Running from the saved notebook, with no kernel behind this page.</p>`;
+<p class="nb-note">${sent}This widget runs on this page alone: what you change doesn't reach the notebook's code.</p>`;
     }
     return `<p class="nb-note">An interactive widget. It runs in JupyterLab, Notebook 7 or VS Code, not on this page.</p>`;
   }
@@ -264,12 +360,32 @@ const numberCells = (html: string) =>
   html.replace(/<td(\s[^>]*)?>(\s*[-+−]?[\d,.]+(?:e[-+]?\d+)?%?\s*)<\/td>/gi, (td, attrs = "", n) =>
     /\bclass=/.test(attrs) ? td : `<td${attrs} class="nb-num">${n}</td>`);
 
-/** A cell's outputs. */
+/**
+ * A cell's outputs. Consecutive controls share a panel with the output after
+ * them, unless that is a stream, an error or a widget.
+ */
 export function renderOutputs(md: MarkdownIt, cell: Cell, env: unknown, notebook?: Notebook): string {
   const widgets = notebook ? widgetModels(notebook) : {};
-  const outputs = (cell.outputs ?? []).map((o) => numberCells(renderOutput(md, o, env, widgets))).filter(Boolean);
-  if (!outputs.length) return "";
-  return `<div class="nb-outputs" v-pre>${outputs.map((o) => `<div class="nb-output">${o}</div>`).join("")}</div>`;
+  const outputs = cell.outputs ?? [];
+  const render = (o: Output) => {
+    const html = numberCells(renderOutput(md, o, env, widgets));
+    return html && `<div class="nb-output">${html}</div>`;
+  };
+  let html = "";
+  for (let i = 0; i < outputs.length; i++) {
+    const controls = [];
+    for (let c; i < outputs.length && (c = controlOf(outputs[i], widgets)); i++) controls.push(c);
+    if (!controls.length) {
+      html += render(outputs[i]);
+      continue;
+    }
+    const next = outputs[i];
+    const joins = next && next.output_type !== "stream" && next.output_type !== "error" && !next.data?.[viewMime];
+    html += panel(controls, joins ? render(next) : "");
+    // One that doesn't join gets its own turn.
+    if (!joins) i--;
+  }
+  return html && `<div class="nb-outputs" v-pre>${html}</div>`;
 }
 
 const cache = new Map<string, { mtime: number; notebook: Notebook }>();

@@ -106,7 +106,8 @@ export const pages: Page[] = [
     title: "`ganymede` reference",
     intro: `Every member of the \`ganymede\` global and the \`prompt\` and \`confirm\`
 globals, with their arguments, return values and an example. Examples
-that can run on their own show the output they produced. [The
+that can run on their own show the output they produced, with ready-made
+controls locked at their saved values. [The
 \`ganymede\` object](ganymede-api.md) explains the members with longer
 examples. Widgets and comms are in the [widgets
 reference](widgets-reference.md).

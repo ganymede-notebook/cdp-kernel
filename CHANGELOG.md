@@ -7,6 +7,10 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- Docs site: pages with saved output show `ganymede.controls` locked at
+  their values, in one panel with the output they gave, with a note saying
+  why. Moving one did nothing to the output below it
+  ([#686](https://github.com/ganymede-notebook/cdp-kernel/issues/686)).
 - On Node and Deno, a message from the frontend or host that reached the
   kernel just as its runtime started could be lost, and each later widget or
   host message was then handled one message late
