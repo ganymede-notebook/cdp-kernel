@@ -315,6 +315,22 @@ test("runtimeDir replaces a copy that has lost a file", async (t) => {
   assert.equal(readdirSync(join(cache, "runtime")).length, 1, "no staging directory is left");
 });
 
+test("runtimeDir keeps the copy of a launch that finished first", async (t) => {
+  const cache = mkdtempSync(join(tmpdir(), "cdpk-cache-"));
+  t.after(() => rmSync(cache, { recursive: true, force: true }));
+  const base = "https://jsr.io/@ganymede-notebook/cdp-kernel/0.1.0/runtime/";
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  const late = runtimeDir(base, cache, async () => {
+    await held;
+    return "// late\n";
+  });
+  const first = await runtimeDir(base, cache, () => Promise.resolve("// first\n"));
+  release();
+  assert.equal(await late, first);
+  for (const name of RUNTIME_FILES) assert.equal(readFileSync(join(first, name), "utf8"), "// first\n");
+  assert.equal(readdirSync(join(cache, "runtime")).length, 1, "no staging directory is left");
+});
+
 test("runtimeDir copies remote files once into a versioned cache", async (t) => {
   const cache = mkdtempSync(join(tmpdir(), "cdpk-cache-"));
   t.after(() => rmSync(cache, { recursive: true, force: true }));

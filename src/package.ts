@@ -210,7 +210,12 @@ export async function runtimeDir(
       if (!isComplete(dir)) {
         if (!existsSync(dir)) throw err;
         rmSync(dir, { recursive: true, force: true });
-        renameSync(staging, dir);
+        try {
+          renameSync(staging, dir);
+        } catch (again) {
+          // Another launch replaced it in between.
+          if (!isComplete(dir)) throw again;
+        }
       }
     } finally {
       rmSync(staging, { recursive: true, force: true });

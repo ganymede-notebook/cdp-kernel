@@ -58,7 +58,7 @@
   <text class="s" x="36" y="246">or a Deno target run from node_modules</text>
   <rect class="inner" x="426" y="206" width="398" height="54" rx="4"/>
   <text class="m" x="440" y="228">runtime/&lt;version&gt;-&lt;hash&gt;/</text>
-  <text class="l" x="440" y="246">the kernel's runtime/*.mjs, copied here once per version</text>
+  <text class="l" x="440" y="246">the kernel's runtime/*.mjs, copied here</text>
   <line class="ln" x1="350" y1="233" x2="424" y2="233" marker-end="url(#a)"/>
 
   <rect class="inner" x="20" y="276" width="330" height="54" rx="4"/>
@@ -86,5 +86,5 @@
   <text class="l" x="426" y="486">managed by Deno, not by cdp-kernel</text>
   <line class="ln" x1="350" y1="473" x2="408" y2="473" marker-end="url(#a)"/>
 
-  <text class="l" x="20" y="530">Each cache is safe to delete; it is refilled on next use. cdp-kernel uninstall removes only the kernelspec.</text>
+  <text class="l" x="20" y="530">Each cache is safe to delete when no kernel is running; it is refilled on next use. cdp-kernel uninstall removes only the kernelspec.</text>
 </svg>
