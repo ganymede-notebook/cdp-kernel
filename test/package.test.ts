@@ -1,8 +1,8 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   dependencyCutoff,
@@ -196,6 +196,139 @@ test("runtimeDir copies a file: directory when asked (npm install, Deno target)"
   const dir = await runtimeDir(pathToFileURL(installed + "/").href, cache, undefined, { copy: true });
   assert.ok(dir.startsWith(join(cache, "runtime", `${VERSION}-`)), dir);
   for (const name of RUNTIME_FILES) assert.equal(readFileSync(join(dir, name), "utf8"), `// ${name}\n`);
+});
+
+/** A stand-in for an npm install's runtime/ directory, and a cache beside it. */
+function installedRuntime(t: TestContext) {
+  const work = mkdtempSync(join(tmpdir(), "cdpk-copy-"));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const installed = join(work, "node_modules", "@ganymede-notebook", "cdp-kernel", "runtime");
+  mkdirSync(installed, { recursive: true });
+  for (const name of RUNTIME_FILES) writeFileSync(join(installed, name), `// ${name}\n`);
+  const cache = join(work, "cache");
+  // A new Map stands for a new process.
+  const copy = (copied = new Map<string, string>()) =>
+    runtimeDir(pathToFileURL(installed + "/").href, cache, undefined, { copy: true, copied });
+  return { installed, cache, copy };
+}
+
+for (const name of ["bootstrap.mjs", "table.mjs"]) {
+  test(`runtimeDir makes a new copy when ${name} changes at the same version and path (#684)`, async (t) => {
+    const { installed, copy } = installedRuntime(t);
+    const first = await copy();
+    writeFileSync(join(installed, name), "// rebuilt\n");
+    const second = await copy();
+    assert.notEqual(second, first);
+    assert.equal(readFileSync(join(second, name), "utf8"), "// rebuilt\n");
+    // A running kernel may still import from the first copy.
+    assert.equal(readFileSync(join(first, name), "utf8"), `// ${name}\n`);
+  });
+}
+
+test("runtimeDir reuses the copy of unchanged local files without rewriting it", async (t) => {
+  const { copy } = installedRuntime(t);
+  const first = await copy();
+  writeFileSync(join(first, "bootstrap.mjs"), "// marked\n");
+  assert.equal(await copy(), first);
+  assert.equal(readFileSync(join(first, "bootstrap.mjs"), "utf8"), "// marked\n");
+});
+
+test("runtimeDir keeps a process on its first copy when the source changes or goes (#684)", async (t) => {
+  const { installed, copy } = installedRuntime(t);
+  const copied = new Map<string, string>();
+  const first = await copy(copied);
+  writeFileSync(join(installed, "table.mjs"), "// rebuilt\n");
+  assert.equal(await copy(copied), first);
+  rmSync(installed, { recursive: true });
+  assert.equal(await copy(copied), first);
+  assert.equal(readFileSync(join(first, "table.mjs"), "utf8"), "// table.mjs\n");
+});
+
+test("runtimeDir remembers its copy from one call to the next by default (#684)", async (t) => {
+  const { installed, cache } = installedRuntime(t);
+  const copy = () => runtimeDir(pathToFileURL(installed + "/").href, cache, undefined, { copy: true });
+  const first = await copy();
+  rmSync(installed, { recursive: true });
+  assert.equal(await copy(), first);
+});
+
+test("runtimeDir copies again when the process's copy has been deleted", async (t) => {
+  const { cache, copy } = installedRuntime(t);
+  const copied = new Map<string, string>();
+  const first = await copy(copied);
+  rmSync(cache, { recursive: true });
+  assert.equal(await copy(copied), first);
+  for (const name of RUNTIME_FILES) assert.equal(readFileSync(join(first, name), "utf8"), `// ${name}\n`);
+});
+
+test("runtimeDir gives two launches at once a complete copy", async (t) => {
+  const { cache, copy } = installedRuntime(t);
+  const copied = new Map<string, string>();
+  const [first, second] = await Promise.all([copy(copied), copy(copied)]);
+  assert.equal(second, first);
+  for (const name of RUNTIME_FILES) assert.equal(readFileSync(join(first, name), "utf8"), `// ${name}\n`);
+  assert.deepEqual(readdirSync(join(cache, "runtime")), [basename(first)]);
+});
+
+test("runtimeDir writes the text it hashed, not what the file holds by then", async (t) => {
+  const { installed, copy } = installedRuntime(t);
+  const last = RUNTIME_FILES.at(-1)!;
+  const pending = copy();
+  writeFileSync(join(installed, last), "// changed meanwhile\n");
+  assert.equal(readFileSync(join(await pending, last), "utf8"), `// ${last}\n`);
+});
+
+test("runtimeDir leaves nothing behind when a local file can't be read", async (t) => {
+  const { installed, cache, copy } = installedRuntime(t);
+  rmSync(join(installed, RUNTIME_FILES.at(-1)!));
+  await assert.rejects(copy(), /ENOENT/);
+  const runtimeRoot = join(cache, "runtime");
+  assert.deepEqual(existsSync(runtimeRoot) ? readdirSync(runtimeRoot) : [], []);
+});
+
+test("runtimeDir keeps a process on a copy an earlier process made (#684)", async (t) => {
+  const { installed, copy } = installedRuntime(t);
+  const first = await copy();
+  const copied = new Map<string, string>();
+  assert.equal(await copy(copied), first);
+  writeFileSync(join(installed, "table.mjs"), "// rebuilt\n");
+  assert.equal(await copy(copied), first);
+});
+
+test("runtimeDir makes a new copy when text moves from one file to the next (#684)", async (t) => {
+  const { installed, copy } = installedRuntime(t);
+  const [a, b] = RUNTIME_FILES;
+  writeFileSync(join(installed, a), "one;two;");
+  writeFileSync(join(installed, b), "three;");
+  const first = await copy();
+  writeFileSync(join(installed, a), "one;");
+  writeFileSync(join(installed, b), "two;three;");
+  assert.notEqual(await copy(), first);
+});
+
+test("runtimeDir replaces a copy that has lost a file", async (t) => {
+  const { cache, copy } = installedRuntime(t);
+  const first = await copy();
+  rmSync(join(first, "table.mjs"));
+  assert.equal(await copy(), first);
+  for (const name of RUNTIME_FILES) assert.equal(readFileSync(join(first, name), "utf8"), `// ${name}\n`);
+  assert.equal(readdirSync(join(cache, "runtime")).length, 1, "no staging directory is left");
+});
+
+test("runtimeDir keeps the copy of a launch that finished first", async (t) => {
+  const cache = mkdtempSync(join(tmpdir(), "cdpk-cache-"));
+  t.after(() => rmSync(cache, { recursive: true, force: true }));
+  const base = "https://jsr.io/@ganymede-notebook/cdp-kernel/0.1.0/runtime/";
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  const late = runtimeDir(base, cache, async () => {
+    await held;
+    return "// late\n";
+  });
+  const first = await runtimeDir(base, cache, () => Promise.resolve("// first\n"));
+  release();
+  assert.equal(await late, first);
+  for (const name of RUNTIME_FILES) assert.equal(readFileSync(join(first, name), "utf8"), "// first\n");
+  assert.equal(readdirSync(join(cache, "runtime")).length, 1, "no staging directory is left");
 });
 
 test("runtimeDir copies remote files once into a versioned cache", async (t) => {

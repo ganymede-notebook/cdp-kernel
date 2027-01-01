@@ -269,13 +269,13 @@ ganymede kernelspec remove cdp-node
 
 Then `npm uninstall -g @ganymede-notebook/cdp-kernel` for an npm install. A JSR
 install leaves only Deno's module cache behind. The caches below can be
-deleted at any time.
+deleted when no kernel is running.
 
 ## Files and environment
 
 What `install` writes, and what the running kernel caches:
 
-![cdp-kernel install writes kernel.json in Jupyter's kernels directory. When the kernel runs, starting a target from a JSR install, or a Deno target of an npm install, fills runtime/<version>-<hash>/ under ~/.cache/cdp-kernel; npm: and jsr: imports on Node and workerd, and type packages for completion, go to npm/; imports on Bun go to bun/; Deno targets use Deno's own cache.](images/concepts/install-layout.svg)
+![cdp-kernel install writes kernel.json in Jupyter's kernels directory. When the kernel runs, starting a target from a JSR install, or a Deno target whose host runs from node_modules, fills runtime/<version>-<hash>/ under ~/.cache/cdp-kernel; npm: and jsr: imports on Node and workerd, and type packages for completion, go to npm/; imports on Bun go to bun/; Deno targets use Deno's own cache.](images/concepts/install-layout.svg)
 
 Kernelspecs go in Jupyter's kernels directory:
 
@@ -287,12 +287,12 @@ Kernelspecs go in Jupyter's kernels directory:
 
 Each holds one `kernel.json` with the command line Jupyter runs.
 
-The kernel keeps three caches. Deleting any of them is safe; it is
-refilled on next use.
+The kernel keeps three caches. Deleting any of them is safe when no kernel is
+running; it is refilled on next use.
 
 | Cache | Location | What's in it |
 | --- | --- | --- |
-| Runtime files | `${XDG_CACHE_HOME:-~/.cache}/cdp-kernel/runtime/<version>-<hash>/` | The kernel's runtime modules, copied here for a JSR install and for a Deno target of an npm install. One directory per version. |
+| Runtime files | `${XDG_CACHE_HOME:-~/.cache}/cdp-kernel/runtime/<version>-<hash>/` | The kernel's runtime modules, copied here for a JSR install and for a Deno target whose host runs from `node_modules`. One directory per version and install location, and for such a Deno target also one per change to the files. Old ones are kept. |
 | npm packages | `${XDG_CACHE_HOME:-~/.cache}/cdp-kernel/npm/` | `npm:` and `jsr:` imports on Node and workerd, type packages for completion, and TypeScript itself. `CDPK_CACHE_DIR` moves it. |
 | Bun packages | `${XDG_CACHE_HOME:-~/.cache}/cdp-kernel/bun/` | `npm:` and `jsr:` imports on Bun. |
 

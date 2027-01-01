@@ -143,14 +143,14 @@ and loaded modules are gone" (or `node`).
 
 `npm:` and `jsr:` imports install into a cache shared by every notebook
 ([Install › Files and environment](install.md#files-and-environment) lists where). Deleting a cache is
-always safe; it's refilled on next use.
+safe when no kernel is running; it's refilled on next use.
 
 | Symptom | Clear |
 | --- | --- |
 | An `npm:` or `jsr:` import on Node or workerd gets an unexpected version, or fails after an interrupted install | `~/.cache/cdp-kernel/npm` |
 | The same on Bun | `~/.cache/cdp-kernel/bun` |
 | The same on Deno | Deno's cache: `deno clean` |
-| A JSR install, or a Deno target of an npm install, behaves like an older cdp-kernel after an upgrade | `~/.cache/cdp-kernel/runtime` |
+| A JSR install behaves like an older cdp-kernel after an upgrade | `~/.cache/cdp-kernel/runtime` |
 
 Caches written by cdp-kernel 0.3.0 or earlier recorded version ranges that
 later installs could re-resolve; clear the npm cache once after upgrading
