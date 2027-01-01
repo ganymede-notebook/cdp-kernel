@@ -11,6 +11,9 @@ Issue and pull request numbers refer to
   kernel just as its runtime started could be lost, and each later widget or
   host message was then handled one message late
   ([#682](https://github.com/ganymede-notebook/cdp-kernel/issues/682)).
+- A Deno target whose host runs from `node_modules` no longer starts with old
+  runtime files after the package is rebuilt at the same version and path
+  ([#684](https://github.com/ganymede-notebook/cdp-kernel/issues/684)).
 
 ## 0.23.1 (2026-12-31)
 

@@ -475,9 +475,11 @@ Deno resolves `package.json` dependencies relative to the importing
 module, which here is outside the project.
 
 **Copied runtime files.** Deno ignores a project's import map for modules
-loaded from under a `node_modules` directory. When the host was installed
-from npm, its `runtime/` files are in one, so the host copies them out to
-`~/.cache/cdp-kernel/runtime/` before launching a Deno target.
+loaded from under a `node_modules` directory. When the host runs from one (an
+npm install, unless `install` [copied the package](install.md) elsewhere),
+the host copies its `runtime/` files out to `~/.cache/cdp-kernel/runtime/`
+before launching a Deno target. A changed file, as after a rebuild at the same
+version and path, gets a new copy.
 
 **`Deno.jupyter`.** Outside `deno jupyter`, `Deno.jupyter` is a getter
 that throws. `bootstrap.mjs` replaces the `Deno` global with an object

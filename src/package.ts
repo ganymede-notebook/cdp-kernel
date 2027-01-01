@@ -8,7 +8,8 @@
 //     import its bootstrap from an https URL, so a JSR install copies those
 //     files into a local cache first.
 
-import { createHash } from "node:crypto";
+import { createHash, type Hash } from "node:crypto";
+import { Buffer } from "node:buffer";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
@@ -124,15 +125,31 @@ export function isInsideNodeModules(url: string): boolean {
   return url.startsWith("file:") && fileURLToPath(url).split(sep).includes("node_modules");
 }
 
-function readLocal(url: string): Promise<string> {
-  return Promise.resolve(readFileSync(fileURLToPath(url), "utf8"));
+/**
+ * The local runtime files, read once, and a hash of them and their URL. The
+ * copy is written from these strings, so a file that changes meanwhile can't
+ * put other content under this key.
+ */
+function readLocal(baseUrl: string): { hash: Hash; get: FetchText } {
+  const hash = createHash("sha256").update(baseUrl);
+  const texts = new Map<string, string>();
+  for (const name of RUNTIME_FILES) {
+    const url = new URL(name, baseUrl).href;
+    const text = readFileSync(fileURLToPath(url), "utf8");
+    // The length keeps one file's text from passing for the next one's name.
+    hash.update(`\0${name}\0${Buffer.byteLength(text)}\0${text}`);
+    texts.set(url, text);
+  }
+  return { hash, get: (url) => Promise.resolve(texts.get(url)!) };
 }
 
 /**
  * A local directory holding runtime/*.mjs. `baseUrl` is the runtime/
  * directory's URL relative to the calling module. A file: URL is used in
- * place unless `copy` is set; anything else is copied once into a cache
- * keyed by version and URL.
+ * place unless `copy` is set. Anything else is copied once into a cache
+ * keyed by version and URL; a copied file: directory is keyed by its files'
+ * content too, since a rebuild can change them at the same version and path
+ * (#684). Earlier copies stay: a running kernel may still import from one.
  *
  * `copy` exists for Deno targets of an npm install: Deno resolves imports
  * made by a module under node_modules as npm-package imports, without the
@@ -146,8 +163,10 @@ export async function runtimeDir(
 ): Promise<string> {
   const local = baseUrl.startsWith("file:");
   if (local && !copy) return fileURLToPath(baseUrl);
-  if (local) get = readLocal;
-  const key = createHash("sha256").update(baseUrl).digest("hex").slice(0, 12);
+  let hash: Hash;
+  if (local) ({ hash, get } = readLocal(baseUrl));
+  else hash = createHash("sha256").update(baseUrl);
+  const key = hash.digest("hex").slice(0, 12);
   const dir = join(cache, "runtime", `${VERSION}-${key}`);
   if (RUNTIME_FILES.every((name) => existsSync(join(dir, name)))) return dir;
   // Fill a sibling directory, then rename, so a half-copied cache is never
