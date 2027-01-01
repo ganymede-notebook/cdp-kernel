@@ -8,8 +8,7 @@
 //     import its bootstrap from an https URL, so a JSR install copies those
 //     files into a local cache first.
 
-import { createHash, type Hash } from "node:crypto";
-import { Buffer } from "node:buffer";
+import { createHash, randomUUID, type Hash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
@@ -136,11 +135,18 @@ function readLocal(baseUrl: string): { hash: Hash; get: FetchText } {
   for (const name of RUNTIME_FILES) {
     const url = new URL(name, baseUrl).href;
     const text = readFileSync(fileURLToPath(url), "utf8");
-    // The length keeps one file's text from passing for the next one's name.
-    hash.update(`\0${name}\0${Buffer.byteLength(text)}\0${text}`);
+    // Digests have one length, so text can't move between files unnoticed.
+    hash.update(createHash("sha256").update(text).digest());
     texts.set(url, text);
   }
   return { hash, get: (url) => Promise.resolve(texts.get(url)!) };
+}
+
+/** The copies of local runtime directories this process has used. */
+const copiedDirs = new Map<string, string>();
+
+function isComplete(dir: string): boolean {
+  return RUNTIME_FILES.every((name) => existsSync(join(dir, name)));
 }
 
 /**
@@ -151,6 +157,11 @@ function readLocal(baseUrl: string): { hash: Hash; get: FetchText } {
  * content too, since a rebuild can change them at the same version and path
  * (#684). Earlier copies stay: a running kernel may still import from one.
  *
+ * A process keeps using its copy of a file: directory, without reading the
+ * source again, while the copy is complete: a relaunched target must get the
+ * files that match the host code in memory, even if the package has since
+ * been rebuilt or removed (#684). `copied` is that memory.
+ *
  * `copy` exists for Deno targets of an npm install: Deno resolves imports
  * made by a module under node_modules as npm-package imports, without the
  * notebook project's import map, so the bootstrap must load from outside it.
@@ -159,19 +170,28 @@ export async function runtimeDir(
   baseUrl: string,
   cache: string = cacheRoot(),
   get: FetchText = fetchText,
-  { copy = false }: { copy?: boolean } = {},
+  { copy = false, copied = copiedDirs }: { copy?: boolean; copied?: Map<string, string> } = {},
 ): Promise<string> {
   const local = baseUrl.startsWith("file:");
   if (local && !copy) return fileURLToPath(baseUrl);
+  const memo = `${cache}\0${baseUrl}`;
   let hash: Hash;
-  if (local) ({ hash, get } = readLocal(baseUrl));
-  else hash = createHash("sha256").update(baseUrl);
+  if (local) {
+    const used = copied.get(memo);
+    if (used && isComplete(used)) return used;
+    ({ hash, get } = readLocal(baseUrl));
+  } else hash = createHash("sha256").update(baseUrl);
   const key = hash.digest("hex").slice(0, 12);
   const dir = join(cache, "runtime", `${VERSION}-${key}`);
-  if (RUNTIME_FILES.every((name) => existsSync(join(dir, name)))) return dir;
+  const done = () => {
+    if (local) copied.set(memo, dir);
+    return dir;
+  };
+  if (isComplete(dir)) return done();
   // Fill a sibling directory, then rename, so a half-copied cache is never
-  // picked up by the check above.
-  const staging = `${dir}.${process.pid}.tmp`;
+  // picked up by the check above. The name is unique: two launches in one
+  // process may be copying at once.
+  const staging = `${dir}.${randomUUID()}.tmp`;
   mkdirSync(staging, { recursive: true });
   try {
     for (const name of RUNTIME_FILES) {
@@ -184,8 +204,9 @@ export async function runtimeDir(
   try {
     renameSync(staging, dir);
   } catch (err) {
-    // Another kernel finished first; theirs is complete.
-    if (!RUNTIME_FILES.every((name) => existsSync(join(dir, name)))) throw err;
+    // Another launch finished first; its copy is complete.
+    rmSync(staging, { recursive: true, force: true });
+    if (!isComplete(dir)) throw err;
   }
-  return dir;
+  return done();
 }

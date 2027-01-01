@@ -292,7 +292,7 @@ refilled on next use.
 
 | Cache | Location | What's in it |
 | --- | --- | --- |
-| Runtime files | `${XDG_CACHE_HOME:-~/.cache}/cdp-kernel/runtime/<version>-<hash>/` | The kernel's runtime modules, copied here for a JSR install and for a Deno target of an npm install. One directory per version. |
+| Runtime files | `${XDG_CACHE_HOME:-~/.cache}/cdp-kernel/runtime/<version>-<hash>/` | The kernel's runtime modules, copied here for a JSR install and for a Deno target whose host runs from `node_modules`. One directory per version and install location, and for such a Deno target also one per change to the files. Old ones are kept; delete them when no kernel is running. |
 | npm packages | `${XDG_CACHE_HOME:-~/.cache}/cdp-kernel/npm/` | `npm:` and `jsr:` imports on Node and workerd, type packages for completion, and TypeScript itself. `CDPK_CACHE_DIR` moves it. |
 | Bun packages | `${XDG_CACHE_HOME:-~/.cache}/cdp-kernel/bun/` | `npm:` and `jsr:` imports on Bun. |
 

@@ -478,8 +478,10 @@ module, which here is outside the project.
 loaded from under a `node_modules` directory. When the host runs from one (an
 npm install, unless `install` [copied the package](install.md) elsewhere),
 the host copies its `runtime/` files out to `~/.cache/cdp-kernel/runtime/`
-before launching a Deno target. A changed file, as after a rebuild at the same
-version and path, gets a new copy.
+before launching a Deno target. A running kernel keeps using its copy when it
+relaunches the target, unless the copy has been deleted. A kernel started after
+a file changed, as after a rebuild at the same version and path, gets a new
+copy.
 
 **`Deno.jupyter`.** Outside `deno jupyter`, `Deno.jupyter` is a getter
 that throws. `bootstrap.mjs` replaces the `Deno` global with an object
