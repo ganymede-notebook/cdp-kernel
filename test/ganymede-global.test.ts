@@ -62,10 +62,10 @@ for (const { name, skip, start } of targets) {
   test(`${name}: a rejected host call is instanceof ganymede.HostError`, { skip }, async (t) => {
     const { target, run, value } = await launch(t, start);
     const hello = { protocol: 1, server: "0.8.0", notebook: "a.ipynb", methods: [] };
-    await target.dispatchComm("comm_open", { comm_id: "srv", target_name: HOST_TARGET, data: hello }, {}, []);
+    assert.deepEqual(await target.dispatchComm("comm_open", { comm_id: "srv", target_name: HOST_TARGET, data: hello }, {}, []), { handled: true });
     await run(`const host = await ganymede.host();
       const failed = host!.notebooks.read({ path: "private.ipynb" }).catch((e) => e);`);
-    await target.dispatchComm("comm_msg", { comm_id: "srv", data: { id: 0, error: { code: "denied", message: "no" } } }, {}, []);
+    assert.deepEqual(await target.dispatchComm("comm_msg", { comm_id: "srv", data: { id: 0, error: { code: "denied", message: "no" } } }, {}, []), { handled: true });
     await run("const err = await failed");
     assert.deepEqual(await value("[err instanceof ganymede.HostError, err instanceof jupyter.HostError, err.code]"), [true, true, "denied"]);
   });

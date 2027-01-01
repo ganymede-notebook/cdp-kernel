@@ -1211,3 +1211,8 @@ function readCommRecordNow() {
     return JSON.parse(new TextDecoder().decode(body));
   }
 }
+
+// Keep this the last statement. The host waits for it before it calls in, and
+// the inspector can run such a call in the middle of this module, before the
+// declarations above it are initialized (#682).
+globalThis.__cdpk.ready = true;

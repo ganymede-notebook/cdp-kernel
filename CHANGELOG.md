@@ -5,6 +5,13 @@ JSR), which was `@tlockney/cdp-kernel` through 0.20.1.
 Issue and pull request numbers refer to
 [ganymede-notebook/cdp-kernel](https://github.com/ganymede-notebook/cdp-kernel).
 
+## Unreleased
+
+- On Node and Deno, a message from the frontend or host that reached the
+  kernel just as its runtime started could be lost, and each later widget or
+  host message was then handled one message late
+  ([#682](https://github.com/ganymede-notebook/cdp-kernel/issues/682)).
+
 ## 0.23.1 (2026-12-31)
 
 - On Node, a cell's printed text, or a `Buffer` it made from a string, no
