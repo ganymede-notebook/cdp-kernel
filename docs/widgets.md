@@ -14,11 +14,12 @@ state object in sync.
 
 This page assumes no experience with Jupyter widgets. It is also a
 notebook: its examples ran on the `cdp-node` kernel when the docs were
-built, and each widget below runs in your browser from the state the
-kernel left it in. Where an example needs a click or a slider move, the
-build sent the kernel what the view would, so the widget shows the
-kernel's real reply. With no kernel behind this page, your own clicks
-change only the view.
+built. The widgets below run in your browser from the state the kernel
+left them in, except the [ready-made controls](#ready-made-controls),
+which are locked at their saved values. Where an example needs a click or
+a slider move, the build sent the kernel what the view would, so the page
+shows the kernel's real reply. With no kernel behind this page, your own
+clicks change only the view.
 
 <!-- notebook: public/notebooks/widgets.ipynb -->
 
@@ -152,7 +153,8 @@ For a slider, a drop-down or a color picker you don't need to write a view:
 display it to show it, read it with `get("value")`, change it with
 `set("value", v)` and react with `on("change:value", (value, previous) => ...)`.
 They are plain HTML inputs that take the page's text color, so they follow a
-light or dark theme.
+light or dark theme. On the docs site the controls here are locked, as it
+shows saved output; run the code in a notebook to move them.
 
 | Control | What it is | Options (default) |
 | --- | --- | --- |

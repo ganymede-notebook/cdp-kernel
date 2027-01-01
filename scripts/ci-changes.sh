@@ -48,6 +48,8 @@ while IFS= read -r f; do
     docs/jupyter-api.md | docs/public/jupyter-*.html) code=true ;;
     # The docs runner, which test/docs-notebooks.test.ts imports.
     docs/.vitepress/*.ts | docs/.vitepress/*.py) code=true ;;
+    # The saved outputs' colors, which test/docs-render.test.ts checks.
+    docs/.vitepress/theme/custom.css) code=true ;;
     *.md | docs/* | site/* | LICENSE) ;;
     *) code=true ;;
   esac

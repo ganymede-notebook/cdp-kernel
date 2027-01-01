@@ -154,6 +154,91 @@
 /* Widget views bring their own colors for a light notebook, as in the
    JupyterLab light theme, so dark mode gives them a light card too. */
 .dark .nb-widget { background: #fff; color: #1b1f24; color-scheme: light; padding: 0.5rem; border-radius: 4px; display: inline-block; }
+/* Locked controls, why they are locked, and what they gave (notebook.ts). A
+   light panel in both themes, as .nb-widget. What an output inside takes from
+   the page is set as in the light theme; VitePress works out its --vp-code-*
+   and --vp-custom-block-* colors on the root, so those are set here too. */
+.vp-doc .nb-panel {
+  padding: 12px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+  background: #fff;
+  color: #1b1f24;
+  color-scheme: light;
+  --vp-c-bg: #fbfaf7;
+  --vp-c-bg-alt: #f2f0ea;
+  --vp-c-bg-soft: #f2f0ea;
+  --vp-c-border: #cfcabd;
+  --vp-c-divider: #dedad0;
+  --vp-c-gutter: #dedad0;
+  --vp-c-text-1: #1b1f24;
+  --vp-c-text-2: #4a525c;
+  --vp-c-text-3: #5f6873;
+  --vp-c-brand-1: #2e6e64;
+  --vp-c-brand-2: #245a52;
+  --vp-c-red-1: #b8272c;
+  --vp-c-green-1: #18794e;
+  --vp-c-yellow-1: #86532b;
+  --vp-c-indigo-1: #3451b2;
+  --vp-c-purple-1: #6f42c1;
+  --vp-c-danger-1: #b8272c;
+  --vp-c-warning-1: #86532b;
+  --vp-c-important-1: #6f42c1;
+  --vp-code-color: #2e6e64;
+  --vp-code-link-color: #2e6e64;
+  --vp-code-link-hover-color: #245a52;
+  --vp-code-bg: #f2f0ea;
+  --vp-code-block-bg: #f2f0ea;
+  --vp-code-block-color: #4a525c;
+  --vp-code-block-divider-color: #dedad0;
+  --vp-code-lang-color: #5f6873;
+  --vp-code-line-highlight-color: rgba(142, 150, 170, 0.14);
+  --vp-code-copy-code-bg: #f2f0ea;
+  --vp-code-copy-code-border-color: #dedad0;
+  --vp-code-copy-code-hover-bg: #fbfaf7;
+  --vp-code-copy-code-hover-border-color: #dedad0;
+  --vp-code-copy-code-active-text: #4a525c;
+  --vp-custom-block-info-text: #1b1f24;
+  --vp-custom-block-note-text: #1b1f24;
+  --vp-custom-block-tip-text: #1b1f24;
+  --vp-custom-block-important-text: #1b1f24;
+  --vp-custom-block-warning-text: #1b1f24;
+  --vp-custom-block-danger-text: #1b1f24;
+  --vp-custom-block-caution-text: #1b1f24;
+  --vp-custom-block-details-text: #1b1f24;
+}
+.nb-output + .nb-panel, .nb-panel + .nb-output, .nb-panel + .nb-panel { margin-top: 0.75rem; }
+/* A fenced block's tokens, which take Shiki's dark colors in the dark theme. */
+html.dark .vp-doc .nb-panel .vp-code span { color: var(--shiki-light, inherit); }
+.nb-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; }
+.nb-control { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 0.5em; min-width: 0; max-width: 100%; }
+.nb-label, .nb-readout { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.nb-readout { font-variant-numeric: tabular-nums; }
+/* The browser's own look, which the site's reset takes off. */
+.vp-doc .nb-control :is(select, input) {
+  appearance: revert;
+  border: revert;
+  padding: revert;
+  background: revert;
+  color: revert;
+  max-width: 100%;
+  min-width: 0;
+}
+.vp-doc .nb-control input[type="range"] { width: min(12em, 34vw); }
+/* The value is what the page is there to show, so not the browser's faint
+   disabled text. */
+.vp-doc .nb-control :is(select, input[type="text"]) { color: #4a525c; opacity: 1; }
+.vp-doc .nb-panel .nb-note { margin: 8px 0 0; line-height: 1.5; font-style: normal; color: #4a525c; }
+.vp-doc .nb-panel .nb-note:not(:last-child) {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+/* The panel is the output's frame. */
+.vp-doc .nb-panel > .nb-output { padding: 0; }
+.vp-doc .nb-panel > .nb-output > :first-child { margin-top: 0; }
+.vp-doc .nb-panel > .nb-output > :last-child { margin-bottom: 0; }
+.vp-doc .nb-panel :is(.nb-svg, .nb-plotly-drawn, .nb-widget) { padding: 0; }
 .ansi-b { font-weight: 600; }
 .ansi-dim, .ansi-gray { color: var(--vp-c-text-3); }
 .ansi-i { font-style: italic; }

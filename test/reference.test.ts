@@ -374,4 +374,12 @@ test("scripts/ci-changes.sh treats docs/images/widgets/ as code changes (ganymed
   git("add", ".");
   git("-c", "commit.gpgsign=false", "commit", "-q", "-m", "widget image");
   assert.equal(check(afterDocs), "code=true");
+  const afterImage = git("rev-parse", "HEAD");
+
+  // test/docs-render.test.ts reads it.
+  mkdirSync(join(work, "docs", ".vitepress", "theme"), { recursive: true });
+  writeFileSync(join(work, "docs", ".vitepress", "theme", "custom.css"), "");
+  git("add", ".");
+  git("-c", "commit.gpgsign=false", "commit", "-q", "-m", "theme CSS");
+  assert.equal(check(afterImage), "code=true");
 });
