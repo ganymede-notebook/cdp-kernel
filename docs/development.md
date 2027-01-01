@@ -227,11 +227,11 @@ checkout's `cdp-node` kernel with
 [nbclient](https://github.com/jupyter/nbclient) (through `uv`), which saves
 the outputs and the state of any widgets, so a widget runs on the page
 from its saved state. The `ganymede.controls` widgets are the exception:
-they are drawn locked, showing their saved values. A cell that fails stops the run. Commit the notebook
-with the page. Files beside it in `docs/public/notebooks/`, such as sample
-data, are the notebook's working directory and are published with it. If a
-`cell` block no longer matches the notebook, the docs build fails until the
-notebook is re-run.
+they are drawn locked, showing their saved values. A cell that fails stops
+the run. Commit the notebook with the page. Files beside it in
+`docs/public/notebooks/`, such as sample data, are the notebook's working
+directory and are published with it. If a `cell` block no longer matches
+the notebook, the docs build fails until the notebook is re-run.
 
 A cell that shows a widget can script what its view sends the kernel,
 as a click or slider move would, with a comment after the block:

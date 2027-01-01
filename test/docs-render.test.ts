@@ -250,3 +250,24 @@ test("the light panel's text is at least 4.5:1 on its backgrounds", () => {
     }
   }
 });
+
+test("a widget that isn't a control keeps its note and its own cell's state (#686)", () => {
+  const saved: WidgetModel = {
+    model_module: "anywidget",
+    model_name: "AnyModel",
+    state: { _esm: "export default {}", count: 9, later: true },
+    buffers: [{ path: ["image"], data: "AAAA", encoding: "base64" }],
+  };
+  const shown = (docs: Record<string, unknown>) => {
+    const out = renderOutput(md, { output_type: "display_data", data: { [VIEW]: { model_id: "m" } }, metadata: { docs } }, {}, { m: saved });
+    const model = out.match(/data-model="([^"]*)"/)![1].replace(/&#(\d+);/g, (_, c) => String.fromCharCode(Number(c)));
+    return { out, model: JSON.parse(model) as WidgetModel };
+  };
+  const own = shown({ state: { count: 3 }, buffers: [], view_sent: "three clicks" });
+  // A key a later cell added stays out, and the output's own buffers win.
+  assert.deepEqual(own.model.state, { _esm: "export default {}", count: 3 });
+  assert.deepEqual(own.model.buffers, []);
+  assert.ok(own.out.includes("As the kernel left it after the docs build sent three clicks from the view. This widget runs on this page alone"));
+  // A snapshot leaves its buffers out when they equal the saved ones.
+  assert.deepEqual(shown({ state: { count: 3 } }).model.buffers, saved.buffers);
+});

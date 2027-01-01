@@ -153,8 +153,8 @@ For a slider, a drop-down or a color picker you don't need to write a view:
 display it to show it, read it with `get("value")`, change it with
 `set("value", v)` and react with `on("change:value", (value, previous) => ...)`.
 They are plain HTML inputs that take the page's text color, so they follow a
-light or dark theme. This page shows saved output, so the controls here
-are locked; run the code in a notebook to move them.
+light or dark theme. On the docs site the controls here are locked, as it
+shows saved output; run the code in a notebook to move them.
 
 | Control | What it is | Options (default) |
 | --- | --- | --- |
