@@ -55,13 +55,14 @@ The child gets `FORCE_COLOR=1` (and no `NO_COLOR`), so `console.log` of an
 object is colored as in a terminal; Jupyter renders ANSI colors.
 
 The host then reads stderr until the `ws://` URL appears, connects, and
-waits for `bootstrap.mjs` to finish its top-level `await`s by polling
-`typeof globalThis.__cdpk?.tick === "function"`. It records the runtime and
-V8 versions (shown in `kernel_info_reply`) and the names of the runtime's
-own globals, which the debugger's variable view leaves out, and keeps
-`ganymede` as it is then, to tell it from one a cell declares. If any of
-this takes over 60 seconds, the host kills the child, closes its sockets,
-and reports the failure.
+waits for `bootstrap.mjs` to run to its end by polling
+`globalThis.__cdpk?.ready === true`, which its last statement sets. The
+shim being there isn't enough: the inspector can run a call in the middle
+of the module. It records the runtime and V8 versions (shown in
+`kernel_info_reply`) and the names of the runtime's own globals, which the
+debugger's variable view leaves out, and keeps `ganymede` as it is then, to
+tell it from one a cell declares. If any of this takes over 60 seconds, the
+host kills the child, closes its sockets, and reports the failure.
 
 The inspector's own notices ("Debugger listening on ...", "Debugger
 attached.") and Deno's `Download https://...` progress lines are filtered
